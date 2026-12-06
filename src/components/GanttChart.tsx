@@ -25,6 +25,7 @@ import {
 } from '@/utils/date';
 import { buildArrowPath, resolveDependencyEdges } from '@/utils/dependencyArrows';
 import { loadCollapsedParents, saveCollapsedParents } from '@/utils/collapsedParents';
+import { buildNonWorkSpans, formatDayOffRange } from '@/utils/daysOff';
 import {
   buildCollapsedProjectHiddenInto,
   buildProjectGroups,
@@ -193,6 +194,7 @@ function timelineGridBackgroundStyle(
     const lineStart = Math.max(dayWidth - 1, 0);
     return {
       backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${lineStart}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${lineStart}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${dayWidth}px), repeating-linear-gradient(to right, color-mix(in srgb, var(--color-bg-hover) 30%, transparent) 0, color-mix(in srgb, var(--color-bg-hover) 30%, transparent) ${2 * dayWidth}px, transparent ${2 * dayWidth}px, transparent ${7 * dayWidth}px)`,
+      backgroundSize: `${dayWidth}px 100%, ${7 * dayWidth}px 100%`,
       backgroundPosition: `0 0, ${satOffset * dayWidth}px 0`,
     };
   }
@@ -203,6 +205,7 @@ function timelineGridBackgroundStyle(
     const shift = daysToMonday === 0 ? 0 : daysToMonday * dayWidth - weekPx;
     return {
       backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${lineStart}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${lineStart}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${weekPx}px)`,
+      backgroundSize: `${weekPx}px 100%`,
       backgroundPosition: `${shift}px 0`,
     };
   }
@@ -460,7 +463,7 @@ export default function GanttChart({
       document.body.style.cursor = 'crosshair';
 
       let lastHighlightedBar: HTMLElement | null = null;
-      const targetSelector = '[data-task-bar]:not([data-project-summary-bar])';
+      const targetSelector = '[data-task-bar]:not([data-project-summary-bar]):not([data-non-issue-bar])';
 
       const cleanupDrag = () => {
         document.removeEventListener('mousemove', onMove);
@@ -781,6 +784,12 @@ export default function GanttChart({
   const isProjectScope = !activeScope || activeScope.kind === 'project';
   const unifiedRows = useMemo(() => propRows ?? [], [propRows]);
   const unifiedUnscheduledRows = useMemo(() => propUnscheduledRows ?? [], [propUnscheduledRows]);
+  const hasAnyExpandableRow = useMemo(() => unifiedRows.some((r) => r.isExpandable), [unifiedRows]);
+  const extraExternalUnscheduledTasks = useMemo(() => {
+    if (!isUnifiedTree || externalUnscheduledTasks.length === 0) return [];
+    const seen = new Set(unifiedUnscheduledRows.map((r) => r.uuid));
+    return externalUnscheduledTasks.filter((t) => !seen.has(t.uuid));
+  }, [isUnifiedTree, externalUnscheduledTasks, unifiedUnscheduledRows]);
 
   const unscheduledProjectGroups = useMemo(
     () =>
@@ -811,7 +820,7 @@ export default function GanttChart({
   );
   const isUnscheduledGrouped = isProjectScope && unscheduledProjectGroups.length >= 2;
   const totalUnscheduledTasks = isUnifiedTree
-    ? unifiedUnscheduledRows.length + externalUnscheduledTasks.length
+    ? unifiedUnscheduledRows.length + extraExternalUnscheduledTasks.length
     : allUnscheduledTasks.length;
   const totalUnscheduledMilestones = useMemo(
     () =>
@@ -839,10 +848,7 @@ export default function GanttChart({
     }
     return merged;
   }, [isUnifiedTree, propHiddenInto, isGroupedByProject, collapsedProjects, projectGroups, parentHiddenInto]);
-  const edgeTasks = useMemo(
-    () => (isUnifiedTree ? (allKnownTasks && allKnownTasks.length > 0 ? allKnownTasks : tasks) : hierarchy.tasks),
-    [isUnifiedTree, allKnownTasks, tasks, hierarchy.tasks],
-  );
+  const edgeTasks = useMemo(() => (isUnifiedTree ? tasks : hierarchy.tasks), [isUnifiedTree, tasks, hierarchy.tasks]);
   const dependencyEdges = useMemo(() => resolveDependencyEdges(edgeTasks, hiddenInto), [edgeTasks, hiddenInto]);
   // A selection only stays active while its dependency is still drawn (including rolled-up edges on
   // collapsed parents). Otherwise nothing stays dimmed or highlighted for a missing arrow.
@@ -1166,7 +1172,17 @@ export default function GanttChart({
     [dayWidth, onUpdateMilestoneDate, issuesByMilestone],
   );
 
-  /** Live x-offset (px) for a milestone: its date position plus any in-flight drag. */
+  const handleMilestoneClick = useCallback(
+    (milestone: ClassifiedMilestone) => {
+      openMilestonePanel(milestone, issuesByMilestone.get(milestone.id) || []);
+    },
+    [issuesByMilestone],
+  );
+
+  const companyNonWorkSpans = useMemo(
+    () => (daysOff && daysOff.length > 0 ? buildNonWorkSpans(daysOff, '', chartStart, totalDays) : []),
+    [daysOff, chartStart, totalDays],
+  );
   const milestoneX = useCallback(
     (m: { id: string; dayOffset: number }) =>
       m.dayOffset * dayWidth + dayWidth / 2 + (milestoneDrag?.id === m.id ? milestoneDrag.delta : 0),
@@ -1402,7 +1418,7 @@ export default function GanttChart({
                     {isProjectScope ? 'Issues' : 'Items'}
                   </div>
                   <UnscheduledList
-                    tasks={isUnifiedTree ? [] : allUnscheduledTasks}
+                    tasks={isUnifiedTree ? extraExternalUnscheduledTasks : allUnscheduledTasks}
                     rows={isUnifiedTree ? unifiedUnscheduledRows : undefined}
                     onReschedule={onReschedule}
                     onRescheduleRow={onRescheduleRow}
@@ -1555,6 +1571,8 @@ export default function GanttChart({
 
   const renderUnifiedRow = (row: GanttRowItem) => {
     const barKey = row.kind === 'issue' ? row.id : row.rowKey;
+    const rowMilestoneDrag =
+      milestoneDrag && row.milestones?.some((m) => m.id === milestoneDrag.id) ? milestoneDrag : null;
     return (
       <GanttRow
         key={row.rowKey}
@@ -1563,9 +1581,9 @@ export default function GanttChart({
         taskByIdMap={taskByIdMap}
         depth={row.depth}
         childCount={row.childCount}
-        showTreeGutter
+        showTreeGutter={hasAnyExpandableRow}
         collapsed={!row.isExpanded}
-        toggleLocked={ignoreCollapsed}
+        toggleLocked={ignoreCollapsed && row.kind === 'issue'}
         onToggleCollapse={onToggleExpand}
         chartStart={chartStart}
         totalDays={totalDays}
@@ -1587,6 +1605,8 @@ export default function GanttChart({
         onOpenDetail={onOpenRowDetail}
         showInlineMilestones={!isProjectScope}
         onMilestoneMouseDown={handleMilestoneMouseDown}
+        onMilestoneClick={handleMilestoneClick}
+        activeMilestoneDrag={rowMilestoneDrag}
         onConnectStart={onCreateRelation && row.kind === 'issue' ? handleConnectStart : undefined}
         onCreateRelationsByIdentifiers={onCreateRelationsByIdentifiers}
         onRemoveRelation={onRemoveRelation}
@@ -1728,7 +1748,7 @@ export default function GanttChart({
                         {isProjectScope ? 'Issues' : 'Items'}
                       </div>
                       <UnscheduledList
-                        tasks={isUnifiedTree ? [] : allUnscheduledTasks}
+                        tasks={isUnifiedTree ? extraExternalUnscheduledTasks : allUnscheduledTasks}
                         rows={isUnifiedTree ? unifiedUnscheduledRows : undefined}
                         onReschedule={onReschedule}
                         onRescheduleRow={onRescheduleRow}
@@ -2106,6 +2126,19 @@ export default function GanttChart({
                         className="absolute inset-0 cursor-grab"
                         style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
                       />
+                      {companyNonWorkSpans.map((span) => {
+                        const entry = daysOff?.find((e) => e.id === span.id);
+                        return (
+                          <div
+                            key={span.id}
+                            data-day-off={span.label}
+                            data-day-off-scope={span.scope}
+                            className={`absolute top-0 bottom-0 pointer-events-none ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
+                            style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
+                            title={entry ? `${span.label} · ${formatDayOffRange(entry)}` : span.label}
+                          />
+                        );
+                      })}
                       {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
                         <div
                           data-today-cell="true"
@@ -2260,6 +2293,19 @@ export default function GanttChart({
                             className="absolute inset-0 cursor-grab"
                             style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
                           />
+                          {companyNonWorkSpans.map((span) => {
+                            const entry = daysOff?.find((e) => e.id === span.id);
+                            return (
+                              <div
+                                key={span.id}
+                                data-day-off={span.label}
+                                data-day-off-scope={span.scope}
+                                className={`absolute top-0 bottom-0 pointer-events-none ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
+                                style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
+                                title={entry ? `${span.label} · ${formatDayOffRange(entry)}` : span.label}
+                              />
+                            );
+                          })}
                           {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
                             <div
                               data-today-cell="true"
@@ -2423,30 +2469,30 @@ function UnscheduledList({
     priorityVal: number;
     kindLabel?: string;
     row?: GanttRowItem;
-  }> =
-    rows && rows.length > 0
-      ? rows.map((r) => ({
-          key: r.rowKey,
-          id: r.id,
-          uuid: r.uuid,
-          title: r.title,
-          assignee: r.assignee,
-          status: r.status,
-          priority: r.priority,
-          priorityVal: r.priorityVal,
-          kindLabel: r.kind === 'initiative' ? 'Initiative' : r.kind === 'project' ? 'Project' : undefined,
-          row: r,
-        }))
-      : tasks.map((t) => ({
-          key: t.uuid,
-          id: t.id,
-          uuid: t.uuid,
-          title: t.title,
-          assignee: t.assignee,
-          status: t.status,
-          priority: t.priority,
-          priorityVal: t.priorityVal,
-        }));
+  }> = [
+    ...(rows ?? []).map((r) => ({
+      key: r.rowKey,
+      id: r.id,
+      uuid: r.uuid,
+      title: r.title,
+      assignee: r.assignee,
+      status: r.status,
+      priority: r.priority,
+      priorityVal: r.priorityVal,
+      kindLabel: r.kind === 'initiative' ? 'Initiative' : r.kind === 'project' ? 'Project' : undefined,
+      row: r,
+    })),
+    ...tasks.map((t) => ({
+      key: t.uuid,
+      id: t.id,
+      uuid: t.uuid,
+      title: t.title,
+      assignee: t.assignee,
+      status: t.status,
+      priority: t.priority,
+      priorityVal: t.priorityVal,
+    })),
+  ];
 
   return (
     <div className={`grid gap-2 ${expanded ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>

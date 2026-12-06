@@ -1,15 +1,16 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  AssignableUser,
-  DayOff,
-  GanttRowItem,
-  InitiativeStatus,
-  InlineEditHandlers,
-  ProjectStatus,
-  RowInlineEditHandlers,
-  Task,
-  TimeScale,
-  WorkflowState,
+import {
+  PRIORITY_MAP,
+  type AssignableUser,
+  type DayOff,
+  type GanttRowItem,
+  type InitiativeStatus,
+  type InlineEditHandlers,
+  type ProjectStatus,
+  type RowInlineEditHandlers,
+  type Task,
+  type TimeScale,
+  type WorkflowState,
 } from '@/types';
 import type { TaskBaseline } from '@/hooks/usePlanningHistory';
 import { getColumnDef, type ColumnKey, type ColumnWidths } from '@/utils/scheduleColumns';
@@ -18,6 +19,7 @@ import { isSafeUrl } from '@/utils/url';
 import { BAR_HEIGHT, CELL_HIT_PAD, computeTaskIndent, ROW_HEIGHT } from '@/utils/ganttLayout';
 import { priorityBadgeClasses, priorityClass, statusDotColorFor } from '@/utils/colors';
 import {
+  addDays,
   addWorkdaysInclusive,
   computeBarDayRange,
   countWorkdaysInclusive,
@@ -28,7 +30,13 @@ import {
   moveTaskDatesPreservingWorkdays,
 } from '@/utils/date';
 import { buildNonWorkSpans, calendarFor, formatDayOffRange } from '@/utils/daysOff';
-import { classifyMilestones, type ClassifiedMilestone } from '@/utils/milestones';
+import {
+  assignMilestoneLanes,
+  classifyMilestones,
+  estimateMilestoneWidth,
+  isMilestoneLabelFlipped,
+  type ClassifiedMilestone,
+} from '@/utils/milestones';
 import {
   normalizeInitiativeStatusType,
   normalizeProjectStatusType,
@@ -46,13 +54,8 @@ import SingleDatePicker from './SingleDatePicker';
 import StatusIcon from './StatusIcon';
 import { toastError } from './toastStore';
 
-export interface BgCell {
-  days: number;
-  isWeekend: boolean;
-  isToday: boolean;
-}
-
 const INITIATIVE_STATUSES: InitiativeStatus[] = ['Proposed', 'Planned', 'Active', 'Completed', 'Canceled'];
+const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
 
 interface Props {
   task?: Task;
@@ -72,7 +75,7 @@ interface Props {
   onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<void>;
   onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<void>;
   onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<void>;
-  /** Enables the status/assignee dropdowns and double-click title rename (never for read-only rows) */
+  /** Enables the status/assignee/priority dropdowns and double-click title rename (never for read-only rows) */
   inlineEdit?: InlineEditHandlers;
   rowInlineEdit?: RowInlineEditHandlers;
   onOpenDetail?: (row: GanttRowItem) => void;
@@ -83,6 +86,7 @@ interface Props {
     allowDrag: boolean,
   ) => void;
   onMilestoneClick?: (milestone: ClassifiedMilestone) => void;
+  activeMilestoneDrag?: { id: string; delta: number } | null;
   multiYear?: boolean;
   onConnectStart?: (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => void;
   allKnownTasks?: Task[];
@@ -113,11 +117,135 @@ interface Props {
   isNarrow?: boolean;
   /** Days off: shaded on the row and skipped by workday math for this task's assignee */
   daysOff?: DayOff[];
-  /** Precomputed timeline grid cells shared across rows */
-  bgCells?: BgCell[];
 }
 
 const REORDER_MIME = 'application/x-gantt-task';
+
+function sameStringArray(a?: readonly string[], b?: readonly string[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameMilestones(a?: GanttRowItem['milestones'], b?: GanttRowItem['milestones']): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].id !== b[i].id ||
+      a[i].name !== b[i].name ||
+      a[i].targetDate !== b[i].targetDate ||
+      a[i].effectiveTargetDate !== b[i].effectiveTargetDate
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameRowContent(a?: GanttRowItem, b?: GanttRowItem): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.rowKey === b.rowKey &&
+    a.kind === b.kind &&
+    a.id === b.id &&
+    a.uuid === b.uuid &&
+    a.title === b.title &&
+    a.description === b.description &&
+    a.startDate === b.startDate &&
+    a.due === b.due &&
+    a.isStartImplicit === b.isStartImplicit &&
+    a.isDueImplicit === b.isDueImplicit &&
+    a.isUnscheduled === b.isUnscheduled &&
+    a.status === b.status &&
+    a.statusType === b.statusType &&
+    a.statusId === b.statusId &&
+    a.health === b.health &&
+    a.priorityVal === b.priorityVal &&
+    a.priority === b.priority &&
+    a.assignee === b.assignee &&
+    a.assigneeId === b.assigneeId &&
+    a.url === b.url &&
+    a.depth === b.depth &&
+    a.childCount === b.childCount &&
+    a.isExpandable === b.isExpandable &&
+    a.isExpanded === b.isExpanded &&
+    a.isLoadingChildren === b.isLoadingChildren &&
+    a.progress === b.progress &&
+    a.totalChildren === b.totalChildren &&
+    a.completedChildren === b.completedChildren &&
+    a.isExternal === b.isExternal &&
+    a.isUnscheduledExternal === b.isUnscheduledExternal &&
+    sameMilestones(a.milestones, b.milestones) &&
+    sameStringArray(a.blocks, b.blocks) &&
+    sameStringArray(a.blockedBy, b.blockedBy)
+  );
+}
+
+function areGanttRowPropsEqual(prev: Props, next: Props): boolean {
+  if (
+    prev.task !== next.task ||
+    !sameRowContent(prev.row, next.row) ||
+    prev.chartStart.getTime() !== next.chartStart.getTime() ||
+    prev.totalDays !== next.totalDays ||
+    prev.today.getTime() !== next.today.getTime() ||
+    prev.dayWidth !== next.dayWidth ||
+    prev.timeScale !== next.timeScale ||
+    prev.visibleColumns !== next.visibleColumns ||
+    prev.colWidths !== next.colWidths ||
+    prev.stickyOffsets !== next.stickyOffsets ||
+    prev.lastFrozenColumn !== next.lastFrozenColumn ||
+    prev.onReschedule !== next.onReschedule ||
+    prev.onRescheduleStart !== next.onRescheduleStart ||
+    prev.onRescheduleRange !== next.onRescheduleRange ||
+    prev.onRescheduleRow !== next.onRescheduleRow ||
+    prev.onRescheduleStartRow !== next.onRescheduleStartRow ||
+    prev.onRescheduleRangeRow !== next.onRescheduleRangeRow ||
+    prev.inlineEdit !== next.inlineEdit ||
+    prev.rowInlineEdit !== next.rowInlineEdit ||
+    prev.onOpenDetail !== next.onOpenDetail ||
+    prev.showInlineMilestones !== next.showInlineMilestones ||
+    prev.onMilestoneMouseDown !== next.onMilestoneMouseDown ||
+    prev.onMilestoneClick !== next.onMilestoneClick ||
+    prev.activeMilestoneDrag?.id !== next.activeMilestoneDrag?.id ||
+    prev.activeMilestoneDrag?.delta !== next.activeMilestoneDrag?.delta ||
+    prev.multiYear !== next.multiYear ||
+    prev.onConnectStart !== next.onConnectStart ||
+    prev.onCreateRelationsByIdentifiers !== next.onCreateRelationsByIdentifiers ||
+    prev.onRemoveRelation !== next.onRemoveRelation ||
+    prev.isConnecting !== next.isConnecting ||
+    !sameStringArray(prev.depViolation, next.depViolation) ||
+    prev.baseline !== next.baseline ||
+    prev.onReorder !== next.onReorder ||
+    prev.isExternalReadOnly !== next.isExternalReadOnly ||
+    prev.isHighlighted !== next.isHighlighted ||
+    prev.depth !== next.depth ||
+    prev.childCount !== next.childCount ||
+    prev.showTreeGutter !== next.showTreeGutter ||
+    prev.collapsed !== next.collapsed ||
+    prev.toggleLocked !== next.toggleLocked ||
+    prev.onToggleCollapse !== next.onToggleCollapse ||
+    prev.isNarrow !== next.isNarrow ||
+    prev.daysOff !== next.daysOff
+  ) {
+    return false;
+  }
+
+  const kind = next.row?.kind ?? 'issue';
+  const blocksLen =
+    (next.row?.blocks.length ?? next.task?.blocks.length ?? 0) +
+    (next.row?.blockedBy.length ?? next.task?.blockedBy.length ?? 0);
+  if ((kind === 'issue' && blocksLen > 0) || (next.showInlineMilestones && kind === 'project')) {
+    if (prev.allKnownTasks !== next.allKnownTasks || prev.taskByIdMap !== next.taskByIdMap) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const GanttRow = memo(function GanttRow({
   task,
@@ -143,6 +271,7 @@ const GanttRow = memo(function GanttRow({
   showInlineMilestones = false,
   onMilestoneMouseDown,
   onMilestoneClick,
+  activeMilestoneDrag,
   multiYear,
   onConnectStart,
   allKnownTasks,
@@ -312,7 +441,7 @@ const GanttRow = memo(function GanttRow({
   const isAnyDrag = isDragging || isDraggingStart || isMoving;
 
   // Inline cell editing: status/assignee/dependency dropdowns (portaled menus), title rename, duration edit
-  const [menu, setMenu] = useState<'status' | 'assignee' | 'blockedBy' | 'blocks' | null>(null);
+  const [menu, setMenu] = useState<'status' | 'assignee' | 'priority' | 'blockedBy' | 'blocks' | null>(null);
   const [menuErrors, setMenuErrors] = useState<{ status: string; assignee: string }>({ status: '', assignee: '' });
   const menuLoadIdRef = useRef({ status: 0, assignee: 0 });
   const [teamStates, setTeamStates] = useState<WorkflowState[] | null>(null);
@@ -321,6 +450,7 @@ const GanttRow = memo(function GanttRow({
   const statusAnchorRef = useRef<HTMLDivElement>(null);
   const issueStatusAnchorRef = useRef<HTMLButtonElement>(null);
   const assigneeAnchorRef = useRef<HTMLDivElement>(null);
+  const priorityAnchorRef = useRef<HTMLDivElement>(null);
   const blockedByAnchorRef = useRef<HTMLDivElement>(null);
   const blocksAnchorRef = useRef<HTMLDivElement>(null);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -568,7 +698,9 @@ const GanttRow = memo(function GanttRow({
   const moveDays = Math.round(moveDelta / dayWidth);
   const movedPreview =
     dueDate && isMoving && moveDays !== 0
-      ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, moveDays, calendar)
+      ? isIssueRow
+        ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, moveDays, calendar)
+        : { start: addDays(barStartBaseDate, moveDays), due: addDays(dueDate, moveDays) }
       : null;
 
   // Apply due date drag (extends/shrinks right edge), start drag (moves left edge), or whole-bar move
@@ -616,7 +748,9 @@ const GanttRow = memo(function GanttRow({
     const sLabel = formatCompactDateObj(movedPreview.start);
     const dLabel = formatCompactDateObj(movedPreview.due);
     barLabel =
-      movedPreview.workdays > 0 ? `${sLabel} → ${dLabel} (${movedPreview.workdays}d)` : `${sLabel} → ${dLabel}`;
+      'workdays' in movedPreview && movedPreview.workdays > 0
+        ? `${sLabel} → ${dLabel} (${movedPreview.workdays}d)`
+        : `${sLabel} → ${dLabel}`;
   } else if (isMoving && moveDays !== 0) {
     barLabel = `${moveDays > 0 ? '+' : ''}${moveDays}d`;
   } else if (isDone) {
@@ -742,7 +876,9 @@ const GanttRow = memo(function GanttRow({
         setMoveDelta(0);
 
         if (days !== 0) {
-          const moved = moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, days, calendar);
+          const moved = isIssueRow
+            ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, days, calendar)
+            : { start: addDays(barStartBaseDate, days), due: addDays(dueDate, days) };
           const nextDue = formatIsoDate(moved.due);
           const nextStart = formatIsoDate(moved.start);
           if (hasRescheduleRange) {
@@ -767,6 +903,7 @@ const GanttRow = memo(function GanttRow({
       dayWidth,
       dueDate,
       barStartBaseDate,
+      isIssueRow,
       calendar,
       hasReschedule,
       hasRescheduleStart,
@@ -806,10 +943,10 @@ const GanttRow = memo(function GanttRow({
     return undefined;
   }, [timeScale, chartStart, dayWidth]);
 
-  // Days off shading: spans positioned over the grid, valid at every zoom level
+  // Days off shading: spans positioned over the grid (issues only for personal days off; company-wide for all)
   const nonWorkSpans = useMemo(
-    () => (daysOff ? buildNonWorkSpans(daysOff, item.assignee, chartStart, totalDays) : []),
-    [daysOff, item.assignee, chartStart, totalDays],
+    () => (daysOff ? buildNonWorkSpans(daysOff, isIssueRow ? item.assignee : '', chartStart, totalDays) : []),
+    [daysOff, isIssueRow, item.assignee, chartStart, totalDays],
   );
 
   // Inline project milestones (only when enabled on project rows)
@@ -817,9 +954,13 @@ const GanttRow = memo(function GanttRow({
     if (!showInlineMilestones || item.kind !== 'project' || !item.milestones || item.milestones.length === 0) {
       return [];
     }
+    const projectTasks =
+      item.projectId && allKnownTasks
+        ? allKnownTasks.filter((t) => !t.isExternal && t.projectId === item.projectId)
+        : [];
     const { scheduled } = classifyMilestones({
       milestones: item.milestones,
-      tasks: [],
+      tasks: projectTasks,
       projectTargetDate: item.due || null,
       today,
     });
@@ -830,7 +971,25 @@ const GanttRow = memo(function GanttRow({
         return { ...m, dayOffset };
       })
       .filter((m) => m.dayOffset >= 0 && m.dayOffset <= totalDays);
-  }, [showInlineMilestones, item.kind, item.milestones, item.due, today, chartStart, totalDays]);
+  }, [
+    showInlineMilestones,
+    item.kind,
+    item.milestones,
+    item.projectId,
+    item.due,
+    allKnownTasks,
+    today,
+    chartStart,
+    totalDays,
+  ]);
+
+  const inlineMilestoneLanes = useMemo(
+    () =>
+      inlineMilestones.length > 0
+        ? assignMilestoneLanes(inlineMilestones, dayWidth, totalDays * dayWidth)
+        : new Map<string, 0 | 1>(),
+    [inlineMilestones, dayWidth, totalDays],
+  );
 
   // At week/month scale a whole cell spans many days, so mark today with a thin line instead
   const todayOffset = daysBetween(chartStart, today);
@@ -1093,7 +1252,7 @@ const GanttRow = memo(function GanttRow({
                     ref={titleInputRef}
                     type="text"
                     data-inline-edit="title"
-                    aria-label={`Rename ${item.id}`}
+                    aria-label={`Rename ${item.kind}`}
                     value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
                     onBlur={() => finishTitleEdit(true)}
@@ -1270,9 +1429,9 @@ const GanttRow = memo(function GanttRow({
               value={item.startDate}
               title={startTitle}
               maxDate={item.due || undefined}
-              onClear={hasStartDate ? () => void triggerRescheduleStart(null) : undefined}
+              onClear={hasStartDate && !item.isStartImplicit ? () => void triggerRescheduleStart(null) : undefined}
               onChange={(iso) => {
-                if (iso === item.startDate) return;
+                if (iso === item.startDate && !item.isStartImplicit) return;
                 if (item.due && iso > item.due) return;
                 void triggerRescheduleStart(iso);
               }}
@@ -1297,7 +1456,7 @@ const GanttRow = memo(function GanttRow({
         const dueTitle = hasDueDate
           ? (hasStartDate ? `${formatCompactIso(item.startDate!)} → ` : '') +
             formattedDue +
-            (item.isDueImplicit ? ' (from project target)' : '') +
+            (item.isDueImplicit ? (isIssueRow ? ' (from project target)' : ' (estimated from child dates)') : '') +
             (isDone ? ' · Completed' : overdue ? ` · ${Math.abs(daysLeft)}d late` : ` · ${daysLeft}d left`)
           : 'Unscheduled — click to set date';
         const dueLabel = !hasDueDate ? (
@@ -1439,8 +1598,9 @@ const GanttRow = memo(function GanttRow({
         );
       }
 
-      case 'priority':
-        return (
+      case 'priority': {
+        const canEditPriority = canInlineEdit && Boolean(rowInlineEdit?.setPriority || inlineEdit?.setPriority);
+        const priorityBadge = (
           <span
             className={`flex w-fit items-center gap-1.5 text-[11px] font-medium py-[2px] px-2 rounded-[4px] ${priorityBadgeClasses[pCls]}`}
           >
@@ -1448,6 +1608,53 @@ const GanttRow = memo(function GanttRow({
             <span>{item.priority}</span>
           </span>
         );
+        if (!canEditPriority) return priorityBadge;
+        const priorityOptions: CellMenuOption[] = PRIORITY_LEVELS.map((val) => ({
+          value: String(val),
+          label: PRIORITY_MAP[val] || 'None',
+          icon: <PriorityIcon priority={val} size={13} className="shrink-0" />,
+        }));
+        return (
+          <div
+            ref={priorityAnchorRef}
+            data-priority-cell={cellAttrId}
+            className="flex items-center cursor-pointer"
+            style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenu((prev) => (prev === 'priority' ? null : 'priority'));
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={menu === 'priority'}
+              aria-label={`Change priority, currently ${item.priority}`}
+              title={`${item.priority} — click to change`}
+              className="cursor-pointer outline-none rounded hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {priorityBadge}
+            </button>
+            {menu === 'priority' && (
+              <CellMenu
+                anchorRef={priorityAnchorRef}
+                options={priorityOptions}
+                value={String(item.priorityVal)}
+                ariaLabel={`Priority for ${item.id}`}
+                onClose={() => setMenu(null)}
+                onSelect={(id) => {
+                  const val = Number(id);
+                  if (!Number.isInteger(val)) return;
+                  if (rowInlineEdit?.setPriority) void rowInlineEdit.setPriority(item, val);
+                  else void inlineEdit?.setPriority?.(item.uuid, val);
+                }}
+              />
+            )}
+          </div>
+        );
+      }
 
       case 'progress':
         return item.totalChildren > 0 ? (
@@ -1605,7 +1812,7 @@ const GanttRow = memo(function GanttRow({
           e.preventDefault();
           return;
         }
-        const reorderKey = item.rowKey || item.uuid;
+        const reorderKey = row ? item.rowKey : item.uuid;
         e.dataTransfer.setData(REORDER_MIME, reorderKey);
         e.dataTransfer.setData('text/plain', reorderKey);
         e.dataTransfer.effectAllowed = 'move';
@@ -1633,7 +1840,7 @@ const GanttRow = memo(function GanttRow({
         const placeAfter = e.clientY >= rect.top + rect.height / 2;
         setDropPosition(null);
         const draggedKey = e.dataTransfer.getData(REORDER_MIME);
-        const targetKey = item.rowKey || item.uuid;
+        const targetKey = row ? item.rowKey : item.uuid;
         if (draggedKey && draggedKey !== targetKey) onReorder(draggedKey, targetKey, placeAfter);
       }}
       onKeyDown={(e) => {
@@ -1660,14 +1867,17 @@ const GanttRow = memo(function GanttRow({
           let sibling = (
             e.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling
           ) as HTMLElement | null;
-          // Moving a parent down steps over its own sub-issues, which travel with it
+          // Moving a parent down/up steps over a sibling's expanded children
           while (e.key === 'ArrowDown' && sibling && Number(sibling.dataset.taskDepth ?? 0) > effectiveDepth) {
             sibling = sibling.nextElementSibling as HTMLElement | null;
           }
+          while (e.key === 'ArrowUp' && sibling && Number(sibling.dataset.taskDepth ?? 0) > effectiveDepth) {
+            sibling = sibling.previousElementSibling as HTMLElement | null;
+          }
           if (sibling?.hasAttribute('data-project-group')) return;
-          const siblingKey = sibling?.dataset.rowKey || sibling?.dataset.taskUuid;
+          const siblingKey = row ? sibling?.dataset.rowKey || sibling?.dataset.taskUuid : sibling?.dataset.taskUuid;
           if (siblingKey) {
-            onReorder(item.rowKey || item.uuid, siblingKey, e.key === 'ArrowDown');
+            onReorder(row ? item.rowKey : item.uuid, siblingKey, e.key === 'ArrowDown');
             requestAnimationFrame(() => rowEl.focus());
           }
           return;
@@ -1783,6 +1993,7 @@ const GanttRow = memo(function GanttRow({
               {/* Main bar */}
               <div
                 data-task-bar={barAttr}
+                data-non-issue-bar={!isIssueRow ? 'true' : undefined}
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white/95 z-[2] min-w-[20px] transition-[filter,box-shadow] duration-150 hover:brightness-115 ${isHighlighted ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-card brightness-110 shadow-lg' : isConnecting ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent' : ''} ${scheduleStateClass(barState)} ${isAnyDrag ? '!transition-none opacity-80' : ''} ${item.isExternal && isExternalReadOnly ? 'opacity-80 hover:opacity-95' : item.isDueImplicit ? 'opacity-75' : ''} ${canDragDue || canDragStart ? (isMoving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
@@ -1930,6 +2141,22 @@ const GanttRow = memo(function GanttRow({
           {/* Inline project milestone diamonds (project rows only, when enabled) */}
           {inlineMilestones.map((m) => {
             const allowDrag = Boolean(onMilestoneMouseDown) && !isExternalReadOnly;
+            const isDraggingMilestone = activeMilestoneDrag?.id === m.id;
+            const dragDelta = isDraggingMilestone ? activeMilestoneDrag.delta : 0;
+            const lane = inlineMilestoneLanes.get(m.id) ?? 0;
+            const x = m.dayOffset * dayWidth + dayWidth / 2 + dragDelta;
+            const anchorDate = m.effectiveTargetDate ?? m.targetDate;
+            const dragDays = isDraggingMilestone ? Math.round(dragDelta / dayWidth) : 0;
+            const dragDateLabel =
+              isDraggingMilestone && dragDays !== 0 && anchorDate
+                ? (() => {
+                    const nd = addDays(new Date(anchorDate + 'T00:00:00'), dragDays);
+                    return formatCompactDateObj(nd);
+                  })()
+                : null;
+            const labelText = dragDateLabel ?? m.name;
+            const width = estimateMilestoneWidth(labelText);
+            const flipLeft = isMilestoneLabelFlipped(x, totalDays * dayWidth, width);
             const dateDisplay = m.isTargetImplicit ? `~${m.effectiveTargetDate} (estimated)` : m.effectiveTargetDate;
             const tooltip = allowDrag
               ? `${m.name} — ${dateDisplay} · drag to reschedule, click for details`
@@ -1937,48 +2164,72 @@ const GanttRow = memo(function GanttRow({
             return (
               <div
                 key={m.id}
-                data-milestone-diamond={m.id}
-                data-inline-milestone={m.id}
-                data-milestone-implicit={m.isTargetImplicit ? 'true' : undefined}
-                role="button"
-                tabIndex={0}
-                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center z-[5] outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
-                  allowDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                }`}
-                style={{ left: m.dayOffset * dayWidth + dayWidth / 2 }}
-                title={tooltip}
-                aria-label={`${m.name}, milestone target date ${dateDisplay}`}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  milestoneDragTrackRef.current = { startX: e.clientX, didDrag: false };
-                  onMilestoneMouseDown?.(e, m, allowDrag);
-                }}
-                onMouseMove={(e) => {
-                  if (milestoneDragTrackRef.current && Math.abs(e.clientX - milestoneDragTrackRef.current.startX) > 3) {
-                    milestoneDragTrackRef.current.didDrag = true;
-                  }
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const wasDrag = milestoneDragTrackRef.current?.didDrag ?? false;
-                  milestoneDragTrackRef.current = null;
-                  if (!wasDrag) onMilestoneClick?.(m);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onMilestoneClick?.(m);
-                  }
+                className="absolute pointer-events-none select-none"
+                style={{
+                  left: x,
+                  top: inlineMilestoneLanes.size > 1 ? (lane === 0 ? 3 : 23) : '50%',
+                  transform: inlineMilestoneLanes.size > 1 ? undefined : 'translateY(-50%)',
+                  height: 18,
+                  zIndex: isDraggingMilestone ? 10 : 4,
                 }}
               >
-                <span
-                  className={`w-2.5 h-2.5 rotate-45 rounded-[2px] transition-transform ${
-                    m.isTargetImplicit
-                      ? 'bg-amber-500/40 border border-dashed border-amber-500 opacity-80 hover:scale-125'
-                      : 'bg-amber-500 border border-amber-600 dark:border-amber-400 shadow-sm hover:scale-125'
+                <div
+                  data-milestone-diamond={m.id}
+                  data-inline-milestone={m.id}
+                  data-milestone-implicit={m.isTargetImplicit ? 'true' : undefined}
+                  role="button"
+                  tabIndex={0}
+                  className={`pointer-events-auto absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+                    allowDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   }`}
-                />
+                  title={tooltip}
+                  aria-label={`${m.name}, milestone target date ${dateDisplay}`}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    milestoneDragTrackRef.current = { startX: e.clientX, didDrag: false };
+                    onMilestoneMouseDown?.(e, m, allowDrag);
+                  }}
+                  onMouseMove={(e) => {
+                    if (
+                      milestoneDragTrackRef.current &&
+                      Math.abs(e.clientX - milestoneDragTrackRef.current.startX) > 3
+                    ) {
+                      milestoneDragTrackRef.current.didDrag = true;
+                    }
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const wasDrag = milestoneDragTrackRef.current?.didDrag ?? false;
+                    milestoneDragTrackRef.current = null;
+                    if (!wasDrag && !onMilestoneMouseDown) onMilestoneClick?.(m);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onMilestoneClick?.(m);
+                    }
+                  }}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rotate-45 rounded-[2px] transition-transform ${
+                      isDraggingMilestone
+                        ? 'bg-accent border-2 border-accent scale-125 shadow-md'
+                        : m.isTargetImplicit
+                          ? 'bg-amber-500/40 border border-dashed border-amber-500 opacity-80 hover:scale-125'
+                          : 'bg-amber-500 border border-amber-600 dark:border-amber-400 shadow-sm hover:scale-125'
+                    }`}
+                  />
+                </div>
+                {(dragDateLabel || inlineMilestoneLanes.size > 0) && (
+                  <span
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] max-w-[120px] truncate ${
+                      flipLeft ? 'right-[11px] text-right' : 'left-[11px] text-left'
+                    } ${isDraggingMilestone ? 'font-bold text-accent' : 'font-medium text-text-secondary/85'}`}
+                  >
+                    {labelText}
+                  </span>
+                )}
               </div>
             );
           })}
@@ -1988,6 +2239,6 @@ const GanttRow = memo(function GanttRow({
       </td>
     </tr>
   );
-});
+}, areGanttRowPropsEqual);
 
 export default GanttRow;

@@ -240,12 +240,26 @@ export default function StatsRow({
   }, [collapsed]);
 
   const useRows = rows !== undefined;
-  const visibleRows = useRows ? rows.filter((r) => !r.isExternal && !isIgnoredTask(r)) : [];
+  const dedupeRows = (list: GanttRowItem[]): GanttRowItem[] => {
+    const seen = new Set<string>();
+    const out: GanttRowItem[] = [];
+    for (const r of list) {
+      if (r.isExternal || isIgnoredTask(r)) continue;
+      const key = `${r.kind}:${r.uuid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+    }
+    return out;
+  };
+  const visibleRows = useRows ? dedupeRows(rows) : [];
   const visibleTasks = useRows ? [] : tasks.filter((t) => !isIgnoredTask(t));
   const scheduledCount = useRows ? visibleRows.length : visibleTasks.length;
 
   const unscheduled = useRows
-    ? (unscheduledRows ?? unscheduledTasks).filter((item) => !item.isExternal && !isIgnoredTask(item)).length
+    ? unscheduledRows
+      ? dedupeRows(unscheduledRows).length
+      : countUnscheduledTasks(unscheduledTasks)
     : countUnscheduledTasks(unscheduledTasks);
 
   const unscheduledMilestonesCount = classifiedMilestones

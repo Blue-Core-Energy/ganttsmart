@@ -24,50 +24,68 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
 
   const [baselines, setBaselines] = useState<Map<string, TaskBaseline>>(new Map());
   const baselinesRef = useRef<Map<string, TaskBaseline>>(new Map());
+  const loadedProjectIdsRef = useRef<Set<string>>(new Set());
   const syncedProjectIdsRef = useRef<Set<string>>(new Set());
-  const loadPromiseRef = useRef<{ scopeKey: string; promise: Promise<Map<string, TaskBaseline> | undefined> } | null>(
-    null,
-  );
+  const inFlightLoadsRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const scopeRef = useRef(scopeKey);
 
   // Reset when scope changes
   useEffect(() => {
     if (scopeRef.current !== scopeKey) {
       scopeRef.current = scopeKey;
+      loadedProjectIdsRef.current = new Set();
       syncedProjectIdsRef.current = new Set();
-      loadPromiseRef.current = null;
+      inFlightLoadsRef.current = new Map();
       baselinesRef.current = new Map();
       setBaselines(new Map());
     }
   }, [scopeKey]);
 
-  // Load existing baselines from DB for all projects in scope
+  // Load existing baselines from DB for a single project and merge into live baselinesRef
+  const loadProjectBaselines = useCallback(async (pid: string, targetScopeKey: string): Promise<boolean> => {
+    if (!pid) return false;
+    if (loadedProjectIdsRef.current.has(pid)) return true;
+
+    const existing = inFlightLoadsRef.current.get(pid);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const rows = await backend.history.loadBaselines(pid);
+        if (scopeRef.current !== targetScopeKey) return false;
+        loadedProjectIdsRef.current.add(pid);
+        if (rows.length > 0) {
+          const merged = new Map(baselinesRef.current);
+          for (const row of rows) {
+            merged.set(row.issue_id, row);
+          }
+          baselinesRef.current = merged;
+          setBaselines(merged);
+        }
+        return true;
+      } catch (e) {
+        console.warn('Failed to load baselines:', errorMessage(e));
+        return false;
+      }
+    })().finally(() => {
+      if (inFlightLoadsRef.current.get(pid) === promise) {
+        inFlightLoadsRef.current.delete(pid);
+      }
+    });
+
+    inFlightLoadsRef.current.set(pid, promise);
+    return promise;
+  }, []);
+
+  // Load baselines for all projects in scope (single-project eager helper)
   const loadBaselines = useCallback(async () => {
     if (projectIds.length === 0) return;
+    const targetScopeKey = scopeRef.current;
+    await Promise.allSettled(projectIds.map((pid) => loadProjectBaselines(pid, targetScopeKey)));
+    return baselinesRef.current;
+  }, [projectIds, loadProjectBaselines]);
 
-    const targetScopeKey = scopeKey;
-    let allRows: TaskBaseline[][];
-    try {
-      allRows = await Promise.all(projectIds.map((pid) => backend.history.loadBaselines(pid)));
-    } catch (e) {
-      console.warn('Failed to load baselines:', errorMessage(e));
-      return;
-    }
-
-    if (scopeRef.current !== targetScopeKey) return;
-
-    const map = new Map<string, TaskBaseline>();
-    for (const rows of allRows) {
-      for (const row of rows) {
-        map.set(row.issue_id, row);
-      }
-    }
-    baselinesRef.current = map;
-    setBaselines(map);
-    return map;
-  }, [projectIds, scopeKey]);
-
-  // Sync baselines: for any task we haven't seen before, store its current dates as the baseline
+  // Sync baselines: only loads baselines for projects with loaded tasks, and merges results safely
   const syncBaselines = useCallback(
     async (tasks: Task[]) => {
       if (tasks.length === 0) return;
@@ -75,51 +93,52 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
       const targetScopeKey = scopeKey;
       if (scopeRef.current !== targetScopeKey) {
         scopeRef.current = targetScopeKey;
+        loadedProjectIdsRef.current = new Set();
         syncedProjectIdsRef.current = new Set();
-        loadPromiseRef.current = null;
+        inFlightLoadsRef.current = new Map();
         baselinesRef.current = new Map();
+        setBaselines(new Map());
       }
 
-      // Load current baselines first (once per scopeKey)
-      if (projectIds.length > 0 && loadPromiseRef.current?.scopeKey !== targetScopeKey) {
-        const promise = loadBaselines();
-        loadPromiseRef.current = { scopeKey: targetScopeKey, promise };
-        await promise;
-      } else if (loadPromiseRef.current) {
-        await loadPromiseRef.current.promise;
+      // Collect projects present in tasks (never fetch baselines for unloaded projects in 50+ scopes)
+      const tasksByProject = new Map<string, Task[]>();
+      for (const t of tasks) {
+        const pid = t.projectId || fallbackProjectId;
+        if (!pid) continue;
+        const list = tasksByProject.get(pid);
+        if (list) list.push(t);
+        else tasksByProject.set(pid, [t]);
+      }
+
+      const candidatePids = [...tasksByProject.keys()];
+      if (candidatePids.length === 0) return;
+
+      // Load existing DB baselines only for projects not yet loaded
+      const loadTargets = candidatePids.filter((pid) => !loadedProjectIdsRef.current.has(pid));
+      if (loadTargets.length > 0) {
+        await Promise.allSettled(loadTargets.map((pid) => loadProjectBaselines(pid, targetScopeKey)));
       }
 
       if (scopeRef.current !== targetScopeKey) return;
 
-      const currentBaselines = baselinesRef.current;
-
-      // Group unsynced tasks by projectId, skipping already-synced projects and tasks without a project
-      const byProject = new Map<string, Task[]>();
-      const seenProjects = new Set<string>();
-      for (const t of tasks) {
-        const pid = t.projectId || fallbackProjectId;
-        if (!pid) continue;
+      // For each project whose baselines loaded successfully and hasn't been synced yet, add missing tasks
+      const toSync: Array<[string, Task[]]> = [];
+      for (const [pid, projTasks] of tasksByProject.entries()) {
+        if (!loadedProjectIdsRef.current.has(pid)) continue;
         if (syncedProjectIdsRef.current.has(pid)) continue;
-        seenProjects.add(pid);
-        if (currentBaselines.has(t.id)) continue;
-        const list = byProject.get(pid);
-        if (list) list.push(t);
-        else byProject.set(pid, [t]);
+        const missing = projTasks.filter((t) => !baselinesRef.current.has(t.id));
+        if (missing.length === 0) {
+          syncedProjectIdsRef.current.add(pid);
+          continue;
+        }
+        toSync.push([pid, missing]);
       }
 
-      for (const pid of seenProjects) {
-        syncedProjectIdsRef.current.add(pid);
-      }
+      if (toSync.length === 0) return;
 
-      if (byProject.size === 0) return;
-
-      const updated = new Map(currentBaselines);
-      const now = new Date().toISOString();
-      let anyAdded = false;
-
-      await Promise.all(
-        Array.from(byProject.entries()).map(async ([pid, projectTasks]) => {
-          const rows = projectTasks.map((t) => ({
+      await Promise.allSettled(
+        toSync.map(async ([pid, missing]) => {
+          const rows = missing.map((t) => ({
             issue_id: t.id,
             planned_start: t.startDate,
             planned_due: t.due,
@@ -130,23 +149,26 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
             console.warn('Failed to save baselines:', errorMessage(e));
             return;
           }
-          anyAdded = true;
-          for (const t of projectTasks) {
-            updated.set(t.id, {
-              issue_id: t.id,
-              planned_start: t.startDate,
-              planned_due: t.due,
-              first_seen_at: now,
-            });
+          if (scopeRef.current !== targetScopeKey) return;
+          syncedProjectIdsRef.current.add(pid);
+          const now = new Date().toISOString();
+          const merged = new Map(baselinesRef.current);
+          for (const t of missing) {
+            if (!merged.has(t.id)) {
+              merged.set(t.id, {
+                issue_id: t.id,
+                planned_start: t.startDate,
+                planned_due: t.due,
+                first_seen_at: now,
+              });
+            }
           }
+          baselinesRef.current = merged;
+          setBaselines(merged);
         }),
       );
-
-      if (!anyAdded || scopeRef.current !== targetScopeKey) return;
-      baselinesRef.current = updated;
-      setBaselines(updated);
     },
-    [projectIds, scopeKey, fallbackProjectId, loadBaselines],
+    [scopeKey, fallbackProjectId, loadProjectBaselines],
   );
 
   // Log a field change to issue_change_history
@@ -159,7 +181,7 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
       targetProjectId?: string | null,
     ) => {
       const pid = targetProjectId || fallbackProjectId;
-      if (!pid) return;
+      if (!pid || oldValue === newValue) return;
       try {
         await backend.history.logChange(pid, issueId, field, oldValue, newValue);
       } catch (e) {
@@ -169,13 +191,13 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
     [fallbackProjectId],
   );
 
-  // Log a status transition
+  // Convenience wrapper for status transitions (logged just like date edits)
   const logStatusTransition = useCallback(
-    async (issueId: string, fromStatus: string | null, toStatus: string, targetProjectId?: string | null) => {
+    async (issueId: string, oldStatus: string, newStatus: string, targetProjectId?: string | null) => {
       const pid = targetProjectId || fallbackProjectId;
-      if (!pid) return;
+      if (!pid || oldStatus === newStatus) return;
       try {
-        await backend.history.logStatusTransition(pid, issueId, fromStatus, toStatus);
+        await backend.history.logStatusTransition(pid, issueId, oldStatus, newStatus);
       } catch (e) {
         console.warn('Failed to log status transition:', errorMessage(e));
       }
@@ -183,25 +205,11 @@ export function usePlanningHistory(projectIdOrIds: string | string[]) {
     [fallbackProjectId],
   );
 
-  // Fetch change history for a specific task
-  const getTaskHistory = useCallback(
-    async (issueId: string): Promise<ChangeEvent[]> => {
-      if (projectIds.length === 0) return [];
-      try {
-        return await backend.history.getTaskHistory(issueId);
-      } catch (e) {
-        console.warn('Failed to fetch task history:', errorMessage(e));
-        return [];
-      }
-    },
-    [projectIds],
-  );
-
   return {
     baselines,
+    loadBaselines,
     syncBaselines,
     logChange,
     logStatusTransition,
-    getTaskHistory,
   };
 }

@@ -674,4 +674,28 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
     const bgSlice = monthHtml.slice(bgStart, bgEnd);
     expect((bgSlice.match(/<div\b/g) ?? []).length).toBe(1); // Only the [data-timeline-background] wrapper itself
   });
+
+  it('renders interactive Priority badge and non-issue-bar marker for unified rows when setPriority is provided', () => {
+    const row = makeRow({ kind: 'project', id: 'PROJ', uuid: 'proj-1', priorityVal: 2, priority: 'High' });
+    const html = renderToStaticMarkup(
+      createElement(GanttRow, {
+        ...defaultProps,
+        row,
+        visibleColumns: ['id', 'task', 'priority'],
+        rowInlineEdit: {
+          loadWorkflowStates: vi.fn(async () => []),
+          loadAssignableUsers: vi.fn(async () => []),
+          loadProjectStatuses: vi.fn(async () => []),
+          setStatus: vi.fn(async () => {}),
+          setAssignee: vi.fn(async () => {}),
+          setPriority: vi.fn(async () => {}),
+          renameRow: vi.fn(async () => {}),
+        },
+      }),
+    );
+
+    expect(html).toContain('data-priority-cell="row-1"');
+    expect(html).toContain('Change priority, currently High');
+    expect(html).toContain('data-non-issue-bar="true"');
+  });
 });

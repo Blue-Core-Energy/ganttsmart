@@ -41,9 +41,14 @@ import type {
   InlineEditHandlers,
   NewDayOff,
   ProjectStatus,
+  ProjectSummary,
   RowInlineEditHandlers,
+  Task,
   WorkflowState,
 } from '@/types';
+
+const EMPTY_EXTERNAL_PROJECTS: ProjectSummary[] = [];
+const EMPTY_TASKS: Task[] = [];
 import {
   clearPendingOAuthProject,
   peekPendingOAuthProject,
@@ -171,12 +176,15 @@ function GanttView({
     loadProjectStatusList,
     setTaskStatus,
     setTaskAssignee,
+    setTaskPriority,
     renameTask,
     setProjectStatus,
     setProjectLead,
+    setProjectPriority,
     renameProject,
     setInitiativeStatus,
     setInitiativeOwner,
+    setInitiativePriority,
     renameInitiative,
     createRelation,
     createRelationsByIdentifiers,
@@ -323,6 +331,12 @@ function GanttView({
         const saved = await setTaskAssignee(taskUuid, user);
         if (task && saved) logChange(task.id, 'assignee', task.assignee, user?.name ?? 'Unassigned', task.projectId);
       },
+      setPriority: async (taskUuid, priorityVal) => {
+        const task = allKnownTasks.find((t) => t.uuid === taskUuid);
+        const saved = await setTaskPriority(taskUuid, priorityVal);
+        if (task && saved)
+          logChange(task.id, 'priority', String(task.priorityVal), String(priorityVal), task.projectId);
+      },
       renameTask: async (taskUuid, title) => {
         const task = allKnownTasks.find((t) => t.uuid === taskUuid);
         const saved = await renameTask(taskUuid, title);
@@ -335,6 +349,7 @@ function GanttView({
       loadAssignableUsers,
       setTaskStatus,
       setTaskAssignee,
+      setTaskPriority,
       renameTask,
       logStatusTransition,
       logChange,
@@ -364,6 +379,15 @@ function GanttView({
           await setInitiativeOwner(row.uuid, user);
         }
       },
+      setPriority: async (row, priorityVal) => {
+        if (row.kind === 'issue') {
+          await inlineEdit.setPriority?.(row.uuid, priorityVal);
+        } else if (row.kind === 'project') {
+          await setProjectPriority(row.uuid, priorityVal);
+        } else {
+          await setInitiativePriority(row.uuid, priorityVal);
+        }
+      },
       renameRow: async (row, title) => {
         if (row.kind === 'issue') {
           await inlineEdit.renameTask(row.uuid, title);
@@ -383,6 +407,8 @@ function GanttView({
       setInitiativeStatus,
       setProjectLead,
       setInitiativeOwner,
+      setProjectPriority,
+      setInitiativePriority,
       renameProject,
       renameInitiative,
     ],
@@ -501,6 +527,14 @@ function GanttView({
     return () => document.removeEventListener('keydown', handler);
   }, [refresh, filters, setFilters, zoomIn, zoomOut]);
 
+  const ganttTasks = useMemo(
+    () =>
+      activeScope.kind === 'project'
+        ? displayTasks
+        : [...loadedPrimaryTasks, ...(showExternal ? externalTasks : EMPTY_TASKS)],
+    [activeScope.kind, displayTasks, loadedPrimaryTasks, showExternal, externalTasks],
+  );
+
   const completeOnboarding = () => {
     setShowOnboarding(false);
     localStorage.setItem('gantt_onboarding_done', '1');
@@ -569,11 +603,7 @@ function GanttView({
 
       <div className="flex-1 min-h-0 overflow-hidden print:overflow-visible">
         <GanttChart
-          tasks={
-            activeScope.kind === 'project'
-              ? displayTasks
-              : [...loadedPrimaryTasks, ...(showExternal ? externalTasks : [])]
-          }
+          tasks={ganttTasks}
           unscheduledTasks={unscheduledTasks}
           milestones={milestones}
           milestoneTasks={tasks}
@@ -582,8 +612,8 @@ function GanttView({
           projectStartDate={projectStartDate}
           projectTargetDate={projectTargetDate}
           classifiedMilestones={classifiedMilestones}
-          externalProjects={showExternal ? externalProjects : []}
-          externalUnscheduledTasks={showExternal ? externalUnscheduledTasks : []}
+          externalProjects={showExternal ? externalProjects : EMPTY_EXTERNAL_PROJECTS}
+          externalUnscheduledTasks={showExternal ? externalUnscheduledTasks : EMPTY_TASKS}
           loading={loading}
           error={error}
           dayWidth={dayWidth}

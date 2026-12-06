@@ -9,7 +9,7 @@ function makeRow(overrides: Partial<GanttRowItem> = {}): GanttRowItem {
     rowKey: 'issue:ENG-1',
     kind: 'issue',
     id: 'ENG-1',
-    uuid: 'uuid-1',
+    uuid: overrides.rowKey ?? 'uuid-1',
     title: 'Sample row',
     description: '',
     startDate: '2026-05-05',
@@ -316,5 +316,14 @@ describe('StatsRow with rows (Initiative/Workspace view)', () => {
       makeRow({ rowKey: 'issue:ENG-2', statusType: 'canceled', status: 'Canceled' }),
     ];
     expect(renderToStaticMarkup(createElement(StatsRow, { tasks: [], rows, unscheduledRows: [] }))).toBe('');
+  });
+
+  it('deduplicates multi-parent projects sharing the same uuid and kind', () => {
+    const rows: GanttRowItem[] = [
+      makeRow({ rowKey: 'init:a/proj:p1', kind: 'project', uuid: 'p1', due: '2026-05-10' }),
+      makeRow({ rowKey: 'init:b/proj:p1', kind: 'project', uuid: 'p1', due: '2026-05-10' }),
+    ];
+    const cards = renderCardsFromProps({ tasks: [], rows, unscheduledRows: [] });
+    expect(cards[0]).toEqual(['Active', '1']);
   });
 });

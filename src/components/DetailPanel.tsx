@@ -13,6 +13,9 @@ import StatusIcon from './StatusIcon';
 import { openMilestonePanel } from './milestonePanelStore';
 import {
   closeDetailPanel,
+  getDetailPanelAllInitiatives,
+  getDetailPanelAllProjects,
+  getDetailPanelAllTasks,
   getDetailPanelBaselines,
   getDetailPanelDaysOff,
   getDetailPanelExternalEditState,
@@ -580,6 +583,10 @@ export default function DetailPanel() {
     const statusDotColor = statusDotColorFor(proj.statusType);
     const desc = proj.description ? stripMarkdown(proj.description) : '';
     const leadDisplay = proj.leadName || 'Unassigned';
+    const projectIssues = getDetailPanelAllTasks().filter((t) => !t.isExternal && t.projectId === proj.id);
+    const completedProjectIssues = projectIssues.filter((t) => isTaskDone(t)).length;
+    const projectProgressPct =
+      projectIssues.length > 0 ? Math.round((completedProjectIssues / projectIssues.length) * 100) : 0;
 
     return (
       <>
@@ -685,6 +692,24 @@ export default function DetailPanel() {
                   <span className="text-xs font-medium text-text-muted italic">No target date</span>
                 )}
               </div>
+
+              {/* Issue Progress */}
+              {projectIssues.length > 0 && (
+                <div className="pt-1">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs text-text-muted">Issue Progress</span>
+                    <span className="text-xs font-medium text-text-primary tabular-nums">
+                      {completedProjectIssues} of {projectIssues.length} completed ({projectProgressPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-bg-hover overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-accent transition-all duration-300"
+                      style={{ width: `${projectProgressPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -702,10 +727,14 @@ export default function DetailPanel() {
                       key={m.id}
                       type="button"
                       onClick={() => {
-                        openMilestonePanel({
-                          ...m,
-                          effectiveTargetDate: m.effectiveTargetDate || m.targetDate || '',
-                        });
+                        const milestoneIssues = projectIssues.filter((t) => t.milestoneId === m.id);
+                        openMilestonePanel(
+                          {
+                            ...m,
+                            effectiveTargetDate: m.effectiveTargetDate || m.targetDate || '',
+                          },
+                          milestoneIssues,
+                        );
                         closeDetailPanel();
                       }}
                       className="w-full flex items-center justify-between gap-2 p-2 rounded-md border border-border-primary hover:border-border-secondary hover:bg-bg-hover transition-colors cursor-pointer text-left"
@@ -754,6 +783,13 @@ export default function DetailPanel() {
     const overview =
       (cleanedContent ? stripMarkdown(cleanedContent) : '') ||
       (init.description ? stripMarkdown(init.description) : '');
+    const childInits = getDetailPanelAllInitiatives().filter((c) => c.parentInitiativeId === init.id);
+    const childProjs = getDetailPanelAllProjects().filter((p) => p.initiativeIds.includes(init.id));
+    const totalChildItems = childInits.length + childProjs.length;
+    const completedChildItems =
+      childInits.filter((c) => c.statusType === 'completed').length +
+      childProjs.filter((p) => p.statusType === 'completed').length;
+    const initRollupPct = totalChildItems > 0 ? Math.round((completedChildItems / totalChildItems) * 100) : 0;
 
     return (
       <>
@@ -862,6 +898,24 @@ export default function DetailPanel() {
                   <span className="text-xs font-medium text-text-muted italic">No target date</span>
                 )}
               </div>
+
+              {/* Child Rollup */}
+              {totalChildItems > 0 && (
+                <div className="pt-1">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs text-text-muted">Child Rollup</span>
+                    <span className="text-xs font-medium text-text-primary tabular-nums">
+                      {completedChildItems} of {totalChildItems} completed ({initRollupPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-bg-hover overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-accent transition-all duration-300"
+                      style={{ width: `${initRollupPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

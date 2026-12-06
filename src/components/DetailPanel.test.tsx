@@ -292,4 +292,39 @@ describe('DetailPanel', () => {
     expect(container?.textContent).toContain('Fallback overview description');
     expect(container?.textContent).not.toContain('GanttSmart Schedule');
   });
+
+  it('renders Project Issue Progress and Initiative Child Rollup when child items are in store', async () => {
+    const { setDetailPanelTaskMap, setDetailPanelProjectMap } = await import('./detailPanelStore');
+    const proj = makeProject({ id: 'proj-1' });
+    const init = makeInitiative({ id: 'init-1' });
+    const subInit = makeInitiative({
+      id: 'init-2',
+      name: 'Sub Init',
+      status: 'Completed',
+      statusType: 'completed',
+      parentInitiativeId: 'init-1',
+    });
+
+    await act(async () => {
+      setDetailPanelTaskMap([
+        makeTask({ id: 'ENG-1', projectId: 'proj-1', status: 'Done', statusType: 'completed' }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', projectId: 'proj-1', status: 'Todo', statusType: 'unstarted' }),
+      ]);
+      setDetailPanelProjectMap([proj]);
+      setDetailPanelInitiativeMap([init, subInit]);
+      openDetailPanel({ kind: 'project', data: proj });
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(container?.textContent).toContain('Issue Progress');
+    expect(container?.textContent).toContain('1 of 2 completed (50%)');
+
+    await act(async () => {
+      openDetailPanel({ kind: 'initiative', data: init });
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(container?.textContent).toContain('Child Rollup');
+    expect(container?.textContent).toContain('1 of 2 completed (50%)');
+  });
 });

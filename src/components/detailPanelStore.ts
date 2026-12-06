@@ -81,6 +81,18 @@ export function getDetailPanelInitiative(id: string): InitiativeNode | undefined
   return globalInitiativeMap.get(id);
 }
 
+export function getDetailPanelAllTasks(): Task[] {
+  return [...globalTaskMap.values()];
+}
+
+export function getDetailPanelAllProjects(): ProjectNode[] {
+  return [...globalProjectMap.values()];
+}
+
+export function getDetailPanelAllInitiatives(): InitiativeNode[] {
+  return [...globalInitiativeMap.values()];
+}
+
 export function setDetailPanelProjectSelectHandler(handler: ((projectId: string) => void) | null): void {
   globalSelectProject = handler;
   notifyContextListeners();
