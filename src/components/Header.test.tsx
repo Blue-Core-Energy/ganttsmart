@@ -578,7 +578,7 @@ describe('Header scope and FolderBreadcrumb integration (IT-185)', () => {
     expect(onAddToLinear).toHaveBeenCalledTimes(1);
   });
 
-  it('hides Add to Linear for workspace scope when projectId is empty', async () => {
+  it('hides Add to Linear for workspace scope even if stale projectId is passed', async () => {
     const onAddToLinear = vi.fn();
     const onSelectScope = vi.fn();
 
@@ -586,8 +586,8 @@ describe('Header scope and FolderBreadcrumb integration (IT-185)', () => {
       root!.render(
         <Header
           {...headerProps}
-          projectId=""
-          projectName=""
+          projectId="proj-2"
+          projectName="Workspace"
           activeScope={{ kind: 'workspace', id: '' }}
           initiatives={sampleInitiatives}
           projectNodes={sampleProjectNodes}

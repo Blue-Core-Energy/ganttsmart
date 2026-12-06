@@ -322,9 +322,9 @@ export default memo(function Header({
     closeAccountMenu();
   };
 
-  const shareDisabled = Boolean(activeScope && activeScope.kind !== 'project');
+  const shareDisabled = Boolean(activeScope && (activeScope.kind !== 'project' || !activeScope.id));
   const canLinkToLinear = Boolean(
-    onAddToLinear && (projectId || (activeScope && activeScope.kind !== 'workspace' && Boolean(activeScope.id))),
+    onAddToLinear && (activeScope ? activeScope.kind !== 'workspace' && Boolean(activeScope.id) : Boolean(projectId)),
   );
   const linearEntityLabel = activeScope?.kind === 'initiative' ? 'initiative' : 'project';
 

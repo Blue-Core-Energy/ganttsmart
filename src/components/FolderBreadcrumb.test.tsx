@@ -174,4 +174,41 @@ describe('FolderBreadcrumb (happy-dom)', () => {
     expect(container!.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('supports ArrowDown/ArrowUp/ArrowRight/ArrowLeft keyboard folder browsing and ignores Enter on non-input buttons', () => {
+    const { onSelectScope } = renderBreadcrumb({ kind: 'workspace', id: '' });
+    const trigger = container!.querySelector('[data-testid="folder-breadcrumb-trigger"]') as HTMLButtonElement;
+    act(() => {
+      trigger.click();
+    });
+
+    const input = container!.querySelector('[role="dialog"] input') as HTMLInputElement;
+    expect(input.getAttribute('aria-activedescendant')).toBeTruthy();
+
+    // ArrowRight drills into highlighted BC15 Gen 1 folder
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    const dialog = container!.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Ops Software');
+
+    // ArrowLeft goes back up to Workspace
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(dialog.textContent).toContain('Standalone Tool');
+
+    // Enter when focus is on Clear search button does not accidentally select a highlighted folder
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'mvp');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const clearBtn = dialog.querySelector('button[aria-label="Clear search"]') as HTMLButtonElement;
+    act(() => {
+      clearBtn.focus();
+      clearBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onSelectScope).not.toHaveBeenCalled();
+  });
 });

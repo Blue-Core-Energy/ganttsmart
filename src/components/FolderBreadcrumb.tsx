@@ -1,6 +1,11 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ActiveScope, InitiativeHealth, InitiativeNode, ProjectNode } from '@/types';
-import { buildBreadcrumbSegments, getInitiativeSearchSubtitle, getProjectSearchSubtitle } from '@/utils/workspaceTree';
+import {
+  buildBreadcrumbSegments,
+  getInitiativeAncestorChain,
+  getInitiativeSearchSubtitle,
+  getProjectSearchSubtitle,
+} from '@/utils/workspaceTree';
 
 interface Props {
   activeScope: ActiveScope;
@@ -113,7 +118,9 @@ export default function FolderBreadcrumb({
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const popoverId = useId();
+  const listboxId = useId();
 
   const initiativesById = useMemo(() => new Map(initiatives.map((i) => [i.id, i])), [initiatives]);
   const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -185,17 +192,7 @@ export default function FolderBreadcrumb({
 
   const browseInitiativePath = useMemo(() => {
     if (browseScope.kind !== 'initiative') return [];
-    const chain: string[] = [];
-    const visited = new Set<string>();
-    let curr: string | null = browseScope.id;
-    while (curr && !visited.has(curr)) {
-      visited.add(curr);
-      const node = initiativesById.get(curr);
-      if (!node) break;
-      chain.push(node.id);
-      curr = node.parentInitiativeId;
-    }
-    return chain.reverse();
+    return getInitiativeAncestorChain(browseScope.id, initiativesById).map((n) => n.id);
   }, [browseScope, initiativesById]);
 
   const browseFolderLabel = useMemo(() => {
@@ -306,6 +303,12 @@ export default function FolderBreadcrumb({
   const flatItems = useMemo(() => [...subInitiativeItems, ...projectItems], [subInitiativeItems, projectItems]);
 
   const safeHighlightIndex = flatItems.length === 0 ? -1 : Math.min(highlightedIndex, flatItems.length - 1);
+  const activeOptionId = safeHighlightIndex >= 0 ? `${listboxId}-opt-${safeHighlightIndex}` : undefined;
+
+  useEffect(() => {
+    if (!open || safeHighlightIndex < 0) return;
+    optionRefs.current[safeHighlightIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, safeHighlightIndex]);
 
   const selectItem = useCallback(
     (item: ExplorerItem) => {
@@ -318,7 +321,11 @@ export default function FolderBreadcrumb({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
     if (e.key === 'Tab') {
-      setTimeout(() => closePopover(), 0);
+      setTimeout(() => {
+        if (!containerRef.current?.contains(document.activeElement)) {
+          closePopover();
+        }
+      }, 0);
       return;
     }
     if (e.key === 'Escape') {
@@ -327,6 +334,9 @@ export default function FolderBreadcrumb({
       closePopover({ returnFocus: true });
       return;
     }
+    const inSearchInput = e.target === searchInputRef.current;
+    if (!inSearchInput) return;
+
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (flatItems.length > 0) {
@@ -339,6 +349,21 @@ export default function FolderBreadcrumb({
       if (flatItems.length > 0) {
         setHighlightedIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
       }
+      return;
+    }
+    if (e.key === 'ArrowRight' && !query.trim() && safeHighlightIndex >= 0) {
+      const highlighted = flatItems[safeHighlightIndex];
+      if (highlighted?.kind === 'initiative' && highlighted.childCount > 0) {
+        e.preventDefault();
+        setBrowseScope({ kind: 'initiative', id: highlighted.id });
+        setHighlightedIndex(0);
+      }
+      return;
+    }
+    if (e.key === 'ArrowLeft' && !query.trim() && parentBrowseScope) {
+      e.preventDefault();
+      setBrowseScope(parentBrowseScope);
+      setHighlightedIndex(0);
       return;
     }
     if (e.key === 'Enter' && safeHighlightIndex >= 0 && flatItems[safeHighlightIndex]) {
@@ -421,6 +446,11 @@ export default function FolderBreadcrumb({
             <input
               ref={searchInputRef}
               type="text"
+              role="combobox"
+              aria-label="Search initiatives and projects"
+              aria-expanded={open}
+              aria-controls={listboxId}
+              aria-activedescendant={activeOptionId}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -432,6 +462,7 @@ export default function FolderBreadcrumb({
             {query && (
               <button
                 type="button"
+                tabIndex={-1}
                 aria-label="Clear search"
                 onClick={() => {
                   setQuery('');
@@ -483,7 +514,7 @@ export default function FolderBreadcrumb({
           )}
 
           {/* Explorer list */}
-          <div role="listbox" className="max-h-[320px] overflow-y-auto py-1">
+          <div id={listboxId} role="listbox" className="max-h-[320px] overflow-y-auto py-1">
             {flatItems.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-text-muted">No matching initiatives or projects</div>
             ) : (
@@ -509,6 +540,10 @@ export default function FolderBreadcrumb({
                           }`}
                         >
                           <button
+                            ref={(el) => {
+                              optionRefs.current[idx] = el;
+                            }}
+                            id={`${listboxId}-opt-${idx}`}
                             type="button"
                             tabIndex={-1}
                             role="option"
@@ -575,6 +610,10 @@ export default function FolderBreadcrumb({
                       const isHighlighted = flatIdx === safeHighlightIndex;
                       return (
                         <button
+                          ref={(el) => {
+                            optionRefs.current[flatIdx] = el;
+                          }}
+                          id={`${listboxId}-opt-${flatIdx}`}
                           key={`proj:${item.id}`}
                           type="button"
                           tabIndex={-1}

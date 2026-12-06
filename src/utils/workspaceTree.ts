@@ -662,15 +662,22 @@ export function buildWorkspaceTreeRows({
       return { matched: false };
     }
 
-    const isExpanded = filtersActive ? hasMatchingIssues && expandedRowKeys.has(rowKey) : expandedRowKeys.has(rowKey);
-    // When filters are active and loaded child issues match, auto-reveal them so search hits are never hidden
-    const effectiveExpanded = filtersActive ? hasMatchingIssues || expandedRowKeys.has(rowKey) : isExpanded;
+    const effectiveExpanded = filtersActive
+      ? hasMatchingIssues || expandedRowKeys.has(rowKey)
+      : expandedRowKeys.has(rowKey);
     const row: GanttRowItem = { ...baseRow, isExpanded: effectiveExpanded };
 
     if (row.isUnscheduled) {
       unscheduledRows.push(row);
       if (effectiveExpanded) {
+        for (const [taskId, standIn] of issueHiddenInto) {
+          if (!hiddenInto.has(taskId)) hiddenInto.set(taskId, standIn);
+        }
         for (const ir of issueRows) rows.push(ir);
+      } else if (loaded) {
+        for (const t of loaded.tasks) {
+          if (!hiddenInto.has(t.id)) hiddenInto.set(t.id, rowKey);
+        }
       }
       return { matched: true };
     }

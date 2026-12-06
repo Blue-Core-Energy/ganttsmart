@@ -322,5 +322,47 @@ describe('workspaceTree', () => {
         ['project', 'Standalone Tool'],
       ]);
     });
+
+    it('preserves hiddenInto roll-ups for collapsed sub-issues inside an expanded unscheduled project', () => {
+      const undatedProj = makeProject({
+        id: 'proj-undated',
+        name: 'Undated Project',
+        startDate: null,
+        targetDate: null,
+        initiativeIds: ['init-root'],
+      });
+      const parent = makeTask({
+        id: 'UND-1',
+        uuid: 'u-und-1',
+        title: 'Parent Issue',
+        totalChildren: 1,
+        projectId: 'proj-undated',
+      });
+      const child = makeTask({
+        id: 'UND-2',
+        uuid: 'u-und-2',
+        title: 'Child Issue',
+        parentId: 'UND-1',
+        projectId: 'proj-undated',
+      });
+      const projectsWithUndated = new Map(projectsById);
+      projectsWithUndated.set(undatedProj.id, undatedProj);
+      const tasksByProjectId = new Map([['proj-undated', makeLoaded([parent, child])]]);
+
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById: projectsWithUndated,
+        tasksByProjectId,
+        expandedRowKeys: new Set(['proj:proj-undated']),
+        customOrder: [],
+        filters: defaultFilters,
+      });
+
+      expect(res.unscheduledRows.map((r) => r.rowKey)).toContain('proj:proj-undated');
+      expect(res.rows.map((r) => r.id)).toContain('UND-1');
+      expect(res.rows.map((r) => r.id)).not.toContain('UND-2');
+      expect(res.hiddenInto.get('UND-2')).toBe('proj:proj-undated/UND-1');
+    });
   });
 });
