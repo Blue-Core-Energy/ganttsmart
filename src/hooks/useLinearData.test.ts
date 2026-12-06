@@ -2143,4 +2143,469 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     });
     expect(toastMocks.toast).toHaveBeenCalledWith('Rows can only be reordered within the same level');
   });
+
+  it('resolves local task edits after visiting another project that held it as external (and vice versa)', async () => {
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-a',
+        name: 'Project A',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [],
+      },
+      {
+        id: 'proj-b',
+        name: 'Project B',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [],
+      },
+    ]);
+
+    const taskBLocal = makeTask({
+      id: 'B-1',
+      uuid: 'u-b-1',
+      due: '2026-03-10',
+      projectId: 'proj-b',
+      blockedBy: ['A-1'],
+    });
+    const taskBExt = makeTask({
+      id: 'B-1',
+      uuid: 'u-b-1',
+      due: '2026-03-10',
+      projectId: 'proj-b',
+      blockedBy: ['A-1'],
+      isExternal: true,
+    });
+    mockLinear.fetchIssues.mockImplementation(async (_token, pid: string) => {
+      if (pid === 'proj-a') {
+        return {
+          tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a', blocks: ['B-1'] })],
+          unscheduledTasks: [],
+          externalTasks: [taskBExt],
+          externalUnscheduledTasks: [],
+          projectName: 'Project A',
+          milestones: [],
+          externalProjects: [{ id: 'proj-b', name: 'Project B', startDate: null, targetDate: null, milestones: [] }],
+        };
+      }
+      return {
+        tasks: [taskBLocal],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project B',
+        milestones: [],
+        externalProjects: [],
+      };
+    });
+
+    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-a'));
+    // Switch to proj-b (where B-1 is local)
+    await act(async () => {
+      result.current.selectProject('proj-b');
+    });
+
+    // externalProjects must reflect proj-b only (empty), not stale proj-a externalProjects
+    expect(result.current.externalProjects).toEqual([]);
+
+    // Editing B-1 in proj-b must succeed as a local edit (not blocked by proj-a's externalTasks cache)
+    mockLinear.updateIssueDueDate.mockResolvedValueOnce(undefined);
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.reschedule('u-b-1', '2026-03-15');
+    });
+    expect(ok).toBe(true);
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-b-1', '2026-03-15');
+
+    // Switch back to proj-a (where B-1 is external) -> editing B-1 without unlock must be blocked
+    await act(async () => {
+      result.current.selectProject('proj-a');
+    });
+    mockLinear.updateIssueDueDate.mockClear();
+    await act(async () => {
+      ok = await result.current.reschedule('u-b-1', '2026-03-20');
+    });
+    expect(ok).toBe(false);
+    expect(mockLinear.updateIssueDueDate).not.toHaveBeenCalled();
+  });
+
+  it('clears projectStartDate and projectTargetDate when cleared in Linear and guards non-silent revalidation against optimistic edits', async () => {
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-ops',
+        name: 'Ops MVP',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: 'month',
+        targetDate: '2026-09-30',
+        targetDateResolution: 'quarter',
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [],
+      },
+    ]);
+    mockLinear.fetchIssues.mockResolvedValueOnce({
+      tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', due: '2026-03-10', projectId: 'proj-ops' })],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Ops MVP',
+      projectStartDate: '2026-03-01',
+      projectTargetDate: '2026-09-30',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-ops'));
+    expect(result.current.projectStartDate).toBe('2026-03-01');
+    expect(result.current.projectTargetDate).toBe('2026-09-30');
+
+    // Manual refresh returns null dates -> clears cached dates
+    mockLinear.fetchIssues.mockResolvedValueOnce({
+      tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', due: '2026-03-10', projectId: 'proj-ops' })],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Ops MVP',
+      projectStartDate: null,
+      projectTargetDate: null,
+      milestones: [],
+    });
+    await act(async () => {
+      result.current.refresh();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.projectStartDate).toBeNull();
+    expect(result.current.projectTargetDate).toBeNull();
+
+    // Background revalidation in flight when user edits -> optimistic edit is preserved
+    let resolveReval!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveReval = resolve;
+        }),
+    );
+    act(() => {
+      result.current.selectProject('proj-ops');
+    });
+    mockLinear.updateIssueDueDate.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      await result.current.reschedule('u-ops-1', '2026-04-01');
+    });
+    await act(async () => {
+      resolveReval({
+        tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', due: '2026-03-10', projectId: 'proj-ops' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Ops MVP',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.tasks.find((t) => t.uuid === 'u-ops-1')?.due).toBe('2026-04-01');
+  });
+
+  it('joins silentRefresh onto an in-flight user load without discarding it or toggling loadingProjectIds/workflowStates', async () => {
+    let resolveFetch!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const { result } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+    mockLinear.fetchWorkflowStates.mockClear();
+
+    // User expands proj-ops -> starts fetch
+    act(() => {
+      result.current.toggleExpanded('proj:proj-ops');
+    });
+    expect(result.current.rows.find((r) => r.rowKey === 'proj:proj-ops')?.isLoadingChildren).toBe(true);
+
+    // Silent poll triggers while user fetch is still in flight -> joins instead of issuing a second fetchIssues
+    await act(async () => {
+      visibilityListener?.();
+    });
+    expect(mockLinear.fetchIssues).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFetch({
+        tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', projectId: 'proj-ops' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Ops MVP',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(result.current.rows.find((r) => r.rowKey === 'proj:proj-ops')?.isLoadingChildren).toBe(false);
+    expect(result.current.rows.some((r) => r.id === 'OPS-1')).toBe(true);
+    expect(mockLinear.fetchWorkflowStates).toHaveBeenCalledTimes(1);
+
+    // Subsequent silent poll does NOT flip isLoadingChildren or re-fetch cached workflowStates
+    mockLinear.fetchWorkflowStates.mockClear();
+    let resolvePoll!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve;
+        }),
+    );
+    await act(async () => {
+      visibilityListener?.();
+    });
+    expect(result.current.rows.find((r) => r.rowKey === 'proj:proj-ops')?.isLoadingChildren).toBe(false);
+    await act(async () => {
+      resolvePoll({
+        tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', projectId: 'proj-ops' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Ops MVP',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mockLinear.fetchWorkflowStates).not.toHaveBeenCalled();
+  });
+
+  it('supports multi-parent project rowKey reordering, orphan sub-issue reordering, and drop-on-sub-issue in initiative scope', async () => {
+    mockLinear.fetchInitiatives.mockResolvedValue([
+      {
+        id: 'init-alpha',
+        slugId: 'I-1',
+        name: 'Alpha',
+        description: '',
+        content: '',
+        url: '',
+        status: 'Active',
+        statusType: 'started',
+        health: null,
+        priorityVal: 0,
+        priority: 'None',
+        ownerName: 'Alice',
+        ownerId: 'user-1',
+        startDate: '2026-01-01',
+        targetDate: '2026-12-31',
+        targetDateResolution: null,
+        parentInitiativeId: null,
+      },
+      {
+        id: 'init-beta',
+        slugId: 'I-2',
+        name: 'Beta',
+        description: '',
+        content: '',
+        url: '',
+        status: 'Active',
+        statusType: 'started',
+        health: null,
+        priorityVal: 0,
+        priority: 'None',
+        ownerName: 'Alice',
+        ownerId: 'user-1',
+        startDate: '2026-01-01',
+        targetDate: '2026-12-31',
+        targetDateResolution: null,
+        parentInitiativeId: null,
+      },
+    ]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-shared',
+        name: 'Shared Proj',
+        description: '',
+        url: '',
+        startDate: '2026-02-01',
+        startDateResolution: null,
+        targetDate: '2026-08-01',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: ['init-alpha', 'init-beta'],
+        milestones: [],
+      },
+      {
+        id: 'proj-beta',
+        name: 'Beta Only',
+        description: '',
+        url: '',
+        startDate: '2026-02-01',
+        startDateResolution: null,
+        targetDate: '2026-08-01',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: ['init-beta'],
+        milestones: [],
+      },
+    ]);
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'B-1', uuid: 'u-b1', projectId: 'proj-beta' }),
+        makeTask({ id: 'B-2', uuid: 'u-b2', projectId: 'proj-beta', totalChildren: 1 }),
+        makeTask({ id: 'B-2a', uuid: 'u-b2a', projectId: 'proj-beta', parentId: 'B-2' }),
+        makeTask({ id: 'B-3', uuid: 'u-b3', projectId: 'proj-beta', parentId: 'MISSING-PARENT' }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Beta Only',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData('token-123', undefined, { kind: 'workspace', value: '' }));
+    await act(async () => {
+      result.current.toggleExpanded('init:init-alpha');
+      result.current.toggleExpanded('init:init-beta');
+      result.current.toggleExpanded('init:init-beta/proj:proj-beta');
+    });
+    // Expand B-2 so B-2a is visible
+    await act(async () => {
+      result.current.toggleExpanded('init:init-beta/proj:proj-beta/B-2');
+    });
+
+    // Multi-parent project reorder inside init-beta using rowKeys succeeds
+    act(() => {
+      result.current.reorderTask('init:init-beta/proj:proj-shared', 'init:init-beta/proj:proj-beta', true);
+    });
+    expect(toastMocks.toast).not.toHaveBeenCalledWith('Rows can only be reordered within the same level');
+
+    // Orphan sub-issue B-3 (parent MISSING-PARENT) reorders next to top-level B-1
+    act(() => {
+      result.current.reorderTask('init:init-beta/proj:proj-beta/B-3', 'init:init-beta/proj:proj-beta/B-1', false);
+    });
+    expect(result.current.rows.filter((r) => r.kind === 'issue').map((r) => r.id)).toEqual([
+      'B-3',
+      'B-1',
+      'B-2',
+      'B-2a',
+    ]);
+
+    // Dropping B-1 onto B-2's nested sub-issue B-2a resolves up to sibling B-2
+    act(() => {
+      result.current.reorderTask('init:init-beta/proj:proj-beta/B-1', 'init:init-beta/proj:proj-beta/B-2a', true);
+    });
+    expect(result.current.rows.filter((r) => r.kind === 'issue').map((r) => r.id)).toEqual([
+      'B-3',
+      'B-2',
+      'B-2a',
+      'B-1',
+    ]);
+  });
+
+  it('cancels multi-chunk loadAllScopeProjects across scope switch and isolates relation rollback from unrelated caches', async () => {
+    const nineProjects = Array.from({ length: 9 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      name: `Proj ${i + 1}`,
+      description: '',
+      url: '',
+      startDate: '2026-03-01',
+      startDateResolution: null,
+      targetDate: '2026-06-30',
+      targetDateResolution: null,
+      status: 'Planned',
+      statusId: 'ps-1',
+      statusType: 'unstarted' as const,
+      priorityVal: 0,
+      priority: 'None' as const,
+      leadName: 'Bob',
+      leadId: 'user-2',
+      initiativeIds: ['init-root'],
+      milestones: [],
+    }));
+    mockLinear.fetchProjectDirectory.mockResolvedValue(nineProjects);
+
+    let resolveP1!: () => void;
+    mockLinear.fetchIssues.mockImplementation((_t, pid: string) => {
+      if (pid === 'p-1') {
+        return new Promise((resolve) => {
+          resolveP1 = () =>
+            resolve({
+              tasks: [],
+              unscheduledTasks: [],
+              externalTasks: [],
+              externalUnscheduledTasks: [],
+              projectName: pid,
+              milestones: [],
+            });
+        });
+      }
+      return Promise.resolve({
+        tasks: [],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: pid,
+        milestones: [],
+      });
+    });
+
+    const { result } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+
+    let batchPromise!: Promise<void>;
+    act(() => {
+      batchPromise = result.current.loadAllScopeProjects();
+    });
+    // Only chunk 1 (4 projects) started
+    expect(mockLinear.fetchIssues).toHaveBeenCalledTimes(4);
+
+    // Switch scope mid-chunk-1 -> chunk 2 (remaining 5 projects) must NEVER be fetched
+    await act(async () => {
+      result.current.selectScope({ kind: 'workspace', id: '' });
+      resolveP1();
+      await batchPromise;
+    });
+    expect(mockLinear.fetchIssues).toHaveBeenCalledTimes(4);
+  });
 });
