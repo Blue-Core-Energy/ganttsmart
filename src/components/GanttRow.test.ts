@@ -738,4 +738,30 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
       }),
     ).toBe(false);
   });
+
+  it('uses calendar days and "days" wording for Project/Initiative duration and keeps single-milestone label visible', () => {
+    // 2026-05-05 (Tue) -> 2026-05-14 (Thu) = 10 calendar days (includes Sat/Sun May 9-10)
+    const projRow = makeRow({
+      rowKey: 'proj:1',
+      kind: 'project',
+      id: 'PROJ',
+      startDate: '2026-05-05',
+      due: '2026-05-14',
+      milestones: [{ id: 'ms-only', name: 'Core GA', targetDate: '2026-05-10' }],
+    });
+    const html = renderToStaticMarkup(
+      createElement(GanttRow, {
+        ...defaultProps,
+        row: projRow,
+        visibleColumns: ['id', 'task', 'duration'],
+        showInlineMilestones: true,
+        onRescheduleRow: vi.fn(async () => {}),
+      }),
+    );
+
+    expect(html).toContain('10d');
+    expect(html).toContain('10 days');
+    expect(html).not.toContain('workday');
+    expect(html).toContain('Core GA');
+  });
 });

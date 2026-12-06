@@ -656,6 +656,8 @@ const GanttRow = memo(function GanttRow({
     setEditingDuration(true);
   };
 
+  const durationUnit = isIssueRow ? 'workday' : 'day';
+
   const finishDurationEdit = (save: boolean, restoreFocus = false) => {
     if (durationDoneRef.current) return;
     durationDoneRef.current = true;
@@ -669,11 +671,12 @@ const GanttRow = memo(function GanttRow({
     const n = Number(raw);
     if (n < 1) return;
     if (n > MAX_DURATION_WORKDAYS) {
-      toastError(`Duration cannot exceed ${MAX_DURATION_WORKDAYS} workdays`);
+      toastError(`Duration cannot exceed ${MAX_DURATION_WORKDAYS} ${durationUnit}s`);
       return;
     }
     if (n === workdays && !item.isDueImplicit) return;
-    const nextDue = formatIsoDate(addWorkdaysInclusive(itemStartDate, n, calendar));
+    const nextDueDate = isIssueRow ? addWorkdaysInclusive(itemStartDate, n, calendar) : addDays(itemStartDate, n - 1);
+    const nextDue = formatIsoDate(nextDueDate);
     if (nextDue !== item.due || item.isDueImplicit) {
       void triggerReschedule(nextDue);
     }
@@ -1516,7 +1519,7 @@ const GanttRow = memo(function GanttRow({
           );
         }
         if (hasStartDate) {
-          const durationTitle = workdays === 1 ? '1 workday' : `${workdays ?? 0} workdays`;
+          const durationTitle = workdays === 1 ? `1 ${durationUnit}` : `${workdays ?? 0} ${durationUnit}s`;
           if (isEditingDuration) {
             return (
               <input
@@ -1524,7 +1527,7 @@ const GanttRow = memo(function GanttRow({
                 type="text"
                 inputMode="numeric"
                 data-inline-edit="duration"
-                aria-label={`Duration in workdays for ${item.id}`}
+                aria-label={`Duration in ${durationUnit}s for ${item.id}`}
                 value={durationDraft}
                 onChange={(e) => setDurationDraft(e.target.value)}
                 onBlur={() => finishDurationEdit(true, false)}
@@ -2231,7 +2234,7 @@ const GanttRow = memo(function GanttRow({
                     }`}
                   />
                 </div>
-                {(dragDateLabel || inlineMilestoneLanes.size > 1) && (
+                {(dragDateLabel || inlineMilestoneLanes.size > 0) && (
                   <span
                     className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] max-w-[120px] truncate px-1 rounded bg-bg-primary/90 border border-border-primary/40 shadow-sm ${
                       flipLeft ? 'right-[11px] text-right' : 'left-[11px] text-left'

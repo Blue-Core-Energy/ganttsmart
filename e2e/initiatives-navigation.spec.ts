@@ -20,7 +20,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(page.locator('tr[data-row-key="init:init-ops"]')).toBeVisible();
     await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toBeVisible();
     await expect(page.locator('tr[data-row-key="proj:proj-extra-50"]')).toBeVisible();
-    expect(projectIssueFetches).toEqual([]);
+    await expect.poll(() => projectIssueFetches).toEqual([]);
 
     // Sub-initiative Operations Software starts collapsed; expanding reveals Ops MVP
     const initToggle = page.locator('[data-collapse-toggle="init:init-ops"]');
@@ -29,7 +29,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(initToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
     // Still zero issue queries until a Project row is expanded!
-    expect(projectIssueFetches).toEqual([]);
+    await expect.poll(() => projectIssueFetches).toEqual([]);
 
     // Expanding Ops MVP lazy-loads its issues, with sub-issue OPS-2 collapsed under OPS-1
     const projToggle = page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp"]');
@@ -61,7 +61,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(page.locator('tr[data-row-key="init:init-root"]')).toBeVisible();
     await expect(page.locator('tr[data-row-key="init:init-ops"]')).toHaveCount(0);
 
-    // Open folder popover and search for Ops MVP
+    // Open folder popover and search for BC15 Gen 1
     await page.getByTestId('folder-breadcrumb-trigger').click();
     const search = page.getByPlaceholder('Search initiatives & projects…');
     await search.fill('BC15');
@@ -80,7 +80,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     expect(errors).toEqual([]);
   });
 
-  test('edits and drags Project and Initiative rows with Ctrl+Z Undo restoring prior date resolution', async ({
+  test('edits and drags Initiative and Project rows with Ctrl+Z Undo restoring prior date resolutions', async ({
     page,
   }) => {
     const errors = trackErrors(page);
@@ -95,11 +95,31 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await titleInput.fill('BC15 Gen 1 Updated');
     await titleInput.press('Enter');
 
+    await expect(page.getByText('Renamed BC15 Gen 1')).toBeVisible();
     await expect.poll(() => initiativeUpdates.some((u) => u.input.name === 'BC15 Gen 1 Updated')).toBe(true);
 
-    // Undo rename with Ctrl+Z
+    // Undo rename with Ctrl+Z (wait for toast Undo button so undo stack is guaranteed committed)
     await page.keyboard.press('Control+z');
     await expect.poll(() => initiativeUpdates.some((u) => u.input.name === 'BC15 Gen 1')).toBe(true);
+
+    // Drag Initiative bar horizontally -> clears targetDateResolution, then Ctrl+Z restores 'year'
+    const initBar = page.locator('[data-task-bar="init:init-root"]');
+    const initBox = (await initBar.boundingBox())!;
+    const initDragStartX = initBox.x + Math.min(80, initBox.width / 2);
+    await page.mouse.move(initDragStartX, initBox.y + initBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(initDragStartX + 40, initBox.y + initBox.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expect(page.getByText('Initiative schedule updated')).toBeVisible();
+    await expect
+      .poll(() => initiativeUpdates.some((u) => u.id === 'init-root' && u.input.targetDateResolution === null))
+      .toBe(true);
+
+    await page.keyboard.press('Control+z');
+    await expect
+      .poll(() => initiativeUpdates.some((u) => u.id === 'init-root' && u.input.targetDateResolution === 'year'))
+      .toBe(true);
 
     // Drill into BC15 Gen 1 via folder breadcrumb and edit Shared Core status + drag bar
     await page.getByTestId('folder-breadcrumb-trigger').click();
@@ -107,6 +127,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     const projRow = page.locator('tr[data-row-key="proj:proj-core"]');
     await projRow.locator('[data-status-cell="proj:proj-core"]').click();
     await page.getByRole('option', { name: 'In Progress' }).click();
+    await expect(page.getByText('Status → In Progress')).toBeVisible();
     await expect.poll(() => projectUpdates.some((u) => u.input.statusId === 'ps-started')).toBe(true);
 
     // Drag Shared Core bar horizontally -> clears targetDateResolution to null
@@ -118,6 +139,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await page.mouse.move(dragStartX + 40, box.y + box.height / 2, { steps: 5 });
     await page.mouse.up();
 
+    await expect(page.getByText('Project schedule updated')).toBeVisible();
     await expect
       .poll(() => projectUpdates.some((u) => u.id === 'proj-core' && u.input.targetDateResolution === null))
       .toBe(true);

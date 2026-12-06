@@ -863,4 +863,74 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     expect(html).toContain('EXT-10');
     expect(html).not.toContain('ENG-11');
   });
+
+  it('does not leak unscheduled drawer filters into milestone issue grouping', () => {
+    const msTaskSched = makeTask({
+      id: 'ENG-1',
+      uuid: 'u-1',
+      title: 'Feature alpha',
+      milestoneId: 'ms-1',
+      projectId: 'proj-1',
+      projectName: 'Alpha',
+    });
+    const msTaskUnsched = makeTask({
+      id: 'ENG-2',
+      uuid: 'u-2',
+      title: 'Unrelated undated',
+      due: '',
+      startDate: null,
+      milestoneId: 'ms-1',
+      projectId: 'proj-1',
+      projectName: 'Alpha',
+    });
+    const html = renderToStaticMarkup(
+      createElement(GanttChart, {
+        tasks: [msTaskSched],
+        unscheduledTasks: [msTaskUnsched],
+        milestones: [{ id: 'ms-1', name: 'Release', targetDate: '2026-05-20' }],
+        loading: false,
+        error: '',
+        dayWidth: 28,
+        filters: { assignee: '', status: '', search: 'feature', dateFrom: '', dateTo: '', showCompleted: true },
+        activeScope: { kind: 'project', id: 'proj-1' },
+        rows: [
+          {
+            rowKey: 'ENG-1',
+            kind: 'issue',
+            id: 'ENG-1',
+            uuid: 'u-1',
+            title: 'Feature alpha',
+            description: '',
+            startDate: '2026-05-01',
+            due: '2026-05-10',
+            status: 'Todo',
+            statusType: 'unstarted',
+            priorityVal: 2,
+            priority: 'High',
+            assignee: 'Alice',
+            assigneeId: 'user-1',
+            url: '',
+            depth: 0,
+            childCount: 0,
+            isExpandable: false,
+            isExpanded: false,
+            teamId: 'team-1',
+            projectId: 'proj-1',
+            projectName: 'Alpha',
+            blocks: [],
+            blockedBy: [],
+            progress: 0,
+            totalChildren: 0,
+            completedChildren: 0,
+          },
+        ],
+        unscheduledRows: [],
+      }),
+    );
+
+    // Filtered out of the Unscheduled drawer, so section doesn't show ENG-2
+    expect(html).not.toContain('ENG-2');
+    // Milestone diamond still renders cleanly
+    expect(html).toContain('data-milestone-diamond="ms-1"');
+  });
 });

@@ -729,11 +729,14 @@ export default function GanttChart({
   }, []);
 
   const isUnifiedTree = Boolean(propRows);
-  const allUnscheduledTasks = useMemo(() => {
-    const combined =
-      externalUnscheduledTasks.length > 0 ? [...unscheduledTasks, ...externalUnscheduledTasks] : unscheduledTasks;
-    return isUnifiedTree && filters ? filterTasks(combined, filters) : combined;
-  }, [unscheduledTasks, externalUnscheduledTasks, isUnifiedTree, filters]);
+  const allUnscheduledTasks = useMemo(
+    () => (externalUnscheduledTasks.length > 0 ? [...unscheduledTasks, ...externalUnscheduledTasks] : unscheduledTasks),
+    [unscheduledTasks, externalUnscheduledTasks],
+  );
+  const filteredUnscheduledTasksForDrawer = useMemo(
+    () => (isUnifiedTree && filters ? filterTasks(allUnscheduledTasks, filters) : allUnscheduledTasks),
+    [allUnscheduledTasks, isUnifiedTree, filters],
+  );
 
   const classified = useMemo(
     () =>
@@ -804,7 +807,7 @@ export default function GanttChart({
           startDate: projectStartDate,
           targetDate: projectTargetDate,
         },
-        unscheduledTasks: allUnscheduledTasks,
+        unscheduledTasks: filteredUnscheduledTasksForDrawer,
         unscheduledMilestones,
         externalProjects,
         tasks,
@@ -815,7 +818,7 @@ export default function GanttChart({
       primaryProjectName,
       projectStartDate,
       projectTargetDate,
-      allUnscheduledTasks,
+      filteredUnscheduledTasksForDrawer,
       unscheduledMilestones,
       externalProjects,
       tasks,
