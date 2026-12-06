@@ -176,6 +176,11 @@ function initiativeIdFromRowKey(rowKey: string): string | null {
   return match ? match[1] : null;
 }
 
+function parentRowPrefix(rowKey: string): string {
+  const idx = rowKey.lastIndexOf('/');
+  return idx === -1 ? '' : rowKey.slice(0, idx);
+}
+
 export function useLinearData(
   linearToken: string,
   onAuthError?: () => void,
@@ -241,6 +246,9 @@ export function useLinearData(
   tasksByProjectIdRef.current = tasksByProjectId;
   const loadingProjectIdsRef = useRef(loadingProjectIds);
   loadingProjectIdsRef.current = loadingProjectIds;
+  const loadingAllProjectsRef = useRef(false);
+  const inFlightProjectLoadsRef = useRef<Map<string, Promise<LoadedProjectTasks | null>>>(new Map());
+  const projectLoadSeqRef = useRef<Map<string, number>>(new Map());
   const expandedRowKeysRef = useRef(expandedRowKeys);
   expandedRowKeysRef.current = expandedRowKeys;
   const loadedMilestoneProjectIdsRef = useRef<Set<string>>(new Set());
@@ -489,21 +497,39 @@ export function useLinearData(
 
       const draggedRow = visibleRows[draggedIdx];
       const targetRow = visibleRows[targetIdx];
-      if (draggedRow.depth !== targetRow.depth) {
-        toast('Rows can only be reordered within the same level');
-        return;
-      }
+      const draggedParent = parentRowPrefix(draggedRow.rowKey);
+      const targetParent = parentRowPrefix(targetRow.rowKey);
 
-      if (draggedRow.kind === 'issue' && targetRow.kind === 'issue') {
+      if (draggedRow.kind === 'issue' || targetRow.kind === 'issue') {
+        if (draggedRow.kind !== targetRow.kind) {
+          toast('Rows can only be reordered within the same level');
+          return;
+        }
         if (draggedRow.projectId !== targetRow.projectId) {
           toast('Issues can only be reordered within their project');
           return;
         }
+        if (draggedParent !== targetParent || (draggedIssue?.parentId ?? null) !== (targetIssue?.parentId ?? null)) {
+          toast('Sub-issues can only be reordered within their parent');
+          return;
+        }
+      } else if (draggedRow.depth !== targetRow.depth || draggedParent !== targetParent) {
+        toast('Rows can only be reordered within the same level');
+        return;
       }
 
-      // Build ordered UUID list from visible rows at same parent/depth
+      // Build ordered UUID list from visible rows sharing the same parent and level
+      const parentByUuid =
+        draggedRow.kind === 'issue' ? new Map(orderedAllTasks.map((t) => [t.uuid, t.parentId ?? null])) : null;
+      const draggedTaskParentId = draggedIssue?.parentId ?? null;
       const siblingUuids = visibleRows
-        .filter((r) => r.depth === draggedRow.depth)
+        .filter((r) => {
+          if (parentRowPrefix(r.rowKey) !== draggedParent || r.depth !== draggedRow.depth) return false;
+          if (draggedRow.kind === 'issue') {
+            return r.kind === 'issue' && (parentByUuid?.get(r.uuid) ?? null) === draggedTaskParentId;
+          }
+          return r.kind !== 'issue';
+        })
         .map((r) => r.uuid)
         .filter((u, i, arr) => arr.indexOf(u) === i);
 
@@ -591,84 +617,119 @@ export function useLinearData(
 
   const undo = useCallback((): Promise<boolean> => executeUndo(), [executeUndo]);
 
-  const loadDirectory = useCallback(async (): Promise<{
-    initiatives: InitiativeNode[];
-    projects: ProjectNode[];
-  }> => {
-    const token = linearTokenRef.current;
-    if (!token) return { initiatives: [], projects: [] };
+  const loadDirectory = useCallback(
+    async (
+      options: { silent?: boolean } = {},
+    ): Promise<{
+      initiatives: InitiativeNode[];
+      projects: ProjectNode[];
+    }> => {
+      const token = linearTokenRef.current;
+      if (!token) return { initiatives: [], projects: [] };
 
-    const [initRes, projDirRes, statusRes] = await Promise.allSettled([
-      fetchInitiatives(token),
-      fetchProjectDirectory(token),
-      fetchProjectStatuses(token),
-    ]);
+      const [initRes, projDirRes, statusRes] = await Promise.allSettled([
+        fetchInitiatives(token),
+        fetchProjectDirectory(token),
+        fetchProjectStatuses(token),
+      ]);
 
-    // Check auth expiration errors
-    for (const r of [initRes, projDirRes, statusRes]) {
-      if (r.status === 'rejected' && r.reason instanceof Error && r.reason.message.includes('authentication expired')) {
-        toastError('Linear session expired. Reconnecting...');
-        onAuthErrorRef.current?.();
-        throw r.reason;
-      }
-    }
-
-    const loadedInits = initRes.status === 'fulfilled' ? initRes.value : [];
-    let loadedProjs: ProjectNode[] = [];
-
-    if (projDirRes.status === 'fulfilled' && projDirRes.value.length > 0) {
-      loadedProjs = projDirRes.value;
-    } else {
-      // Fallback to lightweight fetchProjects (handles legacy mocks & restricted permissions)
-      try {
-        const legacy = await fetchProjects(token);
-        loadedProjs = legacy.map((p) => ({
-          id: p.id,
-          name: p.name,
-          description: '',
-          url: '',
-          startDate: null,
-          startDateResolution: null,
-          targetDate: null,
-          targetDateResolution: null,
-          status: 'Planned',
-          statusId: '',
-          statusType: 'unstarted',
-          priorityVal: 0,
-          priority: 'None',
-          leadName: 'Unassigned',
-          leadId: null,
-          initiativeIds: [],
-          milestones: [],
-        }));
-      } catch (e) {
-        const msg = (e as Error).message;
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
+      // Check auth expiration errors
+      for (const r of [initRes, projDirRes, statusRes]) {
+        if (
+          r.status === 'rejected' &&
+          r.reason instanceof Error &&
+          r.reason.message.includes('authentication expired')
+        ) {
+          if (!options.silent) toastError('Linear session expired. Reconnecting...');
           onAuthErrorRef.current?.();
-        } else {
-          toastError(`Failed to load projects: ${msg}`);
+          throw r.reason;
         }
-        throw e;
       }
-    }
 
-    if (statusRes.status === 'fulfilled' && statusRes.value.length > 0) {
-      setProjectStatuses(statusRes.value);
-    }
-
-    setInitiativesById(new Map(loadedInits.map((i) => [i.id, i])));
-    setProjectsById((prev) => {
-      const next = new Map<string, ProjectNode>();
-      for (const p of loadedProjs) {
-        const existing = prev.get(p.id);
-        next.set(p.id, existing?.milestones.length ? { ...p, milestones: existing.milestones } : p);
+      if (options.silent && pendingMutations.current > 0) {
+        return {
+          initiatives: [...initiativesByIdRef.current.values()],
+          projects: [...projectsByIdRef.current.values()],
+        };
       }
-      return next;
-    });
 
-    return { initiatives: loadedInits, projects: loadedProjs };
-  }, []);
+      const loadedInits = initRes.status === 'fulfilled' ? initRes.value : null;
+      let loadedProjs: ProjectNode[] | null = null;
+
+      if (projDirRes.status === 'fulfilled' && projDirRes.value.length > 0) {
+        loadedProjs = projDirRes.value;
+      } else if (projDirRes.status === 'rejected' && (options.silent || projectsByIdRef.current.size > 0)) {
+        // Preserve existing ProjectNode metadata on transient directory fetch failures
+        loadedProjs = null;
+      } else {
+        // Fallback to lightweight fetchProjects (handles legacy mocks & restricted permissions)
+        try {
+          const legacy = await fetchProjects(token);
+          loadedProjs = legacy.map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: '',
+            url: '',
+            startDate: null,
+            startDateResolution: null,
+            targetDate: null,
+            targetDateResolution: null,
+            status: 'Planned',
+            statusId: '',
+            statusType: 'unstarted',
+            priorityVal: 0,
+            priority: 'None',
+            leadName: 'Unassigned',
+            leadId: null,
+            initiativeIds: [],
+            milestones: [],
+          }));
+        } catch (e) {
+          const msg = (e as Error).message;
+          if (msg.includes('authentication expired')) {
+            if (!options.silent) toastError('Linear session expired. Reconnecting...');
+            onAuthErrorRef.current?.();
+            throw e;
+          }
+          if (!options.silent) {
+            toastError(`Failed to load projects: ${msg}`);
+            throw e;
+          }
+        }
+      }
+
+      if (options.silent && pendingMutations.current > 0) {
+        return {
+          initiatives: [...initiativesByIdRef.current.values()],
+          projects: [...projectsByIdRef.current.values()],
+        };
+      }
+
+      if (statusRes.status === 'fulfilled' && statusRes.value.length > 0) {
+        setProjectStatuses(statusRes.value);
+      }
+
+      if (loadedInits !== null) {
+        setInitiativesById(new Map(loadedInits.map((i) => [i.id, i])));
+      }
+      if (loadedProjs !== null) {
+        setProjectsById((prev) => {
+          const next = new Map<string, ProjectNode>();
+          for (const p of loadedProjs) {
+            const existing = prev.get(p.id);
+            next.set(p.id, existing?.milestones.length ? { ...p, milestones: existing.milestones } : p);
+          }
+          return next;
+        });
+      }
+
+      return {
+        initiatives: loadedInits ?? [...initiativesByIdRef.current.values()],
+        projects: loadedProjs ?? [...projectsByIdRef.current.values()],
+      };
+    },
+    [],
+  );
 
   const loadMilestonesForProjects = useCallback(async (projectIds: string[]) => {
     const token = linearTokenRef.current;
@@ -697,14 +758,15 @@ export function useLinearData(
         return changed ? next : prev;
       });
     } catch {
-      // Non-fatal
+      // Allow retry on transient milestone fetch failure
+      for (const id of missing) loadedMilestoneProjectIdsRef.current.delete(id);
     }
   }, []);
 
   const loadProjectIssuesIntoCache = useCallback(
     async (
       projectId: string,
-      options: { showSpinner?: boolean; silent?: boolean } = {},
+      options: { showSpinner?: boolean; silent?: boolean; force?: boolean; throwOnError?: boolean } = {},
     ): Promise<LoadedProjectTasks | null> => {
       const token = linearTokenRef.current;
       if (!token || !projectId) return null;
@@ -713,91 +775,133 @@ export function useLinearData(
         setLoading(true);
         setError('');
       }
-      setLoadingProjectIds((prev) => {
-        if (prev.has(projectId)) return prev;
-        const next = new Set(prev);
-        next.add(projectId);
-        return next;
-      });
 
       const originScopeKey = scopeKeyString(activeScopeRef.current);
 
-      try {
-        const result = await fetchIssues(token, projectId);
-        if (options.silent && pendingMutations.current > 0) return null;
+      let inFlight = !options.silent && !options.force ? inFlightProjectLoadsRef.current.get(projectId) : undefined;
+      if (!inFlight) {
+        const seq = (projectLoadSeqRef.current.get(projectId) ?? 0) + 1;
+        projectLoadSeqRef.current.set(projectId, seq);
 
-        const loadedEntry: LoadedProjectTasks = {
-          tasks: result.tasks,
-          unscheduledTasks: result.unscheduledTasks,
-          externalTasks: result.externalTasks,
-          externalUnscheduledTasks: result.externalUnscheduledTasks,
-          fetchedAt: Date.now(),
-        };
-
-        setTasksByProjectId((prev) => {
-          const next = new Map(prev);
-          next.set(projectId, loadedEntry);
-          return next;
-        });
-
-        loadedMilestoneProjectIdsRef.current.add(projectId);
-        setProjectsById((prev) => {
-          const existing = prev.get(projectId);
-          const next = new Map(prev);
-          next.set(projectId, {
-            id: projectId,
-            name: result.projectName || existing?.name || 'Project',
-            description: existing?.description || '',
-            url: existing?.url || '',
-            startDate: result.projectStartDate ?? existing?.startDate ?? null,
-            startDateResolution: existing?.startDateResolution ?? null,
-            targetDate: result.projectTargetDate ?? existing?.targetDate ?? null,
-            targetDateResolution: existing?.targetDateResolution ?? null,
-            status: existing?.status || 'Planned',
-            statusId: existing?.statusId || '',
-            statusType: existing?.statusType || 'unstarted',
-            priorityVal: existing?.priorityVal ?? 0,
-            priority: existing?.priority || 'None',
-            leadName: existing?.leadName || 'Unassigned',
-            leadId: existing?.leadId ?? null,
-            initiativeIds: existing?.initiativeIds ?? [],
-            milestones: result.milestones,
-            completedAt: existing?.completedAt,
-          });
-          return next;
-        });
-
-        if (result.externalProjects && result.externalProjects.length > 0) {
-          setExternalProjects((prev) => {
-            const byId = new Map(prev.map((p) => [p.id, p]));
-            for (const ep of result.externalProjects!) byId.set(ep.id, ep);
-            return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-          });
+        if (!loadingProjectIdsRef.current.has(projectId)) {
+          const refNext = new Set(loadingProjectIdsRef.current);
+          refNext.add(projectId);
+          loadingProjectIdsRef.current = refNext;
         }
+        setLoadingProjectIds((prev) => {
+          if (prev.has(projectId)) return prev;
+          const next = new Set(prev);
+          next.add(projectId);
+          return next;
+        });
 
-        setLastSynced(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
+        inFlight = (async (): Promise<LoadedProjectTasks | null> => {
+          try {
+            const result = await fetchIssues(token, projectId);
+            if (projectLoadSeqRef.current.get(projectId) !== seq) return null;
+            if (options.silent && pendingMutations.current > 0) return null;
 
-        const teamIds = [
-          ...new Set([...result.tasks, ...result.unscheduledTasks].map((t) => t.teamId).filter(Boolean)),
-        ];
-        if (teamIds.length > 0) {
-          const settled = await Promise.allSettled(
-            teamIds.map(async (tid) => [tid, await fetchWorkflowStates(token, tid)] as const),
-          );
-          const nextByTeam: Record<string, WorkflowState[]> = {};
-          for (const item of settled) {
-            if (item.status === 'fulfilled') {
-              const [tid, states] = item.value;
-              nextByTeam[tid] = states;
+            const loadedEntry: LoadedProjectTasks = {
+              tasks: result.tasks,
+              unscheduledTasks: result.unscheduledTasks,
+              externalTasks: result.externalTasks,
+              externalUnscheduledTasks: result.externalUnscheduledTasks,
+              fetchedAt: Date.now(),
+            };
+
+            setTasksByProjectId((prev) => {
+              const next = new Map(prev);
+              next.set(projectId, loadedEntry);
+              return next;
+            });
+
+            loadedMilestoneProjectIdsRef.current.add(projectId);
+            setProjectsById((prev) => {
+              const existing = prev.get(projectId);
+              const next = new Map(prev);
+              next.set(projectId, {
+                id: projectId,
+                name: result.projectName || existing?.name || 'Project',
+                description: existing?.description || '',
+                url: existing?.url || '',
+                startDate: result.projectStartDate ?? existing?.startDate ?? null,
+                startDateResolution: existing?.startDateResolution ?? null,
+                targetDate: result.projectTargetDate ?? existing?.targetDate ?? null,
+                targetDateResolution: existing?.targetDateResolution ?? null,
+                status: existing?.status || 'Planned',
+                statusId: existing?.statusId || '',
+                statusType: existing?.statusType || 'unstarted',
+                priorityVal: existing?.priorityVal ?? 0,
+                priority: existing?.priority || 'None',
+                leadName: existing?.leadName || 'Unassigned',
+                leadId: existing?.leadId ?? null,
+                initiativeIds: existing?.initiativeIds ?? [],
+                milestones: result.milestones,
+                completedAt: existing?.completedAt,
+              });
+              return next;
+            });
+
+            if (result.externalProjects && result.externalProjects.length > 0) {
+              setExternalProjects((prev) => {
+                const byId = new Map(prev.map((p) => [p.id, p]));
+                for (const ep of result.externalProjects!) byId.set(ep.id, ep);
+                return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+              });
+            }
+
+            setLastSynced(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
+
+            const teamIds = [
+              ...new Set([...result.tasks, ...result.unscheduledTasks].map((t) => t.teamId).filter(Boolean)),
+            ];
+            if (teamIds.length > 0) {
+              const settled = await Promise.allSettled(
+                teamIds.map(async (tid) => [tid, await fetchWorkflowStates(token, tid)] as const),
+              );
+              if (
+                projectLoadSeqRef.current.get(projectId) === seq &&
+                !(options.silent && pendingMutations.current > 0)
+              ) {
+                const nextByTeam: Record<string, WorkflowState[]> = {};
+                for (const item of settled) {
+                  if (item.status === 'fulfilled') {
+                    const [tid, states] = item.value;
+                    nextByTeam[tid] = states;
+                  }
+                }
+                if (Object.keys(nextByTeam).length > 0) {
+                  setWorkflowStatesByTeam((prev) => ({ ...prev, ...nextByTeam }));
+                }
+              }
+            }
+
+            return loadedEntry;
+          } finally {
+            if (projectLoadSeqRef.current.get(projectId) === seq) {
+              inFlightProjectLoadsRef.current.delete(projectId);
+              if (loadingProjectIdsRef.current.has(projectId)) {
+                const refNext = new Set(loadingProjectIdsRef.current);
+                refNext.delete(projectId);
+                loadingProjectIdsRef.current = refNext;
+              }
+              setLoadingProjectIds((prev) => {
+                if (!prev.has(projectId)) return prev;
+                const next = new Set(prev);
+                next.delete(projectId);
+                return next;
+              });
             }
           }
-          if (Object.keys(nextByTeam).length > 0) {
-            setWorkflowStatesByTeam((prev) => ({ ...prev, ...nextByTeam }));
-          }
-        }
+        })();
 
-        return loadedEntry;
+        inFlightProjectLoadsRef.current.set(projectId, inFlight);
+      }
+
+      try {
+        return await inFlight;
       } catch (e) {
+        if (options.throwOnError) throw e;
         const msg = (e as Error).message || '';
         if (options.silent) {
           if (msg.includes('authentication expired')) onAuthErrorRef.current?.();
@@ -818,12 +922,6 @@ export function useLinearData(
         toastError(`Failed to load issues: ${msg}`, () => void loadProjectIssuesIntoCache(projectId, options));
         return null;
       } finally {
-        setLoadingProjectIds((prev) => {
-          if (!prev.has(projectId)) return prev;
-          const next = new Set(prev);
-          next.delete(projectId);
-          return next;
-        });
         if (options.showSpinner) setLoading(false);
       }
     },
@@ -864,7 +962,7 @@ export function useLinearData(
       }
 
       try {
-        await loadDirectory();
+        await loadDirectory({ silent: true });
         if (pendingMutations.current > 0) return;
         // Refresh already-expanded project rows
         const expandedProjectIds = new Set<string>();
@@ -873,6 +971,7 @@ export function useLinearData(
           if (pid) expandedProjectIds.add(pid);
         }
         for (const pid of expandedProjectIds) {
+          if (pendingMutations.current > 0) return;
           await loadProjectIssuesIntoCache(pid, { silent: true });
         }
       } catch {
@@ -963,27 +1062,49 @@ export function useLinearData(
   );
 
   const loadAllScopeProjects = useCallback(async () => {
-    const ids = treeResult.unloadedProjectIds;
-    if (!linearTokenRef.current || ids.length === 0 || loadingAllProjects) return;
+    const ids = treeResult.unloadedProjectIds.filter((pid) => !tasksByProjectIdRef.current.has(pid));
+    if (!linearTokenRef.current || ids.length === 0 || loadingAllProjectsRef.current) return;
+    const originScopeKey = scopeKeyString(activeScopeRef.current);
+    loadingAllProjectsRef.current = true;
     setLoadingAllProjects(true);
     try {
       for (let i = 0; i < ids.length; i += BATCH_LOAD_CONCURRENCY) {
-        const chunk = ids.slice(i, i + BATCH_LOAD_CONCURRENCY);
-        await Promise.allSettled(chunk.map((pid) => loadProjectIssuesIntoCache(pid, { showSpinner: false })));
+        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) break;
+        const chunk = ids.slice(i, i + BATCH_LOAD_CONCURRENCY).filter((pid) => !tasksByProjectIdRef.current.has(pid));
+        if (chunk.length === 0) continue;
+        const settled = await Promise.allSettled(
+          chunk.map((pid) => loadProjectIssuesIntoCache(pid, { showSpinner: false, throwOnError: true })),
+        );
+        const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (rejected.length > 0) {
+          const authErr = rejected.find(
+            (r) => r.reason instanceof Error && r.reason.message.includes('authentication expired'),
+          );
+          if (authErr) {
+            toastError('Linear session expired. Reconnecting...');
+            onAuthErrorRef.current?.();
+          } else {
+            const firstMsg = (rejected[0].reason as Error)?.message || 'Unknown error';
+            toastError(`Failed to load project issues: ${firstMsg}`);
+          }
+          break;
+        }
       }
     } finally {
+      loadingAllProjectsRef.current = false;
       setLoadingAllProjects(false);
     }
-  }, [treeResult.unloadedProjectIds, loadingAllProjects, loadProjectIssuesIntoCache]);
+  }, [treeResult.unloadedProjectIds, loadProjectIssuesIntoCache]);
 
   const refresh = useCallback(() => {
     const scope = activeScopeRef.current;
     void loadScopeLinks(scope);
     if (scope.kind === 'project' && scope.id) {
-      void loadProjectIssuesIntoCache(scope.id, { showSpinner: true });
+      void loadProjectIssuesIntoCache(scope.id, { showSpinner: true, force: true });
       return;
     }
     setLoading(true);
+    setError('');
     loadedMilestoneProjectIdsRef.current.clear();
     void loadDirectory()
       .then(() => {
@@ -999,8 +1120,11 @@ export function useLinearData(
           if (pid) expandedProjectIds.add(pid);
         }
         return Promise.allSettled(
-          [...expandedProjectIds].map((pid) => loadProjectIssuesIntoCache(pid, { showSpinner: false })),
+          [...expandedProjectIds].map((pid) => loadProjectIssuesIntoCache(pid, { showSpinner: false, force: true })),
         );
+      })
+      .catch((e) => {
+        setError((e as Error).message || 'Failed to refresh');
       })
       .finally(() => setLoading(false));
   }, [loadScopeLinks, loadProjectIssuesIntoCache, loadDirectory, loadMilestonesForProjects]);
@@ -1201,9 +1325,7 @@ export function useLinearData(
         return true;
       } catch (e) {
         if (e instanceof DebounceCancelled) return false;
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) {
-          revertCollection();
-        }
+        revertCollection();
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -1300,7 +1422,7 @@ export function useLinearData(
         return true;
       } catch (e) {
         if (e instanceof DebounceCancelled) return false;
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) revertLocal();
+        revertLocal();
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -1397,7 +1519,7 @@ export function useLinearData(
         return true;
       } catch (e) {
         if (e instanceof DebounceCancelled) return false;
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) revertLocal();
+        revertLocal();
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -1693,7 +1815,6 @@ export function useLinearData(
             ),
           ),
         );
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return [];
         const saved = results.filter((r) => r.applied.due || r.applied.startDate).map((r) => r.applied);
         const failed = results.filter((r) => r.failed);
 
@@ -1717,6 +1838,7 @@ export function useLinearData(
             `Could not fully move ${failed.length} ${failed.length === 1 ? 'task' : 'tasks'} off ${added.label}`,
           );
         }
+        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return [];
         if (saved.length === 0) return [];
 
         const undoId = nextUndoId();
@@ -1843,9 +1965,7 @@ export function useLinearData(
         });
       } catch (e) {
         if (e instanceof DebounceCancelled) return;
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) {
-          setLocalMilestone(prevTargetDate);
-        }
+        setLocalMilestone(prevTargetDate);
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -2219,9 +2339,7 @@ export function useLinearData(
           onClick: () => void executeUndo(undoId),
         });
       } catch (e) {
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) {
-          applyRemoveLocal();
-        }
+        applyRemoveLocal();
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -2335,9 +2453,7 @@ export function useLinearData(
           onClick: () => void executeUndo(undoId),
         });
       } catch (e) {
-        if (scopeKeyString(activeScopeRef.current) === originScopeKey) {
-          applyAddLocal();
-        }
+        applyAddLocal();
         const msg = (e as Error).message || '';
         if (msg.includes('authentication expired')) {
           toastError('Linear session expired. Reconnecting...');
@@ -2646,10 +2762,6 @@ export function useLinearData(
           validPairs.map((p) => createIssueRelation(linearTokenRef.current, p.sourceTask.uuid, p.targetTask.uuid)),
         );
 
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) {
-          return { added: [], failed };
-        }
-
         const succeededPairs: RelationPair[] = [];
         const failedPairs: RelationPair[] = [];
         let authExpiredDuringPersist = false;
@@ -2689,6 +2801,10 @@ export function useLinearData(
               ),
             };
           });
+        }
+
+        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) {
+          return { added: [], failed };
         }
 
         if (succeededPairs.length > 0) {
