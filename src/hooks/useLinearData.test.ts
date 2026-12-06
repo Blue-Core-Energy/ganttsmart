@@ -15,11 +15,17 @@ import type { Task, WorkflowState } from '@/types';
 
 const mockLinear = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
+  fetchInitiatives: vi.fn(),
+  fetchProjectDirectory: vi.fn(),
+  fetchProjectStatuses: vi.fn(),
+  fetchProjectMilestonesBatch: vi.fn(),
   fetchIssues: vi.fn(),
   fetchWorkflowStates: vi.fn(),
   fetchAssignableUsers: vi.fn(),
   fetchProjectExternalLinks: vi.fn(),
   createProjectExternalLink: vi.fn(),
+  fetchEntityExternalLinks: vi.fn(),
+  createEntityExternalLink: vi.fn(),
   updateIssueDueDate: vi.fn(),
   updateIssueStartDate: vi.fn(),
   updateIssueSchedule: vi.fn(),
@@ -27,6 +33,14 @@ const mockLinear = vi.hoisted(() => ({
   updateIssueState: vi.fn(),
   updateIssueAssignee: vi.fn(),
   updateIssueTitle: vi.fn(),
+  updateProjectSchedule: vi.fn(),
+  updateProjectTitle: vi.fn(),
+  updateProjectLead: vi.fn(),
+  updateProjectStatus: vi.fn(),
+  updateInitiativeSchedule: vi.fn(),
+  updateInitiativeTitle: vi.fn(),
+  updateInitiativeOwner: vi.fn(),
+  updateInitiativeStatus: vi.fn(),
   createIssueRelation: vi.fn(),
   removeIssueRelation: vi.fn(),
   fetchIssueByIdentifier: vi.fn(),
@@ -37,11 +51,17 @@ vi.mock('@/api/linear', async (importOriginal) => {
   return {
     ...actual,
     fetchProjects: mockLinear.fetchProjects,
+    fetchInitiatives: mockLinear.fetchInitiatives,
+    fetchProjectDirectory: mockLinear.fetchProjectDirectory,
+    fetchProjectStatuses: mockLinear.fetchProjectStatuses,
+    fetchProjectMilestonesBatch: mockLinear.fetchProjectMilestonesBatch,
     fetchIssues: mockLinear.fetchIssues,
     fetchWorkflowStates: mockLinear.fetchWorkflowStates,
     fetchAssignableUsers: mockLinear.fetchAssignableUsers,
     fetchProjectExternalLinks: mockLinear.fetchProjectExternalLinks,
     createProjectExternalLink: mockLinear.createProjectExternalLink,
+    fetchEntityExternalLinks: mockLinear.fetchEntityExternalLinks,
+    createEntityExternalLink: mockLinear.createEntityExternalLink,
     updateIssueDueDate: mockLinear.updateIssueDueDate,
     updateIssueStartDate: mockLinear.updateIssueStartDate,
     updateIssueSchedule: mockLinear.updateIssueSchedule,
@@ -49,6 +69,14 @@ vi.mock('@/api/linear', async (importOriginal) => {
     updateIssueState: mockLinear.updateIssueState,
     updateIssueAssignee: mockLinear.updateIssueAssignee,
     updateIssueTitle: mockLinear.updateIssueTitle,
+    updateProjectSchedule: mockLinear.updateProjectSchedule,
+    updateProjectTitle: mockLinear.updateProjectTitle,
+    updateProjectLead: mockLinear.updateProjectLead,
+    updateProjectStatus: mockLinear.updateProjectStatus,
+    updateInitiativeSchedule: mockLinear.updateInitiativeSchedule,
+    updateInitiativeTitle: mockLinear.updateInitiativeTitle,
+    updateInitiativeOwner: mockLinear.updateInitiativeOwner,
+    updateInitiativeStatus: mockLinear.updateInitiativeStatus,
     createIssueRelation: mockLinear.createIssueRelation,
     removeIssueRelation: mockLinear.removeIssueRelation,
     fetchIssueByIdentifier: mockLinear.fetchIssueByIdentifier,
@@ -224,7 +252,12 @@ describe('useLinearData unified mutations and undo', () => {
     vi.clearAllMocks();
 
     mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
+    mockLinear.fetchInitiatives.mockResolvedValue([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([]);
+    mockLinear.fetchProjectStatuses.mockResolvedValue([]);
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
     mockLinear.fetchProjectExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
+    mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
     mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
     mockLinear.fetchAssignableUsers.mockResolvedValue([
       { id: 'user-1', name: 'Alice', displayName: 'Alice A' },
@@ -236,6 +269,14 @@ describe('useLinearData unified mutations and undo', () => {
     mockLinear.updateIssueState.mockResolvedValue(undefined);
     mockLinear.updateIssueAssignee.mockResolvedValue(undefined);
     mockLinear.updateIssueTitle.mockResolvedValue(undefined);
+    mockLinear.updateProjectSchedule.mockResolvedValue(undefined);
+    mockLinear.updateProjectTitle.mockResolvedValue(undefined);
+    mockLinear.updateProjectLead.mockResolvedValue(undefined);
+    mockLinear.updateProjectStatus.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeSchedule.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeTitle.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeOwner.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeStatus.mockResolvedValue(undefined);
     mockLinear.createIssueRelation.mockResolvedValue(undefined);
     mockLinear.removeIssueRelation.mockResolvedValue(undefined);
     mockLinear.updateMilestoneTargetDate.mockResolvedValue(undefined);
@@ -1529,5 +1570,160 @@ describe('useLinearData unified mutations and undo', () => {
     expect(undone).toBe(false);
     expect(result.current.externalTasks.find((t) => t.id === 'EXT-1')?.blockedBy).toContain('ENG-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blocks).toContain('EXT-1');
+  });
+});
+
+describe('useLinearData initiatives, lazy loading, and project/initiative mutations', () => {
+  beforeEach(() => {
+    setupDom();
+    toastMocks.clear();
+    vi.clearAllMocks();
+
+    mockLinear.fetchInitiatives.mockResolvedValue([
+      {
+        id: 'init-root',
+        slugId: 'I-7',
+        name: 'BC15 Gen 1',
+        description: '',
+        content: '**GanttSmart Schedule**\nstart: 2026-01-15',
+        url: 'https://linear.app/init/I-7',
+        status: 'Active',
+        statusType: 'started',
+        health: 'onTrack',
+        priorityVal: 1,
+        priority: 'Urgent',
+        ownerName: 'Alice',
+        ownerId: 'user-1',
+        startDate: '2026-01-15',
+        targetDate: '2028-12-31',
+        targetDateResolution: 'year',
+        parentInitiativeId: null,
+      },
+      {
+        id: 'init-sub',
+        slugId: 'I-13',
+        name: 'Ops Software',
+        description: '',
+        content: '',
+        url: 'https://linear.app/init/I-13',
+        status: 'Planned',
+        statusType: 'unstarted',
+        health: null,
+        priorityVal: 2,
+        priority: 'High',
+        ownerName: 'Bob',
+        ownerId: 'user-2',
+        startDate: null,
+        targetDate: null,
+        targetDateResolution: null,
+        parentInitiativeId: 'init-root',
+      },
+    ]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-ops',
+        name: 'Ops MVP',
+        description: '',
+        url: 'https://linear.app/proj/ops',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-09-30',
+        targetDateResolution: 'quarter',
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 2,
+        priority: 'High',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: ['init-root'],
+        milestones: [],
+      },
+    ]);
+    mockLinear.fetchProjectStatuses.mockResolvedValue([
+      { id: 'ps-1', name: 'Planned', type: 'planned', position: 0 },
+      { id: 'ps-2', name: 'In Progress', type: 'started', position: 1 },
+    ]);
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
+    mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
+    mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [makeTask({ id: 'OPS-1', uuid: 'u-ops-1', title: 'Telemetry', projectId: 'proj-ops' })],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Ops MVP',
+      milestones: [],
+    });
+    mockLinear.updateProjectSchedule.mockResolvedValue(undefined);
+    mockLinear.updateProjectStatus.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeSchedule.mockResolvedValue(undefined);
+    mockLinear.updateInitiativeTitle.mockResolvedValue(undefined);
+  });
+
+  afterEach(async () => {
+    await Promise.all(activeUnmounts.map((u) => u()));
+    activeUnmounts.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('opens an initiative with collapsed children (zero upfront issue fetches) and lazy-loads issues on project expand', async () => {
+    const { result } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+
+    expect(result.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
+    expect(mockLinear.fetchIssues).not.toHaveBeenCalled();
+    expect(result.current.rows.map((r) => [r.kind, r.rowKey, r.isExpanded])).toEqual([
+      ['project', 'proj:proj-ops', false],
+    ]);
+    expect(result.current.unscheduledRows.map((r) => [r.kind, r.rowKey])).toEqual([['initiative', 'init:init-sub']]);
+
+    await act(async () => {
+      result.current.toggleExpanded('proj:proj-ops');
+    });
+
+    expect(mockLinear.fetchIssues).toHaveBeenCalledWith('token-123', 'proj-ops');
+    expect(result.current.rows.map((r) => r.rowKey)).toEqual(['proj:proj-ops', 'proj:proj-ops/OPS-1']);
+  });
+
+  it('edits project and initiative schedules, clears date resolution, and restores prior resolution on Undo', async () => {
+    const { result } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+
+    const projRow = result.current.rows.find((r) => r.kind === 'project')!;
+    await act(async () => {
+      await result.current.rescheduleNode(projRow, '2026-11-15');
+    });
+
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+      targetDate: '2026-11-15',
+      targetDateResolution: null,
+    });
+    expect(result.current.projectsById.get('proj-ops')?.targetDate).toBe('2026-11-15');
+    expect(result.current.projectsById.get('proj-ops')?.targetDateResolution).toBeNull();
+
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+      targetDate: '2026-09-30',
+      targetDateResolution: 'quarter',
+    });
+    expect(result.current.projectsById.get('proj-ops')?.targetDateResolution).toBe('quarter');
+
+    // Also test initiative rename & undo
+    await act(async () => {
+      await result.current.renameInitiative('init-sub', 'Ops Software v2');
+    });
+    expect(mockLinear.updateInitiativeTitle).toHaveBeenCalledWith('token-123', 'init-sub', 'Ops Software v2');
+    expect(result.current.initiativesById.get('init-sub')?.name).toBe('Ops Software v2');
+
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.initiativesById.get('init-sub')?.name).toBe('Ops Software');
   });
 });
