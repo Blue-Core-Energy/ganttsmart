@@ -215,8 +215,11 @@ const INITIATIVE_CONTENT_HEADING_RE =
 
 function findScheduleBlockBounds(lines: string[]): { startIdx: number; endIdx: number } | null {
   for (let i = 0; i < lines.length; i++) {
+    const normalizedHeading = lines[i].replace(/\\(?=[-_*])/g, '');
     if (
-      !/^[ \t]*(?:\*\*[ \t]*GanttSmart schedule[ \t]*:?[ \t]*\*\*|GanttSmart schedule[ \t]*:)[ \t]*$/i.test(lines[i])
+      !/^[ \t]*(?:\*\*[ \t]*GanttSmart schedule[ \t]*:?[ \t]*\*\*|GanttSmart schedule[ \t]*:)[ \t]*$/i.test(
+        normalizedHeading,
+      )
     ) {
       continue;
     }
@@ -260,7 +263,11 @@ export function stripScheduleBlockFromMarkdown(content: string): string {
   const lines = content.split(/\r?\n/);
   const bounds = findScheduleBlockBounds(lines);
   const withoutBlock = bounds ? [...lines.slice(0, bounds.startIdx), ...lines.slice(bounds.endIdx)] : lines;
-  return stripStartDateFromDescription(withoutBlock.join('\n'));
+  const normalized = withoutBlock.map((line) => {
+    const unescaped = line.replace(/\\(?=[-_*])/g, '');
+    return parseStartDate(unescaped) ? unescaped : line;
+  });
+  return stripStartDateFromDescription(normalized.join('\n'));
 }
 
 /**
@@ -1818,33 +1825,58 @@ export interface ProjectSchedulePatch {
   targetDateResolution?: DateResolution | null;
 }
 
-async function writeProjectSchedule(apiKey: string, projectId: string, patch: ProjectSchedulePatch): Promise<void> {
-  if (patch.startDate && patch.targetDate && patch.startDate > patch.targetDate) {
-    throw new Error('Start date cannot be after target date.');
+export const PROJECT_SCHEDULE_QUERY = `query ProjectSchedule($id: String!) {
+  project(id: $id) {
+    startDate
+    targetDate
   }
-  const input: Record<string, unknown> = {};
-  if (patch.startDate !== undefined) {
-    input.startDate = patch.startDate;
-    input.startDateResolution = patch.startDateResolution !== undefined ? patch.startDateResolution : null;
-  }
-  if (patch.targetDate !== undefined) {
-    input.targetDate = patch.targetDate;
-    input.targetDateResolution = patch.targetDateResolution !== undefined ? patch.targetDateResolution : null;
-  }
-  if (Object.keys(input).length === 0) return;
-  const data = await gql(
-    apiKey,
-    `mutation($id: String!, $input: ProjectUpdateInput!) {
-      projectUpdate(id: $id, input: $input) {
-        success
+}`;
+
+function writeProjectSchedule(apiKey: string, projectId: string, patch: ProjectSchedulePatch): Promise<void> {
+  return enqueueScheduleWrite(`project:${projectId}`, async () => {
+    if (patch.startDate && patch.targetDate && patch.startDate > patch.targetDate) {
+      throw new Error('Start date cannot be after target date.');
+    }
+
+    const needsExistingDates =
+      (patch.startDate !== undefined) !== (patch.targetDate !== undefined) &&
+      Boolean(patch.startDate || patch.targetDate);
+    if (needsExistingDates) {
+      const currentData = await gql(apiKey, PROJECT_SCHEDULE_QUERY, { id: projectId });
+      const project = currentData.project as { startDate?: string | null; targetDate?: string | null } | null;
+      if (project) {
+        const nextStart = patch.startDate !== undefined ? patch.startDate : (project.startDate ?? null);
+        const nextTarget = patch.targetDate !== undefined ? patch.targetDate : (project.targetDate ?? null);
+        if (nextStart && nextTarget && nextStart > nextTarget) {
+          throw new Error('Start date cannot be after target date.');
+        }
       }
-    }`,
-    { id: projectId, input },
-  );
-  const res = data.projectUpdate as { success?: boolean } | undefined;
-  if (res && res.success === false) {
-    throw new Error('Linear did not confirm project schedule update.');
-  }
+    }
+
+    const input: Record<string, unknown> = {};
+    if (patch.startDate !== undefined) {
+      input.startDate = patch.startDate;
+      input.startDateResolution = patch.startDateResolution !== undefined ? patch.startDateResolution : null;
+    }
+    if (patch.targetDate !== undefined) {
+      input.targetDate = patch.targetDate;
+      input.targetDateResolution = patch.targetDateResolution !== undefined ? patch.targetDateResolution : null;
+    }
+    if (Object.keys(input).length === 0) return;
+    const data = await gql(
+      apiKey,
+      `mutation($id: String!, $input: ProjectUpdateInput!) {
+        projectUpdate(id: $id, input: $input) {
+          success
+        }
+      }`,
+      { id: projectId, input },
+    );
+    const res = data.projectUpdate as { success?: boolean } | undefined;
+    if (res && res.success === false) {
+      throw new Error('Linear did not confirm project schedule update.');
+    }
+  });
 }
 
 export async function updateProjectSchedule(
@@ -1896,6 +1928,8 @@ export async function updateProjectLead(apiKey: string, projectId: string, leadI
 }
 
 export async function updateProjectStatus(apiKey: string, projectId: string, statusId: string): Promise<void> {
+  const trimmed = statusId.trim();
+  if (!trimmed) throw new Error('Project status ID cannot be empty.');
   const data = await gql(
     apiKey,
     `mutation($id: String!, $statusId: String!) {
@@ -1903,7 +1937,7 @@ export async function updateProjectStatus(apiKey: string, projectId: string, sta
         success
       }
     }`,
-    { id: projectId, statusId },
+    { id: projectId, statusId: trimmed },
   );
   const res = data.projectUpdate as { success?: boolean } | undefined;
   if (res && res.success === false) {
@@ -1912,6 +1946,9 @@ export async function updateProjectStatus(apiKey: string, projectId: string, sta
 }
 
 export async function updateProjectPriority(apiKey: string, projectId: string, priority: number): Promise<void> {
+  if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
+    throw new Error('Priority must be an integer between 0 and 4.');
+  }
   const data = await gql(
     apiKey,
     `mutation($id: String!, $priority: Int!) {
@@ -2066,6 +2103,9 @@ export async function updateInitiativeStatus(
 }
 
 export async function updateInitiativePriority(apiKey: string, initiativeId: string, priority: number): Promise<void> {
+  if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
+    throw new Error('Priority must be an integer between 0 and 4.');
+  }
   const data = await gql(
     apiKey,
     `mutation($id: String!, $priority: Int!) {

@@ -137,8 +137,12 @@ export function resolveActiveScope(
       if (matched) return { kind: 'initiative', id: matched.id };
     }
     if (req.kind === 'project') {
-      const resolvedProj = resolveProjectId(projects, req.value, null);
-      if (resolvedProj) return { kind: 'project', id: resolvedProj };
+      const lower = req.value.toLowerCase();
+      const matched =
+        projects.find((p) => p.id === req.value) ??
+        projects.find((p) => p.id.toLowerCase() === lower) ??
+        projects.find((p) => p.name.trim().toLowerCase() === lower);
+      if (matched) return { kind: 'project', id: matched.id };
     }
   }
 
@@ -240,8 +244,13 @@ export function savePendingOAuthProject(
   if (!storage) return;
   try {
     const trimmed = projectId?.trim();
-    if (trimmed) storage.setItem(OAUTH_PROJECT_STORAGE_KEY, trimmed);
-    else storage.removeItem(OAUTH_PROJECT_STORAGE_KEY);
+    if (trimmed) {
+      storage.setItem(OAUTH_PROJECT_STORAGE_KEY, trimmed);
+      storage.setItem(OAUTH_SCOPE_STORAGE_KEY, JSON.stringify({ kind: 'project', id: trimmed } satisfies ActiveScope));
+    } else {
+      storage.removeItem(OAUTH_PROJECT_STORAGE_KEY);
+      storage.removeItem(OAUTH_SCOPE_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage errors (private mode, disabled storage, etc.)
   }
@@ -264,6 +273,7 @@ export function clearPendingOAuthProject(
   if (!storage) return;
   try {
     storage.removeItem(OAUTH_PROJECT_STORAGE_KEY);
+    storage.removeItem(OAUTH_SCOPE_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }

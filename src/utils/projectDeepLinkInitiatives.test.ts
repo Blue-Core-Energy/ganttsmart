@@ -99,6 +99,13 @@ describe('projectDeepLink initiative & workspace scope helpers', () => {
       kind: 'project',
       id: 'proj-uuid-1',
     });
+    // Unrecognized ?project= falls through to savedScope instead of jumping to projects[0]
+    expect(
+      resolveActiveScope(initiatives, projects, '?project=unknown-id', { kind: 'initiative', id: 'init-uuid-7' }),
+    ).toEqual({
+      kind: 'initiative',
+      id: 'init-uuid-7',
+    });
   });
 
   it('builds paths, entity deep links, and synchronizes query params cleanly', () => {

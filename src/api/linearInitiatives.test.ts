@@ -12,6 +12,7 @@ vi.mock('@/backend', () => ({
 
 import {
   INITIATIVE_SCHEDULE_QUERY,
+  PROJECT_SCHEDULE_QUERY,
   createEntityExternalLink,
   fetchEntityExternalLinks,
   fetchInitiatives,
@@ -58,6 +59,13 @@ describe('Initiative & Project markdown schedule helpers', () => {
     // Clearing when only schedule block existed returns single space so Linear initiativeUpdate does not ignore it
     expect(upsertScheduleBlockInMarkdown('**GanttSmart Schedule**\nstart: 2026-06-01', null)).toBe(' ');
     expect(upsertScheduleBlockInMarkdown('', null)).toBeNull();
+    // Escaped markdown from Linear editor should be stripped cleanly without leaving duplicate blocks
+    expect(stripScheduleBlockFromMarkdown('Intro\n\n\\*\\*GanttSmart Schedule\\*\\*\nstart: 2026\\-04\\-01')).toBe(
+      'Intro',
+    );
+    expect(
+      upsertScheduleBlockInMarkdown('Intro\n\n\\*\\*GanttSmart Schedule\\*\\*\nstart: 2026\\-04\\-01', '2026-08-01'),
+    ).toBe('Intro\n\n**GanttSmart Schedule**\nstart: 2026-08-01');
   });
 });
 
@@ -222,7 +230,12 @@ describe('Project & Initiative mutations + external links', () => {
   });
 
   it('updates project schedule clearing resolutions by default and preserving explicit resolution on undo', async () => {
-    linearRequestMock.mockImplementation(async () => jsonResponse({ projectUpdate: { success: true } }));
+    linearRequestMock.mockImplementation(async (_token: string, body: { query: string }) => {
+      if (body.query === PROJECT_SCHEDULE_QUERY) {
+        return jsonResponse({ project: { startDate: '2026-04-01', targetDate: '2026-08-01' } });
+      }
+      return jsonResponse({ projectUpdate: { success: true } });
+    });
 
     const p1 = updateProjectSchedule('token', 'p-1', { startDate: '2026-04-01', targetDate: '2026-08-01' });
     await vi.advanceTimersByTimeAsync(500);
@@ -243,14 +256,24 @@ describe('Project & Initiative mutations + external links', () => {
     await vi.advanceTimersByTimeAsync(500);
     await p2;
 
-    const secondBody = linearRequestMock.mock.calls[1][1] as { variables: { input: Record<string, unknown> } };
+    const updateCalls = linearRequestMock.mock.calls.filter((c) =>
+      (c[1] as { query: string }).query.includes('projectUpdate'),
+    );
+    const secondBody = updateCalls[1][1] as { variables: { input: Record<string, unknown> } };
     expect(secondBody.variables.input).toEqual({
       targetDate: '2026-09-30',
       targetDateResolution: 'quarter',
     });
   });
 
-  it('rejects project schedule where startDate > targetDate', async () => {
+  it('rejects project schedule where startDate > targetDate (full and partial patches)', async () => {
+    linearRequestMock.mockImplementation(async (_token: string, body: { query: string }) => {
+      if (body.query === PROJECT_SCHEDULE_QUERY) {
+        return jsonResponse({ project: { startDate: '2026-04-01', targetDate: '2026-08-01' } });
+      }
+      return jsonResponse({ projectUpdate: { success: true } });
+    });
+
     const p = updateProjectSchedule('token', 'p-1', { startDate: '2026-09-01', targetDate: '2026-08-01' });
     const caught = p.then(
       () => null,
@@ -260,6 +283,16 @@ describe('Project & Initiative mutations + external links', () => {
     const err = await caught;
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('Start date cannot be after target date');
+
+    const pPartial = updateProjectSchedule('token', 'p-1', { startDate: '2026-10-01' });
+    const caughtPartial = pPartial.then(
+      () => null,
+      (e: Error) => e,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    const errPartial = await caughtPartial;
+    expect(errPartial).toBeInstanceOf(Error);
+    expect((errPartial as Error).message).toContain('Start date cannot be after target date');
   });
 
   it('updates project title, lead, status, and priority', async () => {
@@ -302,6 +335,34 @@ describe('Project & Initiative mutations + external links', () => {
       targetDate: '2027-09-30',
       targetDateResolution: null,
       content: 'Program overview\n\n**GanttSmart Schedule**\nstart: 2026-02-01',
+    });
+  });
+
+  it('clears initiative start date with single space and strips legacy description tag', async () => {
+    linearRequestMock.mockImplementation(async (_token: string, body: { query: string }) => {
+      if (body.query === INITIATIVE_SCHEDULE_QUERY) {
+        return jsonResponse({
+          initiative: {
+            content: '**GanttSmart Schedule**\nstart: 2026-02-01',
+            description: 'start: 2026-02-01\nLegacy summary',
+            targetDate: '2027-06-30',
+          },
+        });
+      }
+      return jsonResponse({ initiativeUpdate: { success: true } });
+    });
+
+    const p = updateInitiativeSchedule('token', 'init-1', { startDate: null });
+    await vi.advanceTimersByTimeAsync(500);
+    await p;
+
+    const updateCall = linearRequestMock.mock.calls.find((c) =>
+      (c[1] as { query: string }).query.includes('initiativeUpdate'),
+    )!;
+    const vars = (updateCall[1] as { variables: { input: Record<string, unknown> } }).variables;
+    expect(vars.input).toEqual({
+      content: ' ',
+      description: 'Legacy summary',
     });
   });
 
