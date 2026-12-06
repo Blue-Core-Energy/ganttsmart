@@ -339,7 +339,6 @@ export default function GanttChart({
   const innerRef = useRef<HTMLDivElement>(null);
   const connectionSvgRef = useRef<SVGSVGElement>(null);
   const connectionPathRef = useRef<SVGPathElement>(null);
-  const connectingFromRef = useRef<string | null>(null);
   const connectingSourcePos = useRef<{ x: number; y: number } | null>(null);
   const connectCleanupRef = useRef<(() => void) | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
@@ -355,7 +354,6 @@ export default function GanttChart({
       const bar = container.querySelector(`[data-task-bar="${taskId}"]`) as HTMLElement | null;
       if (!bar) return;
 
-      connectingFromRef.current = taskId;
       setIsConnecting(true);
 
       const containerRect = container.getBoundingClientRect();
@@ -396,7 +394,6 @@ export default function GanttChart({
         if (svgEl) svgEl.style.display = 'none';
         connectionPathRef.current?.removeAttribute('d');
 
-        connectingFromRef.current = null;
         connectingSourcePos.current = null;
         setIsConnecting(false);
         connectCleanupRef.current = null;

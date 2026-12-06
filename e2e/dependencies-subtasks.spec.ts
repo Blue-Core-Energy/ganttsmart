@@ -947,8 +947,7 @@ test.describe('GanttSmart GCP app', () => {
     const dragDotToBar = async (dotSelector: string, barSelector: string) => {
       const dotBox = (await page.locator(dotSelector).boundingBox())!;
       const barBox = (await page.locator(barSelector).boundingBox())!;
-      // Aim near the top of the 24px dot hit target so an existing 12px-wide arrow hit target at row center doesn't intercept
-      await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + 2);
+      await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2);
       await page.mouse.down();
       await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2, { steps: 5 });
       await page.mouse.up();

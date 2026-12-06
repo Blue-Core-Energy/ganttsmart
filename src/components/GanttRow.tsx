@@ -1300,17 +1300,22 @@ export default function GanttRow({
             />
           )}
 
-          {/* Bar wrapper — sized to the bar height so the vertical margin pans */}
+          {/* Bar wrapper — sized to the bar height so the vertical margin pans (no transform, avoiding a z-auto stacking context under DependencyArrows z-[1]) */}
           <div
-            className="group/bar absolute top-1/2 -translate-y-1/2 pointer-events-none"
-            style={{ left: displayBarLeft, width: Math.max(displayBarWidth, 20) + 20, height: BAR_HEIGHT }}
+            className="group/bar absolute pointer-events-none"
+            style={{
+              top: (ROW_HEIGHT - BAR_HEIGHT) / 2,
+              left: displayBarLeft,
+              width: Math.max(displayBarWidth, 20) + 20,
+              height: BAR_HEIGHT,
+            }}
           >
             {/* Main bar */}
             <div
               data-task-bar={task.id}
               data-external-bar={task.isExternal ? 'true' : undefined}
               data-highlighted={isHighlighted ? 'true' : undefined}
-              className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-1/2 -translate-y-1/2 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white/95 z-[2] min-w-[20px] transition-[filter,box-shadow] duration-150 hover:brightness-115 ${isHighlighted ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-card brightness-110 shadow-lg' : isConnecting ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent' : ''} ${scheduleStateClass(barState)} ${isAnyDrag ? '!transition-none opacity-80' : ''} ${task.isExternal && isExternalReadOnly ? 'opacity-80 hover:opacity-95' : task.isDueImplicit ? 'opacity-75' : ''} ${canDragDue || canDragStart ? (isMoving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
+              className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white/95 z-[2] min-w-[20px] transition-[filter,box-shadow] duration-150 hover:brightness-115 ${isHighlighted ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-card brightness-110 shadow-lg' : isConnecting ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent' : ''} ${scheduleStateClass(barState)} ${isAnyDrag ? '!transition-none opacity-80' : ''} ${task.isExternal && isExternalReadOnly ? 'opacity-80 hover:opacity-95' : task.isDueImplicit ? 'opacity-75' : ''} ${canDragDue || canDragStart ? (isMoving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
               style={{
                 left: 0,
                 width: displayBarWidth,

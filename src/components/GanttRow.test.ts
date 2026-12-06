@@ -294,7 +294,7 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
       }),
     );
 
-    expect(html).toContain('class="group/bar absolute top-1/2 -translate-y-1/2 pointer-events-none"');
+    expect(html).toContain('class="group/bar absolute pointer-events-none"');
     expect(html).toContain('gantt-bar pointer-events-auto');
     expect(html).toContain('data-connect-dot="blockedBy"');
     expect(html).toContain('data-connect-dot="blocks"');
