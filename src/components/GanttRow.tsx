@@ -180,6 +180,10 @@ function sameRowContent(a?: GanttRowItem, b?: GanttRowItem): boolean {
     a.completedChildren === b.completedChildren &&
     a.isExternal === b.isExternal &&
     a.isUnscheduledExternal === b.isUnscheduledExternal &&
+    a.teamId === b.teamId &&
+    a.projectId === b.projectId &&
+    a.projectName === b.projectName &&
+    a.completedAt === b.completedAt &&
     sameMilestones(a.milestones, b.milestones) &&
     sameStringArray(a.blocks, b.blocks) &&
     sameStringArray(a.blockedBy, b.blockedBy)
@@ -239,7 +243,8 @@ function areGanttRowPropsEqual(prev: Props, next: Props): boolean {
   const blocksLen =
     (next.row?.blocks.length ?? next.task?.blocks.length ?? 0) +
     (next.row?.blockedBy.length ?? next.task?.blockedBy.length ?? 0);
-  if ((kind === 'issue' && blocksLen > 0) || (next.showInlineMilestones && kind === 'project')) {
+  const showsDepColumns = next.visibleColumns.includes('blockedBy') || next.visibleColumns.includes('blocks');
+  if ((kind === 'issue' && (blocksLen > 0 || showsDepColumns)) || (next.showInlineMilestones && kind === 'project')) {
     if (prev.allKnownTasks !== next.allKnownTasks || prev.taskByIdMap !== next.taskByIdMap) {
       return false;
     }
@@ -404,14 +409,19 @@ const GanttRow = memo(function GanttRow({
     return formatDateCompact(iso, includeYear || d.getFullYear() !== todayYear);
   };
 
-  // Company-wide days off plus this assignee's own: what a bar move or duration math skips over
+  // Company-wide days off plus this assignee's own: what an issue bar move or duration math skips over
   const calendar = useMemo(
-    () => (daysOff && daysOff.length > 0 ? calendarFor(daysOff, item.assignee) : undefined),
-    [daysOff, item.assignee],
+    () => (isIssueRow && daysOff && daysOff.length > 0 ? calendarFor(daysOff, item.assignee) : undefined),
+    [isIssueRow, daysOff, item.assignee],
   );
   const workdays = useMemo(
-    () => (itemStartDate && dueDate ? countWorkdaysInclusive(itemStartDate, dueDate, calendar) : null),
-    [itemStartDate, dueDate, calendar],
+    () =>
+      itemStartDate && dueDate
+        ? isIssueRow
+          ? countWorkdaysInclusive(itemStartDate, dueDate, calendar)
+          : daysBetween(itemStartDate, dueDate) + 1
+        : null,
+    [itemStartDate, dueDate, isIssueRow, calendar],
   );
   const depViolationSet = useMemo(
     () => (depViolation && depViolation.length > 0 ? new Set(depViolation) : null),
@@ -2221,11 +2231,11 @@ const GanttRow = memo(function GanttRow({
                     }`}
                   />
                 </div>
-                {(dragDateLabel || inlineMilestoneLanes.size > 0) && (
+                {(dragDateLabel || inlineMilestoneLanes.size > 1) && (
                   <span
-                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] max-w-[120px] truncate ${
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] max-w-[120px] truncate px-1 rounded bg-bg-primary/90 border border-border-primary/40 shadow-sm ${
                       flipLeft ? 'right-[11px] text-right' : 'left-[11px] text-left'
-                    } ${isDraggingMilestone ? 'font-bold text-accent' : 'font-medium text-text-secondary/85'}`}
+                    } ${isDraggingMilestone ? 'font-bold text-accent' : 'font-medium text-text-primary'}`}
                   >
                     {labelText}
                   </span>

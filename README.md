@@ -27,7 +27,9 @@
 
 - **Interactive Gantt timeline** with start dates, due dates, and drag-to-reschedule (writes back to Linear via API)
 - **Bars coloured by schedule state** — green when done, red when overdue, blue when in progress, amber when it should have started, grey when not started yet (priority stays in the Priority column)
-- **Multi-project switching** across your entire Linear workspace
+- **Folder-style breadcrumb navigation** — browse across Workspace, Initiatives, Sub-initiatives, Projects, and Issues from the header breadcrumb explorer, with deep links (`?initiative=<id>`, `?project=<id>`, `?scope=workspace`) preserved across Linear OAuth
+- **`selected level - 1` default collapse & lazy loading** — Workspace and Initiative views start with direct children (Sub-initiatives and Projects) collapsed at `selected level - 1`, and lazily fetch a Project's issues only when expanded so 50+ project initiatives stay fast
+- **Initiative & Project planning** — inline edit titles, statuses, owners/leads, and start/target dates, drag bars to reschedule, reorder sibling rows, view Project milestones, and attach **Add to Linear** external links on Initiatives as well as Projects. Because Linear Initiatives do not have a native `startDate`, GanttSmart stores Initiative start dates in a `**GanttSmart Schedule**` block in `initiative.content` (stripped from the detail panel overview)
 - **Smart filtering** by assignee, status, and date range from one Filter dropdown — with instant search across all tasks
 - **Dependency arrows** between blocking/blocked issues (uses Linear's native relations) with bi-directional bar connection dots — drag from either the left `Blocked by` or right `Blocks` handle on any task bar, and press `Escape` to cancel mid-drag
 - **Milestone markers** rendered as diamonds on the timeline
@@ -42,7 +44,7 @@
 - **Export** — PNG, PDF, or browser print
 - **Dark / Light / System** theme toggle
 - **Configurable columns** — `ID`, `Issue`, `Assignee`, `Status`, and `Due` by default, with `Start`, `Duration`, `Priority`, `Sub-issues`, `Blocked by`, and `Blocks` available from the column picker (right-click any column header). Your choice and column widths are remembered
-- **Resizable columns** and **direct timeline zoom & pan** (Ctrl/Cmd+scroll or pinch to zoom, drag background to pan, or `+` / `-` keys) with automatic day / week / month granularity
+- **Resizable columns** and **direct timeline zoom & pan** (Ctrl/Cmd+scroll or pinch to zoom, drag background to pan, or `+` / `-` keys) with automatic day / week / month / `'quarter'` granularity (`'quarter'` keeps multi-year roadmaps readable down to `0.5px/day`)
 - **Keyboard shortcuts** for power users
 
 ---
@@ -82,9 +84,10 @@ ganttsmart/
 │   ├── components/       # React components
 │   │   ├── GanttChart    # Main chart with calendar, rows, dependency arrows
 │   │   ├── GanttRow      # Individual task row with drag handles
-│   │   ├── DetailPanel   # Slide-out issue detail panel
-│   │   ├── FilterBar     # Search, project selector, and the Filter dropdown
-│   │   ├── ShareDialog   # Shareable link management
+│   │   ├── DetailPanel      # Slide-out detail panel for issues, projects, and initiatives
+│   │   ├── FilterBar        # Search and the Filter dropdown
+│   │   ├── FolderBreadcrumb # Workspace / Initiative / Project breadcrumb navigation
+│   │   ├── ShareDialog      # Shareable link management
 │   │   └── ...           # AuthPage, Toast, etc.
 │   ├── hooks/            # useAuth, useLinearData, useTheme
 │   ├── lib/              # Supabase client

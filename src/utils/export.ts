@@ -1,8 +1,24 @@
+const MAX_CANVAS_DIM = 16_384;
+const MAX_CANVAS_AREA = 16_384 * 4_096;
+
+export function computeExportPixelRatio(width: number, height: number): number {
+  if (width <= 0 || height <= 0) return 2;
+  if (width > MAX_CANVAS_DIM || height > MAX_CANVAS_DIM) {
+    throw new Error(
+      `Chart is too wide (${Math.round(width)}px) to export at current zoom. Zoom out to Month or Quarter and try again.`,
+    );
+  }
+  const byWidth = MAX_CANVAS_DIM / width;
+  const byHeight = MAX_CANVAS_DIM / height;
+  const byArea = Math.sqrt(MAX_CANVAS_AREA / (width * height));
+  return Math.max(0.5, Math.min(2, byWidth, byHeight, byArea));
+}
+
 /**
  * Temporarily removes overflow clipping so the full scrollable
  * content is captured, then restores original styles.
  */
-async function captureAsDataUrl(element: HTMLElement): Promise<string> {
+async function captureAsDataUrl(element: HTMLElement): Promise<{ dataUrl: string; pixelRatio: number }> {
   const { toPng } = await import('html-to-image');
 
   const origOverflow = element.style.overflow;
@@ -27,15 +43,18 @@ async function captureAsDataUrl(element: HTMLElement): Promise<string> {
   element.style.width = element.scrollWidth + 'px';
 
   try {
+    const captureWidth = element.scrollWidth;
+    const captureHeight = element.scrollHeight;
+    const pixelRatio = computeExportPixelRatio(captureWidth, captureHeight);
     const dataUrl = await toPng(element, {
-      pixelRatio: 2,
-      width: element.scrollWidth,
-      height: element.scrollHeight,
+      pixelRatio,
+      width: captureWidth,
+      height: captureHeight,
       backgroundColor: getComputedStyle(element).backgroundColor || '#08090a',
       // Leave interactive-only affordances (e.g. the column picker, unscheduled section) out of the image
       filter: (node) => !(node as HTMLElement).hasAttribute?.('data-export-hide'),
     });
-    return dataUrl;
+    return { dataUrl, pixelRatio };
   } finally {
     hiddenElements.forEach((el, i) => {
       el.style.display = origDisplays[i];
@@ -48,7 +67,7 @@ async function captureAsDataUrl(element: HTMLElement): Promise<string> {
 }
 
 export async function exportAsPng(element: HTMLElement): Promise<void> {
-  const dataUrl = await captureAsDataUrl(element);
+  const { dataUrl } = await captureAsDataUrl(element);
 
   const link = document.createElement('a');
   link.download = `gantt-${new Date().toISOString().slice(0, 10)}.png`;
@@ -60,7 +79,7 @@ export async function exportAsPng(element: HTMLElement): Promise<void> {
 
 export async function exportAsPdf(element: HTMLElement): Promise<void> {
   const { jsPDF } = await import('jspdf');
-  const dataUrl = await captureAsDataUrl(element);
+  const { dataUrl, pixelRatio } = await captureAsDataUrl(element);
 
   // Load image to get dimensions
   const img = new Image();
@@ -70,8 +89,8 @@ export async function exportAsPdf(element: HTMLElement): Promise<void> {
     img.src = dataUrl;
   });
 
-  const pdfWidth = img.width / 2;
-  const pdfHeight = img.height / 2;
+  const pdfWidth = img.width / pixelRatio;
+  const pdfHeight = img.height / pixelRatio;
 
   const pdf = new jsPDF({
     orientation: pdfWidth > pdfHeight ? 'landscape' : 'portrait',

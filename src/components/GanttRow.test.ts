@@ -698,4 +698,44 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
     expect(html).toContain('Change priority, currently High');
     expect(html).toContain('data-non-issue-bar="true"');
   });
+
+  it('areGanttRowPropsEqual preserves memoization for unchanged rows and detects field or dependency-column updates', () => {
+    const rowA = makeRow({ rowKey: 'proj:1', kind: 'project', isExpanded: false, blocks: [], blockedBy: [] });
+    const rowAClone = makeRow({ rowKey: 'proj:1', kind: 'project', isExpanded: false, blocks: [], blockedBy: [] });
+    const rowChangedProj = makeRow({
+      rowKey: 'proj:1',
+      kind: 'project',
+      projectName: 'Renamed Project',
+      blocks: [],
+      blockedBy: [],
+    });
+
+    const base = {
+      ...defaultProps,
+      row: rowA,
+      visibleColumns: DEFAULT_VISIBLE_COLUMNS,
+      allKnownTasks: [] as Task[],
+      taskByIdMap: new Map<string, Task>(),
+    };
+    const areGanttRowPropsEqual = (
+      GanttRow as unknown as { compare: (prev: typeof base, next: typeof base) => boolean }
+    ).compare;
+    expect(areGanttRowPropsEqual(base, { ...base, row: rowAClone })).toBe(true);
+    expect(areGanttRowPropsEqual(base, { ...base, row: rowChangedProj })).toBe(false);
+
+    // Issue row with dependency columns visible must re-render when allKnownTasks changes even if blocks/blockedBy are empty
+    const issueRow = makeRow({ rowKey: 'ENG-1', kind: 'issue', blocks: [], blockedBy: [] });
+    const issueProps = {
+      ...base,
+      row: issueRow,
+      visibleColumns: ['id', 'task', 'blockedBy'] as typeof DEFAULT_VISIBLE_COLUMNS,
+    };
+    expect(
+      areGanttRowPropsEqual(issueProps, {
+        ...issueProps,
+        row: makeRow({ rowKey: 'ENG-1', kind: 'issue', blocks: [], blockedBy: [] }),
+        allKnownTasks: [makeTask()],
+      }),
+    ).toBe(false);
+  });
 });
