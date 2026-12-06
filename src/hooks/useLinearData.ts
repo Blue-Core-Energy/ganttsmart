@@ -228,6 +228,8 @@ export function useLinearData(
 ) {
   const linearTokenRef = useRef(linearToken);
   linearTokenRef.current = linearToken;
+  const requestedScopeRef = useRef(requestedScopeOrProjectId);
+  requestedScopeRef.current = requestedScopeOrProjectId;
   const onAuthErrorRef = useRef(onAuthError);
   onAuthErrorRef.current = onAuthError;
   const undoQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -292,9 +294,9 @@ export function useLinearData(
   const loadingProjectIdsRef = useRef(loadingProjectIds);
   loadingProjectIdsRef.current = loadingProjectIds;
   const loadingAllScopeKeyRef = useRef<string | null>(null);
-  const inFlightProjectFetchesRef = useRef<Map<string, { promise: Promise<FetchIssuesResult>; seq: number }>>(
-    new Map(),
-  );
+  const inFlightProjectFetchesRef = useRef<
+    Map<string, { promise: Promise<FetchIssuesResult>; seq: number; startEpoch: number; startedWithPending: boolean }>
+  >(new Map());
   const projectLoadSeqRef = useRef<Map<string, number>>(new Map());
   const expandedRowKeysRef = useRef(expandedRowKeys);
   expandedRowKeysRef.current = expandedRowKeys;
@@ -878,7 +880,11 @@ export function useLinearData(
 
     try {
       const map = await fetchProjectMilestonesBatch(token, missing);
-      if (map.size === 0 || pendingMutations.current > 0 || mutationEpochRef.current !== startEpoch) return;
+      if (pendingMutations.current > 0 || mutationEpochRef.current !== startEpoch) {
+        for (const id of missing) loadedMilestoneProjectIdsRef.current.delete(id);
+        return;
+      }
+      if (map.size === 0) return;
       setProjectsById((prev) => {
         const next = new Map(prev);
         let changed = false;
@@ -960,13 +966,15 @@ export function useLinearData(
       if (!inFlight) {
         fetchSeq = (projectLoadSeqRef.current.get(projectId) ?? 0) + 1;
         projectLoadSeqRef.current.set(projectId, fetchSeq);
+        const startEpoch = mutationEpochRef.current;
+        const startedWithPending = pendingMutations.current > 0;
         const promise = fetchIssues(token, projectId).finally(() => {
           const current = inFlightProjectFetchesRef.current.get(projectId);
           if (current?.seq === fetchSeq) {
             inFlightProjectFetchesRef.current.delete(projectId);
           }
         });
-        inFlight = { promise, seq: fetchSeq };
+        inFlight = { promise, seq: fetchSeq, startEpoch, startedWithPending };
         inFlightProjectFetchesRef.current.set(projectId, inFlight);
       } else {
         fetchSeq = inFlight.seq;
@@ -977,7 +985,17 @@ export function useLinearData(
       try {
         const result = await inFlight.promise;
         if (projectLoadSeqRef.current.get(projectId) !== fetchSeq) return null;
-        if (pendingMutations.current > 0 || mutationEpochRef.current !== callerStartEpoch) return null;
+
+        const hasCachedTasks = tasksByProjectIdRef.current.has(projectId);
+        const mutationOccurred =
+          pendingMutations.current > 0 ||
+          inFlight.startedWithPending ||
+          mutationEpochRef.current !== callerStartEpoch ||
+          mutationEpochRef.current !== inFlight.startEpoch;
+
+        // If this project is already cached, never overwrite optimistic/pending edits with stale server data.
+        // For uncached projects (first load), still commit tasks so an unrelated edit never leaves the view blank.
+        if (hasCachedTasks && mutationOccurred) return null;
 
         const loadedEntry: LoadedProjectTasks = {
           tasks: result.tasks,
@@ -995,35 +1013,37 @@ export function useLinearData(
         });
 
         loadedMilestoneProjectIdsRef.current.add(projectId);
-        setProjectsById((prev) => {
-          const existing = prev.get(projectId);
-          const next = new Map(prev);
-          const nextStartDate =
-            result.projectStartDate !== undefined ? result.projectStartDate : (existing?.startDate ?? null);
-          const nextTargetDate =
-            result.projectTargetDate !== undefined ? result.projectTargetDate : (existing?.targetDate ?? null);
-          next.set(projectId, {
-            id: projectId,
-            name: result.projectName || existing?.name || 'Project',
-            description: existing?.description || '',
-            url: existing?.url || '',
-            startDate: nextStartDate,
-            startDateResolution: nextStartDate === null ? null : (existing?.startDateResolution ?? null),
-            targetDate: nextTargetDate,
-            targetDateResolution: nextTargetDate === null ? null : (existing?.targetDateResolution ?? null),
-            status: existing?.status || 'Planned',
-            statusId: existing?.statusId || '',
-            statusType: existing?.statusType || 'unstarted',
-            priorityVal: existing?.priorityVal ?? 0,
-            priority: existing?.priority || 'None',
-            leadName: existing?.leadName || 'Unassigned',
-            leadId: existing?.leadId ?? null,
-            initiativeIds: existing?.initiativeIds ?? [],
-            milestones: result.milestones,
-            completedAt: existing?.completedAt,
+        if (!mutationOccurred) {
+          setProjectsById((prev) => {
+            const existing = prev.get(projectId);
+            const next = new Map(prev);
+            const nextStartDate =
+              result.projectStartDate !== undefined ? result.projectStartDate : (existing?.startDate ?? null);
+            const nextTargetDate =
+              result.projectTargetDate !== undefined ? result.projectTargetDate : (existing?.targetDate ?? null);
+            next.set(projectId, {
+              id: projectId,
+              name: result.projectName || existing?.name || 'Project',
+              description: existing?.description || '',
+              url: existing?.url || '',
+              startDate: nextStartDate,
+              startDateResolution: nextStartDate === null ? null : (existing?.startDateResolution ?? null),
+              targetDate: nextTargetDate,
+              targetDateResolution: nextTargetDate === null ? null : (existing?.targetDateResolution ?? null),
+              status: existing?.status || 'Planned',
+              statusId: existing?.statusId || '',
+              statusType: existing?.statusType || 'unstarted',
+              priorityVal: existing?.priorityVal ?? 0,
+              priority: existing?.priority || 'None',
+              leadName: existing?.leadName || 'Unassigned',
+              leadId: existing?.leadId ?? null,
+              initiativeIds: existing?.initiativeIds ?? [],
+              milestones: result.milestones,
+              completedAt: existing?.completedAt,
+            });
+            return next;
           });
-          return next;
-        });
+        }
 
         if (activeScopeRef.current.kind === 'project' && activeScopeRef.current.id === projectId) {
           setError('');
@@ -1041,7 +1061,9 @@ export function useLinearData(
             if (
               projectLoadSeqRef.current.get(projectId) === fetchSeq &&
               pendingMutations.current === 0 &&
-              mutationEpochRef.current === callerStartEpoch
+              !inFlight.startedWithPending &&
+              mutationEpochRef.current === callerStartEpoch &&
+              mutationEpochRef.current === inFlight.startEpoch
             ) {
               const nextByTeam: Record<string, WorkflowState[]> = {};
               for (const item of settled) {
@@ -1266,12 +1288,45 @@ export function useLinearData(
     }
   }, [treeResult.unloadedProjectIds, loadProjectIssuesIntoCache]);
 
+  const applyInitialScopeFromDirectory = useCallback(
+    async (loadedInits: InitiativeNode[], loadedProjs: ProjectNode[], showSpinner: boolean): Promise<void> => {
+      if (!loadedInits.length && !loadedProjs.length) return;
+      const searchStr = buildInitialSearchString(requestedScopeRef.current);
+      const savedScope = loadSavedScope();
+      let savedProjectId: string | null = null;
+      try {
+        savedProjectId = localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+
+      const resolved = resolveActiveScope(loadedInits, loadedProjs, searchStr, savedScope, savedProjectId);
+      activeScopeRef.current = resolved;
+      setActiveScope(resolved);
+      const initialDayWidth = loadDayWidthForScope(resolved.kind);
+      dayWidthRef.current = initialDayWidth;
+      setDayWidthState(initialDayWidth);
+      saveSelectedScope(resolved);
+
+      void loadScopeLinks(resolved);
+      if (resolved.kind === 'project' && resolved.id) {
+        await loadProjectIssuesIntoCache(resolved.id, { showSpinner });
+      } else {
+        const loadedInitMap = new Map(loadedInits.map((i) => [i.id, i]));
+        const directProjectIds = directScopeProjectIds(resolved, loadedProjs, loadedInitMap);
+        await loadMilestonesForProjects(directProjectIds);
+      }
+    },
+    [loadScopeLinks, loadProjectIssuesIntoCache, loadMilestonesForProjects],
+  );
+
   const refresh = useCallback(() => {
     const scope = activeScopeRef.current;
-    // Allow recovering from a failed initial directory load
-    if (initiativesByIdRef.current.size === 0 && projectsByIdRef.current.size === 0) {
-      initialLoadDone.current = false;
-    }
+    const isUnresolvedInitial =
+      scope.kind === 'project' &&
+      !scope.id &&
+      initiativesByIdRef.current.size === 0 &&
+      projectsByIdRef.current.size === 0;
     void loadScopeLinks(scope);
     if (scope.kind === 'project' && scope.id) {
       void loadProjectIssuesIntoCache(scope.id, { showSpinner: true, force: true });
@@ -1282,7 +1337,11 @@ export function useLinearData(
     setError('');
     loadedMilestoneProjectIdsRef.current.clear();
     void loadDirectory()
-      .then(({ initiatives: refreshedInits, projects: refreshedProjects }) => {
+      .then(async ({ initiatives: refreshedInits, projects: refreshedProjects }) => {
+        if (isUnresolvedInitial) {
+          await applyInitialScopeFromDirectory(refreshedInits, refreshedProjects, false);
+          return;
+        }
         const refreshedInitMap = new Map(refreshedInits.map((i) => [i.id, i]));
         const directProjectIds = directScopeProjectIds(scope, refreshedProjects, refreshedInitMap);
         void loadMilestonesForProjects(directProjectIds);
@@ -1291,7 +1350,7 @@ export function useLinearData(
           const pid = projectIdFromRowKey(key);
           if (pid) expandedProjectIds.add(pid);
         }
-        return Promise.allSettled(
+        await Promise.allSettled(
           [...expandedProjectIds].map((pid) => loadProjectIssuesIntoCache(pid, { showSpinner: false, force: true })),
         );
       })
@@ -1302,7 +1361,13 @@ export function useLinearData(
         spinnerCountRef.current = Math.max(0, spinnerCountRef.current - 1);
         if (spinnerCountRef.current === 0) setLoading(false);
       });
-  }, [loadScopeLinks, loadProjectIssuesIntoCache, loadDirectory, loadMilestonesForProjects]);
+  }, [
+    loadScopeLinks,
+    loadProjectIssuesIntoCache,
+    loadDirectory,
+    loadMilestonesForProjects,
+    applyInitialScopeFromDirectory,
+  ]);
 
   /** Zoom is a single continuous px-per-day value; persisted per scope kind */
   const setDayWidth = useCallback((next: number | ((current: number) => number)) => {
@@ -3243,46 +3308,12 @@ export function useLinearData(
     (async () => {
       try {
         const { initiatives: loadedInits, projects: loadedProjs } = await loadDirectory();
-        if (!loadedInits.length && !loadedProjs.length) return;
-
-        const searchStr = buildInitialSearchString(requestedScopeOrProjectId);
-        const savedScope = loadSavedScope();
-        let savedProjectId: string | null = null;
-        try {
-          savedProjectId = localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
-
-        const resolved = resolveActiveScope(loadedInits, loadedProjs, searchStr, savedScope, savedProjectId);
-        activeScopeRef.current = resolved;
-        setActiveScope(resolved);
-        const initialDayWidth = loadDayWidthForScope(resolved.kind);
-        dayWidthRef.current = initialDayWidth;
-        setDayWidthState(initialDayWidth);
-        saveSelectedScope(resolved);
-
-        void loadScopeLinks(resolved);
-        if (resolved.kind === 'project' && resolved.id) {
-          await loadProjectIssuesIntoCache(resolved.id, { showSpinner: true });
-        } else {
-          const loadedInitMap = new Map(loadedInits.map((i) => [i.id, i]));
-          const directProjectIds = directScopeProjectIds(resolved, loadedProjs, loadedInitMap);
-          await loadMilestonesForProjects(directProjectIds);
-        }
+        await applyInitialScopeFromDirectory(loadedInits, loadedProjs, true);
       } catch (e) {
-        initialLoadDone.current = false;
         setError((e as Error).message);
       }
     })();
-  }, [
-    linearToken,
-    requestedScopeOrProjectId,
-    loadDirectory,
-    loadScopeLinks,
-    loadProjectIssuesIntoCache,
-    loadMilestonesForProjects,
-  ]);
+  }, [linearToken, loadDirectory, applyInitialScopeFromDirectory]);
 
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 

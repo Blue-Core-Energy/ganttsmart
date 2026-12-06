@@ -2542,7 +2542,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     ]);
   });
 
-  it('cancels multi-chunk loadAllScopeProjects across scope switch and isolates relation rollback from unrelated caches', async () => {
+  it('cancels multi-chunk loadAllScopeProjects across scope switch', async () => {
     const nineProjects = Array.from({ length: 9 }, (_, i) => ({
       id: `p-${i + 1}`,
       name: `Proj ${i + 1}`,
@@ -2607,5 +2607,366 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       await batchPromise;
     });
     expect(mockLinear.fetchIssues).toHaveBeenCalledTimes(4);
+  });
+
+  it('retries a discarded milestone batch after an overlapping mutation settles', async () => {
+    let resolveMs!: (
+      v: Map<
+        string,
+        {
+          startDate: string | null;
+          targetDate: string | null;
+          milestones: Array<{ id: string; name: string; targetDate: string | null }>;
+        }
+      >,
+    ) => void;
+    mockLinear.fetchProjectMilestonesBatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMs = resolve;
+        }),
+    );
+
+    const { result } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+
+    // Trigger a mutation while the initial milestone batch is in flight -> batch is discarded on resolve
+    await act(async () => {
+      await result.current.renameProject('proj-ops', 'Ops MVP Renamed');
+    });
+    const batchMap = new Map([
+      [
+        'proj-ops',
+        {
+          startDate: '2026-03-01',
+          targetDate: '2026-09-30',
+          milestones: [{ id: 'ms-1', name: 'Beta', targetDate: '2026-06-01' }],
+        },
+      ],
+    ]);
+    await act(async () => {
+      resolveMs(batchMap);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.projectsById.get('proj-ops')?.milestones).toEqual([]);
+
+    // Next selectScope must retry fetchProjectMilestonesBatch because the discarded ID was cleared
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValueOnce(batchMap);
+    await act(async () => {
+      result.current.selectScope({ kind: 'initiative', id: 'init-root' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mockLinear.fetchProjectMilestonesBatch).toHaveBeenCalledTimes(2);
+    expect(result.current.projectsById.get('proj-ops')?.milestones.map((m) => m.name)).toEqual(['Beta']);
+  });
+
+  it('commits first load of an uncached project even while an unrelated mutation is pending, and protects cached projects from stale joined/refresh fetches', async () => {
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-a',
+        name: 'Project A',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [],
+      },
+      {
+        id: 'proj-b',
+        name: 'Project B',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [],
+      },
+    ]);
+
+    let resolveProjBFetch!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementation(async (_t, pid: string) => {
+      if (pid === 'proj-a') {
+        return {
+          tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a' })],
+          unscheduledTasks: [],
+          externalTasks: [],
+          externalUnscheduledTasks: [],
+          projectName: 'Project A',
+          milestones: [],
+        };
+      }
+      return new Promise((resolve) => {
+        resolveProjBFetch = resolve;
+      });
+    });
+
+    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-a'));
+
+    // Start mutation in proj-a, switch to uncached proj-b while proj-a persist is still pending
+    let resolveMutation!: () => void;
+    mockLinear.updateIssueDueDate.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMutation = resolve;
+        }),
+    );
+    let mutPromise!: Promise<boolean>;
+    act(() => {
+      mutPromise = result.current.reschedule('u-a-1', '2026-03-20');
+    });
+    act(() => {
+      result.current.selectProject('proj-b');
+    });
+
+    // proj-b's first fetch resolves BEFORE proj-a's persist finishes -> proj-b MUST still populate its tasks
+    await act(async () => {
+      resolveProjBFetch({
+        tasks: [makeTask({ id: 'B-1', uuid: 'u-b-1', due: '2026-03-10', projectId: 'proj-b' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project B',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.tasks.map((t) => t.id)).toEqual(['B-1']);
+    await act(async () => {
+      resolveMutation();
+      await mutPromise;
+    });
+
+    // Now test fetch-level startEpoch & startedWithPending on cached proj-a:
+    // Switch back to proj-a so it's active (cached) and let its revalidation settle
+    await act(async () => {
+      result.current.selectProject('proj-a');
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // Trigger silent poll in flight
+    let resolvePollA!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePollA = resolve;
+        }),
+    );
+    await act(async () => {
+      visibilityListener?.();
+    });
+    // Edit u-a-1 while poll is in flight
+    mockLinear.updateIssueDueDate.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      await result.current.reschedule('u-a-1', '2026-04-12');
+    });
+    // Non-silent selectProject('proj-a') joins the in-flight poll
+    act(() => {
+      result.current.selectProject('proj-a');
+    });
+    await act(async () => {
+      resolvePollA({
+        tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project A',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.tasks.find((t) => t.uuid === 'u-a-1')?.due).toBe('2026-04-12');
+
+    // Also test Refresh started while persist is pending -> stale fetch does not overwrite optimistic edit
+    let resolvePersist2!: () => void;
+    mockLinear.updateIssueDueDate.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePersist2 = resolve;
+        }),
+    );
+    let resolveRefreshA!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefreshA = resolve;
+        }),
+    );
+    let mut2!: Promise<boolean>;
+    act(() => {
+      mut2 = result.current.reschedule('u-a-1', '2026-05-01');
+    });
+    act(() => {
+      result.current.refresh();
+    });
+    await act(async () => {
+      resolvePersist2();
+      await mut2;
+    });
+    await act(async () => {
+      resolveRefreshA({
+        tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-04-12', projectId: 'proj-a' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project A',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.tasks.find((t) => t.uuid === 'u-a-1')?.due).toBe('2026-05-01');
+  });
+
+  it('isolates removeRelation/undo externalTasks from unrelated caches, rolls back failed undo after scope switch, and recovers deep link on Refresh after initial directory error', async () => {
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-a',
+        name: 'Project A',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: ['init-root'],
+        milestones: [],
+      },
+      {
+        id: 'proj-unrelated',
+        name: 'Unrelated',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: ['init-root'],
+        milestones: [],
+      },
+    ]);
+
+    const taskBExt = makeTask({
+      id: 'B-1',
+      uuid: 'u-b-1',
+      due: '2026-03-10',
+      projectId: 'proj-b',
+      blockedBy: ['A-1'],
+      isExternal: true,
+    });
+    mockLinear.fetchIssues.mockImplementation(async (_t, pid: string) => {
+      if (pid === 'proj-a') {
+        return {
+          tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a', blocks: ['B-1'] })],
+          unscheduledTasks: [],
+          externalTasks: [taskBExt],
+          externalUnscheduledTasks: [],
+          projectName: 'Project A',
+          milestones: [],
+        };
+      }
+      return {
+        tasks: [makeTask({ id: 'U-1', uuid: 'u-u-1', due: '2026-03-05', projectId: 'proj-unrelated' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Unrelated',
+        milestones: [],
+      };
+    });
+
+    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-unrelated'));
+    // Switch to proj-a, remove A-1 -> B-1 relation, then undo -> proj-unrelated must NOT get B-1 in externalTasks
+    await act(async () => {
+      result.current.selectProject('proj-a');
+    });
+    await act(async () => {
+      await result.current.removeRelation('A-1', 'B-1');
+    });
+    expect(result.current.externalTasks).toEqual([]);
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.externalTasks.map((t) => t.id)).toEqual(['B-1']);
+    await act(async () => {
+      result.current.selectProject('proj-unrelated');
+    });
+    expect(result.current.externalTasks).toEqual([]);
+
+    // Failed undo after scope switch still rolls back shared cache
+    await act(async () => {
+      result.current.selectScope({ kind: 'initiative', id: 'init-root' });
+    });
+    await act(async () => {
+      await result.current.renameProject('proj-a', 'Project A v2');
+    });
+    let rejectUndo!: (e: Error) => void;
+    mockLinear.updateProjectTitle.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectUndo = reject;
+        }),
+    );
+    let undoPromise!: Promise<boolean>;
+    await act(async () => {
+      undoPromise = result.current.undo();
+      await Promise.resolve();
+    });
+    expect(result.current.projectsById.get('proj-a')?.name).toBe('Project A');
+    await act(async () => {
+      result.current.selectScope({ kind: 'workspace', id: '' });
+      rejectUndo(new Error('Undo failed'));
+      const ok = await undoPromise;
+      expect(ok).toBe(false);
+    });
+    expect(result.current.projectsById.get('proj-a')?.name).toBe('Project A v2');
+
+    // Initial directory error recovery on Refresh restores requested deep link
+    mockLinear.fetchInitiatives.mockRejectedValueOnce(new Error('503 Down'));
+    mockLinear.fetchProjectDirectory.mockRejectedValueOnce(new Error('503 Down'));
+    mockLinear.fetchProjects.mockRejectedValueOnce(new Error('503 Down'));
+    const { result: recoveryResult } = await renderHook(() =>
+      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+    );
+    expect(recoveryResult.current.error).toContain('503 Down');
+    expect(recoveryResult.current.activeScope).toEqual({ kind: 'project', id: '' });
+
+    await act(async () => {
+      recoveryResult.current.refresh();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(recoveryResult.current.error).toBe('');
+    expect(recoveryResult.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
   });
 });
