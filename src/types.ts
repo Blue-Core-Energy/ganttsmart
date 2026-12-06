@@ -234,7 +234,7 @@ export const PRIORITY_MAP: Record<number, string> = {
   4: 'Low',
 };
 
-export type TimeScale = 'day' | 'week' | 'month';
+export type TimeScale = 'day' | 'week' | 'month' | 'quarter';
 
 export interface Filters {
   assignee: string;
