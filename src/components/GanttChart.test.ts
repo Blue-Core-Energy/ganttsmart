@@ -1285,4 +1285,89 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     const userToggle = html.match(/<button[^>]*data-collapse-toggle="proj:p-user"[^>]*>/)?.[0] ?? '';
     expect(userToggle).not.toContain('disabled=""');
   });
+
+  it('uses unfiltered milestoneTasks for external milestone classification and renders single external ungrouped milestones', () => {
+    const primarySched = makeTask({
+      id: 'ENG-1',
+      uuid: 'u-1',
+      title: 'Valve work',
+      projectId: 'proj-1',
+      projectName: 'Alpha',
+    });
+    const extDatedAssigned = makeTask({
+      id: 'EXT-9',
+      uuid: 'u-ext-9',
+      title: 'Unrelated external dated work',
+      projectId: 'proj-ext',
+      projectName: 'Controls',
+      milestoneId: 'ext-ms-dated',
+      isExternal: true,
+    });
+
+    // Filtering hides EXT-9 from `tasks`, while `milestoneTasks` still has EXT-9:
+    // ext-ms-dated stays classified as scheduled and must NOT appear in Unscheduled drawer.
+    const datedFilteredHtml = renderToStaticMarkup(
+      createElement(GanttChart, {
+        tasks: [primarySched],
+        milestoneTasks: [primarySched, extDatedAssigned],
+        unscheduledTasks: [],
+        externalUnscheduledTasks: [],
+        externalProjects: [
+          {
+            id: 'proj-ext',
+            name: 'Controls',
+            startDate: null,
+            targetDate: null,
+            milestones: [{ id: 'ext-ms-dated', name: 'Controls Dated MS', targetDate: null }],
+          },
+        ],
+        milestones: [],
+        loading: false,
+        error: '',
+        dayWidth: 28,
+        filters: { assignee: '', status: '', search: 'valve', dateFrom: '', dateTo: '', showCompleted: true },
+        activeScope: { kind: 'project', id: 'proj-1' },
+        rows: [],
+        unscheduledRows: [],
+      }),
+    );
+
+    expect(datedFilteredHtml).not.toContain('data-testid="unscheduled-milestones-count"');
+    expect(datedFilteredHtml).not.toContain('Controls Dated MS');
+
+    // When a single external group has an unscheduled milestone (and no scheduled chart content),
+    // the ungrouped drawer must actually render the milestone rather than only counting it in the badge.
+    const emptyChartSingleExternalMsHtml = renderToStaticMarkup(
+      createElement(GanttChart, {
+        tasks: [],
+        milestoneTasks: [],
+        unscheduledTasks: [],
+        externalUnscheduledTasks: [],
+        externalProjects: [
+          {
+            id: 'proj-ext',
+            name: 'Controls',
+            startDate: null,
+            targetDate: null,
+            milestones: [{ id: 'ext-ms-empty', name: 'Empty External MS', targetDate: null }],
+          },
+        ],
+        milestones: [],
+        loading: false,
+        error: '',
+        dayWidth: 28,
+        activeScope: { kind: 'project', id: 'proj-1' },
+        allowExternalEdits: false,
+        onUpdateMilestoneDate: vi.fn(),
+        rows: [],
+        unscheduledRows: [],
+      }),
+    );
+
+    expect(emptyChartSingleExternalMsHtml).toContain('1 milestone has no target date yet.');
+    expect(emptyChartSingleExternalMsHtml).toContain('Empty External MS');
+    // Respects allowExternalEdits: read-only external milestone renders "No target date" with no date picker
+    expect(emptyChartSingleExternalMsHtml).toContain('No target date');
+    expect(emptyChartSingleExternalMsHtml).not.toContain('type="date"');
+  });
 });

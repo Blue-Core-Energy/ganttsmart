@@ -805,7 +805,7 @@ export default function GanttChart({
       unscheduledTasks: allUnscheduledTasks,
       unscheduledMilestones,
       externalProjects,
-      tasks,
+      tasks: milestoneTasks ?? tasks,
       today,
     });
     if (!isUnifiedTree || !filters) return groups;
@@ -823,12 +823,24 @@ export default function GanttChart({
     allUnscheduledTasks,
     unscheduledMilestones,
     externalProjects,
+    milestoneTasks,
     tasks,
     today,
     isUnifiedTree,
     filters,
   ]);
   const isUnscheduledGrouped = isProjectScope && unscheduledProjectGroups.length >= 2;
+  const ungroupedUnscheduledMilestones = !isProjectScope
+    ? []
+    : unscheduledProjectGroups.length === 1
+      ? unscheduledProjectGroups[0].unscheduledMilestones
+      : unscheduledMilestones;
+  const ungroupedMilestoneDateHandler =
+    isProjectScope && unscheduledProjectGroups.length === 1
+      ? unscheduledProjectGroups[0].isPrimary || allowExternalEdits
+        ? onUpdateMilestoneDate
+        : undefined
+      : onUpdateMilestoneDate;
   const totalUnscheduledTasks = isUnscheduledGrouped
     ? unscheduledProjectGroups.reduce((sum, g) => sum + g.unscheduledTasks.length, 0)
     : isUnifiedTree
@@ -1438,14 +1450,14 @@ export default function GanttChart({
                   />
                 </div>
               )}
-              {unscheduledMilestones.length > 0 && (
+              {ungroupedUnscheduledMilestones.length > 0 && (
                 <div data-testid="unscheduled-milestones-group">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
                     Milestones
                   </div>
                   <UnscheduledMilestoneList
-                    milestones={unscheduledMilestones}
-                    onUpdateMilestoneDate={onUpdateMilestoneDate}
+                    milestones={ungroupedUnscheduledMilestones}
+                    onUpdateMilestoneDate={ungroupedMilestoneDateHandler}
                     expanded
                   />
                 </div>
@@ -1767,14 +1779,14 @@ export default function GanttChart({
                       />
                     </div>
                   )}
-                  {unscheduledMilestones.length > 0 && (
+                  {ungroupedUnscheduledMilestones.length > 0 && (
                     <div data-testid="unscheduled-milestones-group">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
                         Milestones
                       </div>
                       <UnscheduledMilestoneList
-                        milestones={unscheduledMilestones}
-                        onUpdateMilestoneDate={onUpdateMilestoneDate}
+                        milestones={ungroupedUnscheduledMilestones}
+                        onUpdateMilestoneDate={ungroupedMilestoneDateHandler}
                       />
                     </div>
                   )}
