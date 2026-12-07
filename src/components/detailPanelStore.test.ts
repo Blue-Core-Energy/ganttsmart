@@ -6,6 +6,12 @@ import {
   openDetailPanel,
   registerDetailPanelHandlers,
 } from './detailPanelStore';
+import {
+  closeMilestonePanel,
+  mountMilestonePanelHost,
+  openMilestonePanel,
+  registerMilestonePanelHandlers,
+} from './milestonePanelStore';
 
 function makeTask(id: string): Task {
   return {
@@ -84,7 +90,9 @@ describe('detailPanelStore', () => {
 
   afterEach(() => {
     registerDetailPanelHandlers(null, null);
+    registerMilestonePanelHandlers(null, null);
     closeDetailPanel();
+    closeMilestonePanel();
     while (cleanups.length > 0) {
       cleanups.pop()?.();
     }
@@ -194,5 +202,33 @@ describe('detailPanelStore', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith({ kind: 'project', data: project });
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears a pending DetailPanel open when MilestonePanel opens while loading and vice versa', () => {
+    trackHost();
+    cleanups.push(mountMilestonePanelHost());
+
+    openDetailPanel(makeTask('ENG-7'));
+    openMilestonePanel({ id: 'ms-1', name: 'Beta', targetDate: '2026-06-01' }, []);
+
+    const openDetail = vi.fn();
+    const openMilestone = vi.fn();
+    registerDetailPanelHandlers(openDetail, vi.fn());
+    registerMilestonePanelHandlers(openMilestone, vi.fn());
+    expect(openDetail).not.toHaveBeenCalled();
+    expect(openMilestone).toHaveBeenCalledTimes(1);
+
+    registerDetailPanelHandlers(null, null);
+    registerMilestonePanelHandlers(null, null);
+
+    openMilestonePanel({ id: 'ms-2', name: 'GA', targetDate: '2026-07-01' }, []);
+    openDetailPanel(makeTask('ENG-8'));
+
+    const openDetail2 = vi.fn();
+    const openMilestone2 = vi.fn();
+    registerDetailPanelHandlers(openDetail2, vi.fn());
+    registerMilestonePanelHandlers(openMilestone2, vi.fn());
+    expect(openMilestone2).not.toHaveBeenCalled();
+    expect(openDetail2).toHaveBeenCalledTimes(1);
   });
 });

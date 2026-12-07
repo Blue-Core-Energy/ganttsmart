@@ -1,5 +1,6 @@
 import type { TaskBaseline } from '@/hooks/usePlanningHistory';
 import type { ActiveScope, DayOff, DetailPanelItem, InitiativeNode, ProjectNode, Task } from '@/types';
+import { clearPendingMilestonePanelOpen } from './milestonePanelStore';
 
 export type { DetailPanelItem };
 
@@ -156,11 +157,16 @@ export function getDetailPanelDaysOff(): DayOff[] {
   return globalDaysOff;
 }
 
+export function clearPendingDetailPanelOpen(): void {
+  pendingOpenItem = null;
+}
+
 export function openDetailPanel(target: Task | DetailPanelItem): void {
   const item: DetailPanelItem = 'kind' in target && 'data' in target ? target : { kind: 'issue', data: target };
   if (globalOpenPanel) {
     globalOpenPanel(item);
   } else if (hostCount > 0) {
+    clearPendingMilestonePanelOpen();
     pendingOpenItem = item;
   }
 }

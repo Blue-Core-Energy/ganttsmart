@@ -7,14 +7,14 @@ import Legend from '@/components/Legend';
 import { mountMilestonePanelHost } from '@/components/milestonePanelStore';
 import StatsRow from '@/components/StatsRow';
 import Tooltip from '@/components/Tooltip';
-
-const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
 import { useSharedData } from '@/hooks/useSharedData';
 import { useTheme } from '@/hooks/useTheme';
 import { formatDate } from '@/utils/date';
 import { loadVisibleColumns, type ColumnKey } from '@/utils/scheduleColumns';
 import { classifyMilestones } from '@/utils/milestones';
 import { hasActiveRowFilters } from '@/utils/tasks';
+
+const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();

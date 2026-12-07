@@ -1,4 +1,5 @@
 import type { Milestone, Task } from '@/types';
+import { clearPendingDetailPanelOpen } from './detailPanelStore';
 
 let globalOpenPanel: ((milestone: Milestone, issues: Task[]) => void) | null = null;
 let globalClosePanel: (() => void) | null = null;
@@ -32,10 +33,15 @@ export function registerMilestonePanelHandlers(
   }
 }
 
+export function clearPendingMilestonePanelOpen(): void {
+  pendingOpen = null;
+}
+
 export function openMilestonePanel(milestone: Milestone, issues: Task[] = []): void {
   if (globalOpenPanel) {
     globalOpenPanel(milestone, issues);
   } else if (hostCount > 0) {
+    clearPendingDetailPanelOpen();
     pendingOpen = { milestone, issues };
   }
 }

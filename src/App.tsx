@@ -13,6 +13,7 @@ import SessionExpired from '@/components/SessionExpired';
 import ToastContainer from '@/components/Toast';
 import { toastError, toastSuccess } from '@/components/toastStore';
 import {
+  closeDetailPanel,
   mountDetailPanelHost,
   openDetailPanel,
   setBaselinesForPanel,
@@ -25,11 +26,11 @@ import {
   setDetailPanelTaskMap,
   setRemoveRelationHandler,
 } from '@/components/detailPanelStore';
-import { mountMilestonePanelHost, setMilestoneDateHandler } from '@/components/milestonePanelStore';
-
-const DetailPanel = lazy(() => import('@/components/DetailPanel'));
-const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
-const DaysOffDialog = lazy(() => import('@/components/DaysOffDialog'));
+import {
+  closeMilestonePanel,
+  mountMilestonePanelHost,
+  setMilestoneDateHandler,
+} from '@/components/milestonePanelStore';
 import { classifyMilestones } from '@/utils/milestones';
 import { backend } from '@/backend';
 import { fetchViewer } from '@/api/linear';
@@ -49,9 +50,6 @@ import type {
   Task,
   WorkflowState,
 } from '@/types';
-
-const EMPTY_EXTERNAL_PROJECTS: ProjectSummary[] = [];
-const EMPTY_TASKS: Task[] = [];
 import {
   clearPendingOAuthProject,
   peekPendingOAuthProject,
@@ -60,6 +58,13 @@ import {
 } from '@/utils/projectDeepLink';
 import { loadVisibleColumns, type ColumnKey } from '@/utils/scheduleColumns';
 import { hasActiveRowFilters } from '@/utils/tasks';
+
+const DetailPanel = lazy(() => import('@/components/DetailPanel'));
+const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
+const DaysOffDialog = lazy(() => import('@/components/DaysOffDialog'));
+
+const EMPTY_EXTERNAL_PROJECTS: ProjectSummary[] = [];
+const EMPTY_TASKS: Task[] = [];
 
 function GanttView({
   linearToken,
@@ -502,6 +507,11 @@ function GanttView({
       setDetailPanelScopeSelectHandler(null);
     };
   }, [selectProject, selectScope]);
+
+  useEffect(() => {
+    closeDetailPanel();
+    closeMilestonePanel();
+  }, [activeScope.kind, activeScope.id]);
 
   useEffect(() => {
     setDetailPanelExternalEditState(allowExternalEdits, setAllowExternalEdits);
