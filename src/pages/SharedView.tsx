@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import FilterBar from '@/components/FilterBar';
 import GanttChart from '@/components/GanttChart';
 import Legend from '@/components/Legend';
-import MilestonePanel from '@/components/MilestonePanel';
+import { mountMilestonePanelHost } from '@/components/milestonePanelStore';
 import StatsRow from '@/components/StatsRow';
 import Tooltip from '@/components/Tooltip';
+
+const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
 import { useSharedData } from '@/hooks/useSharedData';
 import { useTheme } from '@/hooks/useTheme';
 import { formatDate } from '@/utils/date';
@@ -53,6 +56,8 @@ export default function SharedView() {
 
   const [password, setPassword] = useState('');
   const [selectedColumns, setSelectedColumns] = useState<ColumnKey[]>(loadVisibleColumns);
+
+  useEffect(() => mountMilestonePanelHost(), []);
 
   const classifiedMilestones = useMemo(
     () =>
@@ -240,7 +245,11 @@ export default function SharedView() {
           selectedColumns={selectedColumns}
           onVisibleColumnsChange={setSelectedColumns}
         />
-        <MilestonePanel />
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <MilestonePanel />
+          </Suspense>
+        </ErrorBoundary>
         <Tooltip />
       </div>
 

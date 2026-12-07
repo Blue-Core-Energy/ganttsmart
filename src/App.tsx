@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AuthPage from '@/components/AuthPage';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import KeycloakAuthPage from '@/components/KeycloakAuthPage';
 import FilterBar from '@/components/FilterBar';
 import GanttChart from '@/components/GanttChart';
@@ -11,8 +12,8 @@ import StatsRow from '@/components/StatsRow';
 import SessionExpired from '@/components/SessionExpired';
 import ToastContainer from '@/components/Toast';
 import { toastError, toastSuccess } from '@/components/toastStore';
-import DetailPanel from '@/components/DetailPanel';
 import {
+  mountDetailPanelHost,
   openDetailPanel,
   setBaselinesForPanel,
   setDetailPanelExternalEditState,
@@ -24,9 +25,11 @@ import {
   setDetailPanelTaskMap,
   setRemoveRelationHandler,
 } from '@/components/detailPanelStore';
-import MilestonePanel from '@/components/MilestonePanel';
-import DaysOffDialog from '@/components/DaysOffDialog';
-import { setMilestoneDateHandler } from '@/components/milestonePanelStore';
+import { mountMilestonePanelHost, setMilestoneDateHandler } from '@/components/milestonePanelStore';
+
+const DetailPanel = lazy(() => import('@/components/DetailPanel'));
+const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
+const DaysOffDialog = lazy(() => import('@/components/DaysOffDialog'));
 import { classifyMilestones } from '@/utils/milestones';
 import { backend } from '@/backend';
 import { fetchViewer } from '@/api/linear';
@@ -432,6 +435,10 @@ function GanttView({
     [allKnownTasks, projectsById, initiativesById],
   );
 
+  // Register host mounts for lazy DetailPanel and MilestonePanel so clicks before chunk load are buffered
+  useEffect(() => mountDetailPanelHost(), []);
+  useEffect(() => mountMilestonePanelHost(), []);
+
   // Register the remove handler for DetailPanel's × buttons
   useEffect(() => {
     setRemoveRelationHandler(removeRelation);
@@ -659,18 +666,30 @@ function GanttView({
         />
       </div>
 
-      <DetailPanel />
-      <MilestonePanel />
+      <ErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <DetailPanel />
+        </Suspense>
+      </ErrorBoundary>
+      <ErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <MilestonePanel />
+        </Suspense>
+      </ErrorBoundary>
       {showDaysOff && (
-        <DaysOffDialog
-          entries={daysOff.entries}
-          assignees={assignees}
-          loaded={daysOff.loaded}
-          shared={backend.capabilities.sharedDaysOff}
-          onAdd={handleAddDayOff}
-          onRemove={daysOff.remove}
-          onClose={closeDaysOff}
-        />
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <DaysOffDialog
+              entries={daysOff.entries}
+              assignees={assignees}
+              loaded={daysOff.loaded}
+              shared={backend.capabilities.sharedDaysOff}
+              onAdd={handleAddDayOff}
+              onRemove={daysOff.remove}
+              onClose={closeDaysOff}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       <ToastContainer />
     </div>
