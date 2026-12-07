@@ -64,6 +64,8 @@ Extend `ColumnKey` and `COLUMN_DEFS` with three optional schedule columns, all h
 
 `countWorkdaysInclusive(start, end, calendar?)` must handle multi-year spans without linear day-by-day iteration or DST drift:
 
+> **See also (`Linear alignment & initiatives`):** `docs/superpowers/specs/2026-12-06-initiatives-subinitiatives-design.md` extends `Duration` and whole-bar moves to Project and Initiative rows, which use **calendar days** (`"days"` / `addDays(start, n - 1)`) rather than issue workdays or per-assignee Days Off. `IT-187` also adds `Priority` inline editing (`updateIssuePriority`) across Issue, Project, and Initiative rows.
+
 1. **DST-safe weekday count (`countWeekdaysInclusive`):** Compute `totalDays = daysBetween(s, e) + 1` using `Date.UTC(...)` (avoiding local-midnight DST 23h/25h skew). Calculate `Math.floor(totalDays / 7) * 5` plus the remainder `totalDays % 7` starting from `s.getDay()`. Complexity: $O(1)$.
 2. **Applicable `NonWorkDayRange` interval merging:** When `calendar?.entries.length` is non-zero:
    - Filter entries matching company-wide (`!entry.assigneeName`) or the task's normalized `calendar.assignee`.
