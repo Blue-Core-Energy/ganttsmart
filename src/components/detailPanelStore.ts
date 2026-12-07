@@ -163,10 +163,10 @@ export function clearPendingDetailPanelOpen(): void {
 
 export function openDetailPanel(target: Task | DetailPanelItem): void {
   const item: DetailPanelItem = 'kind' in target && 'data' in target ? target : { kind: 'issue', data: target };
+  clearPendingMilestonePanelOpen();
   if (globalOpenPanel) {
     globalOpenPanel(item);
   } else if (hostCount > 0) {
-    clearPendingMilestonePanelOpen();
     pendingOpenItem = item;
   }
 }

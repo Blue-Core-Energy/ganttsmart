@@ -230,5 +230,15 @@ describe('detailPanelStore', () => {
     registerMilestonePanelHandlers(openMilestone2, vi.fn());
     expect(openMilestone2).not.toHaveBeenCalled();
     expect(openDetail2).toHaveBeenCalledTimes(1);
+
+    // One-loaded, one-loading: opening a loaded MilestonePanel clears any still-pending DetailPanel open
+    registerDetailPanelHandlers(null, null);
+    openDetailPanel(makeTask('ENG-9'));
+    openMilestonePanel({ id: 'ms-3', name: 'Final', targetDate: '2026-08-01' }, []);
+    expect(openMilestone2).toHaveBeenCalledTimes(1);
+
+    const openDetail3 = vi.fn();
+    registerDetailPanelHandlers(openDetail3, vi.fn());
+    expect(openDetail3).not.toHaveBeenCalled();
   });
 });

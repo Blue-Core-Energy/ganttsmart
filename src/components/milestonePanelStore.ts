@@ -38,10 +38,10 @@ export function clearPendingMilestonePanelOpen(): void {
 }
 
 export function openMilestonePanel(milestone: Milestone, issues: Task[] = []): void {
+  clearPendingDetailPanelOpen();
   if (globalOpenPanel) {
     globalOpenPanel(milestone, issues);
   } else if (hostCount > 0) {
-    clearPendingDetailPanelOpen();
     pendingOpen = { milestone, issues };
   }
 }
