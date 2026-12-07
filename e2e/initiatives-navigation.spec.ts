@@ -197,14 +197,14 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(page.locator('tr[data-task-id="OPS-1"]')).toHaveCount(0);
     expect(projectIssueFetches).toEqual(['proj-ops-mvp']);
 
-    // Filter by "Nate" (matches Nate Jones on OPS-2, Operations Software owner, and Shared Core lead)
+    // 1) Search "OPS" (matches OPS-1 & OPS-2): all 3 auto-expanded levels lock with container-aware tooltips
     const searchInput = page.getByPlaceholder('Search items…');
-    await searchInput.fill('Nate');
+    await searchInput.fill('OPS');
 
-    // Auto-expanded ancestors & parent issue are expanded and locked with container-aware tooltips
     const initToggle = page.locator('[data-collapse-toggle="init:init-ops"]');
     const opsMvpToggle = page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp"]');
     const ops1Toggle = page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp/OPS-1"]');
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toBeVisible();
     await expect(page.locator('tr[data-task-id="OPS-2"]')).toBeVisible();
     await expect(initToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(initToggle).toBeDisabled();
@@ -214,7 +214,9 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(ops1Toggle).toBeDisabled();
     await expect(ops1Toggle).toHaveAttribute('title', 'Sub-issues stay expanded while filtering');
 
-    // Unloaded Shared Core matches by lead, stays collapsed & unlocked so clicking it lazy-loads CORE-1
+    // 2) Filter by "Nate" (matches Shared Core lead while still unloaded, plus CORE-1 once loaded):
+    // Unloaded Shared Core stays collapsed & unlocked so clicking it lazy-loads CORE-1
+    await searchInput.fill('Nate');
     const coreToggle = page.locator('[data-collapse-toggle="proj:proj-core"]');
     await expect(coreToggle).toHaveAttribute('aria-expanded', 'false');
     await expect(coreToggle).toBeEnabled();
