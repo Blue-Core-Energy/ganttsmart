@@ -3230,7 +3230,8 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     act(() => {
       concurrentResult.current.refresh();
     });
-    // Resolve the second (Refresh) load first with init-first; when the slower initial load resolves later, it must not overwrite
+    // Resolve the second (Refresh) load first with init-first; when the slower initial load resolves later
+    // with a directory that lacks init-first (so resolveActiveScope would pick proj-a), first-wins keeps init-first.
     await act(async () => {
       resolveSecondApply([
         {
@@ -3257,15 +3258,12 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     });
     expect(concurrentResult.current.activeScope).toEqual({ kind: 'initiative', id: 'init-first' });
 
-    act(() => {
-      concurrentResult.current.selectScope({ kind: 'project', id: 'proj-a' });
-    });
     await act(async () => {
       resolveFirstApply([
         {
-          id: 'init-first',
-          slugId: 'I-1',
-          name: 'First Init',
+          id: 'init-other',
+          slugId: 'I-99',
+          name: 'Other Init',
           description: '',
           content: '',
           url: '',
@@ -3284,7 +3282,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ]);
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(concurrentResult.current.activeScope).toEqual({ kind: 'project', id: 'proj-a' });
+    expect(concurrentResult.current.activeScope).toEqual({ kind: 'initiative', id: 'init-first' });
   });
 
   it('keeps loading=true across overlapping spinnerCountRef requests, guards loadDirectory with mutationEpoch, preserves hidden siblings in customOrder, and switches dayWidth per scope kind', async () => {

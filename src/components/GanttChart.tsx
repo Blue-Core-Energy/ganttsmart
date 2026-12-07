@@ -794,6 +794,20 @@ export default function GanttChart({
     return filteredExt.filter((t) => !seen.has(t.uuid));
   }, [isUnifiedTree, externalUnscheduledTasks, filters, unifiedUnscheduledRows]);
 
+  const unfilteredTasksForMilestones = useMemo(() => {
+    const base = milestoneTasks ?? tasks;
+    if (!externalTasksForViolations || externalTasksForViolations.length === 0) return base;
+    const seen = new Set(base.map((t) => t.uuid));
+    const combined = [...base];
+    for (const ext of externalTasksForViolations) {
+      if (!seen.has(ext.uuid)) {
+        seen.add(ext.uuid);
+        combined.push(ext);
+      }
+    }
+    return combined;
+  }, [milestoneTasks, tasks, externalTasksForViolations]);
+
   const unscheduledProjectGroups = useMemo(() => {
     const groups = buildUnscheduledProjectGroups({
       primaryProject: {
@@ -805,7 +819,7 @@ export default function GanttChart({
       unscheduledTasks: allUnscheduledTasks,
       unscheduledMilestones,
       externalProjects,
-      tasks: milestoneTasks ?? tasks,
+      tasks: unfilteredTasksForMilestones,
       today,
     });
     if (!isUnifiedTree || !filters) return groups;
@@ -823,8 +837,7 @@ export default function GanttChart({
     allUnscheduledTasks,
     unscheduledMilestones,
     externalProjects,
-    milestoneTasks,
-    tasks,
+    unfilteredTasksForMilestones,
     today,
     isUnifiedTree,
     filters,
@@ -835,12 +848,13 @@ export default function GanttChart({
     : unscheduledProjectGroups.length === 1
       ? unscheduledProjectGroups[0].unscheduledMilestones
       : unscheduledMilestones;
-  const ungroupedMilestoneDateHandler =
-    isProjectScope && unscheduledProjectGroups.length === 1
-      ? unscheduledProjectGroups[0].isPrimary || allowExternalEdits
-        ? onUpdateMilestoneDate
-        : undefined
-      : onUpdateMilestoneDate;
+  const canEditSingleUngroupedExternal =
+    !isProjectScope ||
+    unscheduledProjectGroups.length !== 1 ||
+    unscheduledProjectGroups[0].isPrimary ||
+    allowExternalEdits;
+  const ungroupedMilestoneDateHandler = canEditSingleUngroupedExternal ? onUpdateMilestoneDate : undefined;
+  const ungroupedTaskRescheduleHandler = canEditSingleUngroupedExternal ? onReschedule : undefined;
   const totalUnscheduledTasks = isUnscheduledGrouped
     ? unscheduledProjectGroups.reduce((sum, g) => sum + g.unscheduledTasks.length, 0)
     : isUnifiedTree
@@ -1444,7 +1458,7 @@ export default function GanttChart({
                   <UnscheduledList
                     tasks={isUnifiedTree ? extraExternalUnscheduledTasks : allUnscheduledTasks}
                     rows={isUnifiedTree ? unifiedUnscheduledRows : undefined}
-                    onReschedule={onReschedule}
+                    onReschedule={ungroupedTaskRescheduleHandler}
                     onRescheduleRow={onRescheduleRow}
                     expanded
                   />
@@ -1774,7 +1788,7 @@ export default function GanttChart({
                       <UnscheduledList
                         tasks={isUnifiedTree ? extraExternalUnscheduledTasks : allUnscheduledTasks}
                         rows={isUnifiedTree ? unifiedUnscheduledRows : undefined}
-                        onReschedule={onReschedule}
+                        onReschedule={ungroupedTaskRescheduleHandler}
                         onRescheduleRow={onRescheduleRow}
                       />
                     </div>

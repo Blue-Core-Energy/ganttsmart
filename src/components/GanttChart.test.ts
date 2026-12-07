@@ -1286,7 +1286,7 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     expect(userToggle).not.toContain('disabled=""');
   });
 
-  it('uses unfiltered milestoneTasks for external milestone classification and renders single external ungrouped milestones', () => {
+  it('uses unfiltered externalTasksForViolations for external milestone classification and renders single external ungrouped milestones in both drawer modes', async () => {
     const primarySched = makeTask({
       id: 'ENG-1',
       uuid: 'u-1',
@@ -1303,40 +1303,77 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
       milestoneId: 'ext-ms-dated',
       isExternal: true,
     });
+    const baseRow = {
+      rowKey: 'ENG-1',
+      kind: 'issue' as const,
+      id: 'ENG-1',
+      uuid: 'u-1',
+      title: 'Valve work',
+      description: '',
+      startDate: '2026-05-01',
+      due: '2026-05-10',
+      status: 'Todo',
+      statusType: 'unstarted',
+      priorityVal: 2,
+      priority: 'High',
+      assignee: 'Alice',
+      assigneeId: 'user-1',
+      url: '',
+      depth: 0,
+      childCount: 0,
+      isExpandable: false,
+      isExpanded: false,
+      teamId: 'team-1',
+      projectId: 'proj-1',
+      projectName: 'Alpha',
+      blocks: [],
+      blockedBy: [],
+      progress: 0,
+      totalChildren: 0,
+      completedChildren: 0,
+    };
 
-    // Filtering hides EXT-9 from `tasks`, while `milestoneTasks` still has EXT-9:
-    // ext-ms-dated stays classified as scheduled and must NOT appear in Unscheduled drawer.
-    const datedFilteredHtml = renderToStaticMarkup(
-      createElement(GanttChart, {
-        tasks: [primarySched],
-        milestoneTasks: [primarySched, extDatedAssigned],
-        unscheduledTasks: [],
-        externalUnscheduledTasks: [],
-        externalProjects: [
-          {
-            id: 'proj-ext',
-            name: 'Controls',
-            startDate: null,
-            targetDate: null,
-            milestones: [{ id: 'ext-ms-dated', name: 'Controls Dated MS', targetDate: null }],
-          },
-        ],
-        milestones: [],
-        loading: false,
-        error: '',
-        dayWidth: 28,
-        filters: { assignee: '', status: '', search: 'valve', dateFrom: '', dateTo: '', showCompleted: true },
-        activeScope: { kind: 'project', id: 'proj-1' },
-        rows: [],
-        unscheduledRows: [],
-      }),
-    );
+    // App-shaped props: milestoneTasks contains only primary `tasks`, while externalTasksForViolations holds
+    // unfiltered `externalTasks`. Unfiltered AND filtered views must keep ext-ms-dated out of the Unscheduled drawer.
+    for (const activeFilters of [
+      undefined,
+      { assignee: '', status: '', search: 'valve', dateFrom: '', dateTo: '', showCompleted: true },
+    ]) {
+      const html = renderToStaticMarkup(
+        createElement(GanttChart, {
+          tasks: activeFilters ? [primarySched] : [primarySched, extDatedAssigned],
+          milestoneTasks: [primarySched],
+          externalTasksForViolations: [extDatedAssigned],
+          unscheduledTasks: [],
+          externalUnscheduledTasks: [],
+          externalProjects: [
+            {
+              id: 'proj-ext',
+              name: 'Controls',
+              startDate: null,
+              targetDate: null,
+              milestones: [{ id: 'ext-ms-dated', name: 'Controls Dated MS', targetDate: null }],
+            },
+          ],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          filters: activeFilters,
+          activeScope: { kind: 'project', id: 'proj-1' },
+          rows: [baseRow],
+          unscheduledRows: [],
+        }),
+      );
 
-    expect(datedFilteredHtml).not.toContain('data-testid="unscheduled-milestones-count"');
-    expect(datedFilteredHtml).not.toContain('Controls Dated MS');
+      if (!activeFilters) {
+        expect(html).toContain('data-milestone-diamond="ext-ms-dated"');
+      }
+      expect(html).not.toContain('data-unscheduled-milestone="ext-ms-dated"');
+      expect(html).not.toContain('data-testid="unscheduled-milestones-count"');
+    }
 
-    // When a single external group has an unscheduled milestone (and no scheduled chart content),
-    // the ungrouped drawer must actually render the milestone rather than only counting it in the badge.
+    // Empty-chart branch: single external unscheduled milestone renders read-only when allowExternalEdits is false
     const emptyChartSingleExternalMsHtml = renderToStaticMarkup(
       createElement(GanttChart, {
         tasks: [],
@@ -1366,8 +1403,70 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
 
     expect(emptyChartSingleExternalMsHtml).toContain('1 milestone has no target date yet.');
     expect(emptyChartSingleExternalMsHtml).toContain('Empty External MS');
-    // Respects allowExternalEdits: read-only external milestone renders "No target date" with no date picker
     expect(emptyChartSingleExternalMsHtml).toContain('No target date');
     expect(emptyChartSingleExternalMsHtml).not.toContain('type="date"');
+
+    // Collapsible-drawer branch (with scheduled content): expanding the drawer renders the external milestone
+    // and enforces read-only gating on both the external milestone and external unscheduled tasks.
+    const extUnschedTask = makeTask({
+      id: 'EXT-U2',
+      uuid: 'u-ext-u2',
+      title: 'External undated task',
+      due: '',
+      startDate: null,
+      projectId: 'proj-ext',
+      projectName: 'Controls',
+      isExternal: true,
+    });
+    const prevActEnv = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(GanttChart, {
+            tasks: [primarySched],
+            milestoneTasks: [primarySched],
+            unscheduledTasks: [],
+            externalUnscheduledTasks: [extUnschedTask],
+            externalProjects: [
+              {
+                id: 'proj-ext',
+                name: 'Controls',
+                startDate: null,
+                targetDate: null,
+                milestones: [{ id: 'ext-ms-empty', name: 'Empty External MS', targetDate: null }],
+              },
+            ],
+            milestones: [],
+            loading: false,
+            error: '',
+            dayWidth: 28,
+            activeScope: { kind: 'project', id: 'proj-1' },
+            allowExternalEdits: false,
+            onReschedule: vi.fn(),
+            onUpdateMilestoneDate: vi.fn(),
+            rows: [baseRow],
+            unscheduledRows: [],
+          }),
+        );
+      });
+      // unscheduledVisible defaults to true, so the collapsible drawer renders immediately
+      expect(host.innerHTML).toContain('Empty External MS');
+      expect(host.innerHTML).toContain('External undated task');
+      expect(host.querySelector('[data-unscheduled-milestone="ext-ms-empty"]')?.textContent).toContain(
+        'No target date',
+      );
+      const taskDateInput = host.querySelector('input[type="date"]') as HTMLInputElement | null;
+      expect(taskDateInput?.disabled).toBe(true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+    }
   });
 });
