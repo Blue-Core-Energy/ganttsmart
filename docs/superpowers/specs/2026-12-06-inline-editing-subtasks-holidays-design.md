@@ -54,6 +54,7 @@ Extend `ColumnKey` and `COLUMN_DEFS` with three optional schedule columns, all h
 
 - **`DEFAULT_VISIBLE_COLUMNS`** remains `['id', 'task', 'assignee', 'status', 'due']`.
 - **`NARROW_COLUMNS`** (`< 768px`) remains `['id', 'task']` so mobile layouts keep the pinned pair compact.
+- **Multi-year `Start` / `Due` widths (`IT-190`):** `IT-190` widens `defaultWidth` for `'start'` and `'due'` from `86` to `104` (keeping `minWidth: 70`) so multi-year dates like `Apr 30, 2027` fit without truncation, paired with a one-shot migration that bumps stored `86 → 104` only when `gantt_column_widths` already exists in `localStorage`.
 - **`UnscheduledRow`** (rendered in the unscheduled drawer of `src/components/GanttChart.tsx`) remains out of scope for inline duration and dependency cell editing; unscheduled tasks continue to expose quick due-date scheduling there and full dependency editing via `DetailPanel`.
 
 ---
