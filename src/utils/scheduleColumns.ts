@@ -159,6 +159,8 @@ export function saveColumnWidths(widths: ColumnWidths): void {
   } catch {
     // Storage unavailable — widths just won't persist
   }
+  // Widths saved deliberately on a fresh install are already past the 86→104 migration
+  markStartDueWidthMigrated();
 }
 
 /** Total width of the pinned columns to the left of the timeline */

@@ -262,6 +262,13 @@ describe('persistence', () => {
       expect(localStorage.getItem('gantt_column_widths_start_due_104')).toBeNull();
     });
 
+    it('marks migration done when saving column widths on a fresh install so an intentional 86px sticks', () => {
+      saveColumnWidths({ ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 86 });
+      expect(localStorage.getItem('gantt_column_widths_start_due_104')).toBe('1');
+      expect(loadColumnWidths().start).toBe(86);
+      expect(loadColumnWidths().due).toBe(86);
+    });
+
     it('bumps stored 86px start/due widths to 104px once while preserving custom widths', () => {
       localStorage.setItem(
         'gantt_column_widths',

@@ -3028,18 +3028,12 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     expect(result.current.activeScope).toEqual({ kind: 'project', id: '' });
     expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
 
-    // Retry 1 & 2 still fail; retry 3 succeeds
+    // Retry 1 fails; retry 2 succeeds (leaving retry budget unused to verify isUnresolvedInitial guard)
     await rerender('tok-1');
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(2);
-
-    await rerender('tok-2');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(3);
 
     mockLinear.fetchInitiatives.mockResolvedValue([
       {
@@ -3084,20 +3078,21 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       },
     ]);
 
-    await rerender('tok-3');
+    await rerender('tok-2');
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(4);
+    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(3);
     expect(result.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
     expect(result.current.error).toBe('');
 
-    // Once resolved, subsequent token rotations do not re-trigger initial load or overwrite scope
+    // Once resolved, subsequent token rotations do not re-trigger initial load even with retry budget left
+    await rerender('tok-3');
     await rerender('tok-4');
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(4);
+    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(3);
 
     // Retry cap: when directory keeps failing, stop after 3 token-driven retries (1 initial + 3 retries = 4 calls)
     mockLinear.fetchInitiatives.mockRejectedValue(new Error('503 Down'));
@@ -3107,7 +3102,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       (token: string) => useLinearData(token),
       'cap-0',
     );
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(5);
+    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(4);
     await rerenderCapped('cap-1');
     await rerenderCapped('cap-2');
     await rerenderCapped('cap-3');
@@ -3115,7 +3110,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(8); // 5 + 3 retries max
+    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(7); // 4 + 3 retries max
 
     // First-wins guard: user selectScope before slow initial loadDirectory resolves is NOT overwritten
     let resolveSlowInits!: (v: unknown) => void;
@@ -3361,7 +3356,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     });
     expect(result.current.loading).toBe(true);
 
-    // Trigger a second spinner-tracked project load via refresh on a project scope with uncached proj-2
+    // Trigger a second spinner-tracked project load via selectScope on a project scope with uncached proj-2
     await act(async () => {
       result.current.selectScope({ kind: 'project', id: 'proj-2' });
     });
