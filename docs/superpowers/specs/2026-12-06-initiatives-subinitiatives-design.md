@@ -43,7 +43,7 @@ This milestone unifies **Initiatives**, **Sub-initiatives**, **Projects**, **Mil
 | **IT-164** | Add Linear initiative/project directory queries, types, and schedule mutations | `src/types.ts`, `src/api/linear.ts`, `src/api/linear.test.ts` |
 | **IT-185** | Add folder-style breadcrumb switcher and initiative deep linking | `src/components/Header.tsx`, `src/components/FolderBreadcrumb.tsx`, `src/utils/projectDeepLink.ts`, `server/src/routes/linear.ts`, `src/backend/supabase/*` |
 | **IT-186** | Support unified initiative/project tree, selected-level-minus-1 collapse, and lazy issue loading | `src/utils/workspaceTree.ts`, `src/hooks/useLinearData.ts`, `src/utils/tasks.ts`, `src/utils/projectGroups.ts`, `src/utils/dependencyArrows.ts` |
-| **IT-187** | Make initiatives, sub-initiatives, and projects draggable and inline-editable like issues | `src/types.ts`, `src/api/linear.ts` (`updateIssuePriority`), `src/utils/timelineZoom.ts`, `src/utils/date.ts` (`quarter` scale), `src/components/GanttChart.tsx`, `src/components/GanttRow.tsx`, `src/components/DetailPanel.tsx`, `src/components/detailPanelStore.ts`, `src/components/StatsRow.tsx`, `src/components/FilterBar.tsx`, `src/hooks/usePlanningHistory.ts` |
+| **IT-187** | Make initiatives, sub-initiatives, and projects draggable and inline-editable like issues | `src/types.ts`, `src/api/linear.ts` (`updateIssuePriority`), `src/hooks/useLinearData.ts`, `src/App.tsx`, `src/utils/timelineZoom.ts`, `src/utils/date.ts` (`quarter` scale), `src/components/GanttChart.tsx`, `src/components/GanttRow.tsx`, `src/components/DetailPanel.tsx`, `src/components/detailPanelStore.ts`, `src/components/StatsRow.tsx`, `src/components/FilterBar.tsx`, `src/hooks/usePlanningHistory.ts` |
 | **IT-188** | Optimize multi-year initiative rendering, add quarter zoom, and add initiative E2E tests | `src/utils/export.ts`, `src/components/GanttRow.tsx`, `src/components/GanttChart.tsx`, `e2e/initiatives-navigation.spec.ts`, `README.md` |
 | **IT-189** | Lazy-load secondary panels and dialogs to keep main bundle under 500 kB *(Follow-up)* | `src/App.tsx`, `src/components/Header.tsx`, `src/components/detailPanelStore.ts`, `src/components/milestonePanelStore.ts` |
 | **IT-190** | Polish initiative filtering, multi-year date widths, initial-load token recovery, and test coverage *(Follow-up)* | `src/components/GanttChart.tsx`, `src/utils/workspaceTree.ts`, `src/hooks/useLinearData.ts`, `src/utils/scheduleColumns.ts`, `src/utils/export.ts`, Vitest & Playwright specs |
@@ -317,26 +317,26 @@ Given `(activeScope, initiativesById, projectsById, tasksByProjectId, expandedRo
   - Today `GanttRow` bar-drag previews (`barLabel`) use `month + day` without the year (`"Mar 1 → May 31"`). When the chart or dragged range spans multiple calendar years (or falls outside the current year), format with the year (`"Mar 1, 2027 → May 31, 2027"` or compact `'27`).
 - **Milestones on Project rows:**
   - When `row.kind === 'project'` (and not viewing a single Project where the pinned `Milestones` row is used), render `classifyMilestones(...)` diamond markers right on the Project row’s timeline track using the existing `renderMilestoneDiamonds` + `assignMilestoneLanes` helpers!
-  - **Unscheduled drawer (`UnscheduledList` in `GanttChart.tsx`):**
-    - Generalize `UnscheduledList` / `UnscheduledRow` to render unscheduled Initiatives and Projects (those with no explicit dates and no dated descendants) alongside unscheduled Issues (including undated issues of loaded projects in Initiative/Workspace scopes), wiring `Schedule` to `updateInitiativeSchedule` / `updateProjectSchedule`.
-    - Filter drawer items cleanly without mutating `issuesByMilestone` (milestone progress always reflects all assigned issues) or misclassifying external milestones (`IT-190`).
-  - **Drag & drop + inline cell editing:**
-    - **Bar drags (left / right / whole bar):**
-      - `'issue'`: `updateIssueStartDate` / `updateIssueDueDate` / `updateIssueSchedule` (whole-bar moves preserve workdays and skip company/assignee `Days Off`).
-      - `'project'`: `updateProjectSchedule` (`startDate` / `targetDate`, clearing resolutions to `null`; whole-bar moves shift by calendar days).
-      - `'initiative'`: `updateInitiativeSchedule` (writes `start:` in `content` and/or `targetDate` via `initiativeUpdate`, clearing `targetDateResolution` to `null`; whole-bar moves shift by calendar days).
-    - **Inline Title (`task` cell):** Calls `renameIssue` / `renameProject` / `renameInitiative`.
-    - **Inline Assignee (`assignee` cell):**
-      - `'issue'`: `loadAssignableUsers(row.teamId)` → `updateIssueAssignee`.
-      - `'project'`: `loadAssignableUsers('')` (workspace users) → `updateProjectLead`.
-      - `'initiative'`: `loadAssignableUsers('')` (workspace users) → `updateInitiativeOwner`.
-    - **Inline Status (`status` cell):**
-      - `'issue'`: `loadWorkflowStates(row.teamId)` → `updateIssueState`.
-      - `'project'`: workspace `projectStatuses` → `updateProjectStatus`.
-      - `'initiative'`: fixed `InitiativeStatus` options (`Proposed`, `Planned`, `Active`, `Completed`, `Canceled`) → `updateInitiativeStatus`.
-    - **Inline Priority (`priority` cell):** Enabled across all three row kinds via `CellMenu` (`updateIssuePriority` / `updateProjectPriority` / `updateInitiativePriority`).
-    - **Inline Start / Due / Duration:** Reuses `SingleDatePicker`, `DueDatePicker`, and numeric `Nd` editor, routing saves to the node's schedule mutator. `'issue'` rows compute and edit `Nd` in workdays (`addWorkdaysInclusive`); `'project'` and `'initiative'` rows compute and edit `Nd` in **calendar days** (`addDays(start, n - 1)`).
-    - **Dependency cells (`blockedBy` / `blocks`) & bar connection dots:** Enabled for `'issue'` rows only (`kind === 'issue' && !isExternalReadOnly && !row.isExternal`); hidden / `—` on `'project'` and `'initiative'` rows since Linear relations exist only between issues (`data-non-issue-bar="true"` excludes non-issue bars from arrow drop targets).
+- **Unscheduled drawer (`UnscheduledList` in `GanttChart.tsx`):**
+  - Generalize `UnscheduledList` / `UnscheduledRow` to render unscheduled Initiatives and Projects (those with no explicit dates and no dated descendants) alongside unscheduled Issues (including undated issues of loaded projects in Initiative/Workspace scopes), wiring `Schedule` to `updateInitiativeSchedule` / `updateProjectSchedule`.
+  - Drawer filtering does not mutate `issuesByMilestone` (milestone progress always reflects all assigned issues). Fixing external milestone classification under active filters so unfiltered `allUnscheduledTasks` feeds `buildUnscheduledProjectGroups` before drawer filtering is tracked in `IT-190`.
+- **Drag & drop + inline cell editing:**
+  - **Bar drags (left / right / whole bar):**
+    - `'issue'`: `updateIssueStartDate` / `updateIssueDueDate` / `updateIssueSchedule` (whole-bar moves preserve workdays and skip company/assignee `Days Off`).
+    - `'project'`: `updateProjectSchedule` (`startDate` / `targetDate`, clearing resolutions to `null`; whole-bar moves shift by calendar days).
+    - `'initiative'`: `updateInitiativeSchedule` (writes `start:` in `content` and/or `targetDate` via `initiativeUpdate`, clearing `targetDateResolution` to `null`; whole-bar moves shift by calendar days).
+  - **Inline Title (`task` cell):** Calls `renameIssue` / `renameProject` / `renameInitiative`.
+  - **Inline Assignee (`assignee` cell):**
+    - `'issue'`: `loadAssignableUsers(row.teamId)` → `updateIssueAssignee`.
+    - `'project'`: `loadAssignableUsers('')` (workspace users) → `updateProjectLead`.
+    - `'initiative'`: `loadAssignableUsers('')` (workspace users) → `updateInitiativeOwner`.
+  - **Inline Status (`status` cell):**
+    - `'issue'`: `loadWorkflowStates(row.teamId)` → `updateIssueState`.
+    - `'project'`: workspace `projectStatuses` → `updateProjectStatus`.
+    - `'initiative'`: fixed `InitiativeStatus` options (`Proposed`, `Planned`, `Active`, `Completed`, `Canceled`) → `updateInitiativeStatus`.
+  - **Inline Priority (`priority` cell):** Enabled across all three row kinds via `CellMenu` (`updateIssuePriority` / `updateProjectPriority` / `updateInitiativePriority`).
+  - **Inline Start / Due / Duration:** Reuses `SingleDatePicker`, `DueDatePicker`, and numeric `Nd` editor, routing saves to the node's schedule mutator. `'issue'` rows compute and edit `Nd` in workdays (`addWorkdaysInclusive`); `'project'` and `'initiative'` rows compute and edit `Nd` in **calendar days** (`addDays(start, n - 1)`).
+  - **Dependency cells (`blockedBy` / `blocks`) & bar connection dots:** Enabled for `'issue'` rows only (`kind === 'issue' && !isExternalReadOnly && !row.isExternal`); hidden / `—` on `'project'` and `'initiative'` rows since Linear relations exist only between issues (`data-non-issue-bar="true"` excludes non-issue bars from arrow drop targets).
 - **Undo (`Ctrl+Z`):** `mutateNodeField` mirrors `mutateTaskField` with optimistic apply, rollback, and `UndoCommand` support across all three kinds.
 
 ### 6.2 `DetailPanel.tsx` & `detailPanelStore.ts`
