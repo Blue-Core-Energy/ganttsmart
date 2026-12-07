@@ -180,4 +180,57 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
 
     expect(errors).toEqual([]);
   });
+
+  test('Option A filter chevron locking: locks auto-expanded containers while keeping unloaded projects expandable to lazy-load', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    const { projectIssueFetches } = await mockInitiativeWorkspace(page);
+
+    await page.goto('/app?initiative=init-root');
+
+    // Load Ops MVP once, then collapse Operations Software back down; leave Shared Core unloaded
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp"]').click();
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toBeVisible();
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toHaveCount(0);
+    expect(projectIssueFetches).toEqual(['proj-ops-mvp']);
+
+    // Filter by "Nate" (matches Nate Jones on OPS-2, Operations Software owner, and Shared Core lead)
+    const searchInput = page.getByPlaceholder('Search items…');
+    await searchInput.fill('Nate');
+
+    // Auto-expanded ancestors & parent issue are expanded and locked with container-aware tooltips
+    const initToggle = page.locator('[data-collapse-toggle="init:init-ops"]');
+    const opsMvpToggle = page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp"]');
+    const ops1Toggle = page.locator('[data-collapse-toggle="init:init-ops/proj:proj-ops-mvp/OPS-1"]');
+    await expect(page.locator('tr[data-task-id="OPS-2"]')).toBeVisible();
+    await expect(initToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(initToggle).toBeDisabled();
+    await expect(initToggle).toHaveAttribute('title', 'Matching items stay expanded while filtering');
+    await expect(opsMvpToggle).toBeDisabled();
+    await expect(opsMvpToggle).toHaveAttribute('title', 'Matching items stay expanded while filtering');
+    await expect(ops1Toggle).toBeDisabled();
+    await expect(ops1Toggle).toHaveAttribute('title', 'Sub-issues stay expanded while filtering');
+
+    // Unloaded Shared Core matches by lead, stays collapsed & unlocked so clicking it lazy-loads CORE-1
+    const coreToggle = page.locator('[data-collapse-toggle="proj:proj-core"]');
+    await expect(coreToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(coreToggle).toBeEnabled();
+    await coreToggle.click();
+
+    await expect.poll(() => projectIssueFetches).toEqual(['proj-ops-mvp', 'proj-core']);
+    await expect(page.locator('tr[data-task-id="CORE-1"]')).toBeVisible();
+    // Now Shared Core has a matching scheduled child, so its chevron locks while filtering
+    await expect(coreToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(coreToggle).toBeDisabled();
+
+    // Clearing filter unlocks chevrons again
+    await searchInput.fill('');
+    await expect(initToggle).toBeEnabled();
+    await expect(coreToggle).toBeEnabled();
+
+    expect(errors).toEqual([]);
+  });
 });
