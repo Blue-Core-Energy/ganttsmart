@@ -22,7 +22,7 @@ This milestone unifies **Initiatives**, **Sub-initiatives**, **Projects**, **Mil
 | Area | Decision / Default |
 |---|---|
 | **Navigation** | Single folder-style breadcrumb in `Header.tsx` (`GanttSmart / Initiative / Sub-initiative / Project`), with Workspace root and unassigned/all projects reachable inside the folder popover. |
-| **Default expansion (`selected level - 1`)** | Every view opens with **direct children** of the selected node at `depth = 0`, and **grandchildren collapsed by default**: selecting a **Project** shows direct Issues (Sub-issues collapsed); selecting an **Initiative** or **Sub-initiative** shows direct Sub-initiatives and direct Projects (both collapsed). |
+| **Default expansion (`selected level - 1`)** | Every view opens with **direct children** of the selected node at `depth = 0`, and **grandchildren collapsed by default**: selecting a **Project** shows direct Issues (Sub-issues collapsed); selecting an **Initiative** or **Sub-initiative** shows direct Sub-initiatives and direct Projects (both collapsed). Under active row filters (`IT-190`), **Option A** applies: rows auto-expanded by matching descendants lock their chevron (`disabled` with tooltip) so matching hits stay revealed, while collapsed/unloaded Projects and Sub-initiatives keep their chevrons enabled to allow lazy-loading. |
 | **Editing & dragging** | Initiatives, Sub-initiatives, and Projects are draggable and inline-editable like Issues (`name`, `assignee`/`lead`/`owner`, `status`, `priority`, `start`, `due`/`targetDate`, `duration`), with `Ctrl+Z` Undo. Issues preserve workdays and skip assignee/company Days Off; Projects and Initiatives shift and measure `Duration` in **calendar days** (`"days"`). |
 | **Initiative start dates** | Uses the same `**GanttSmart Schedule**` scheme as Issues (`start: YYYY-MM-DD` stored in `initiative.content`, paired with native `initiative.targetDate`). |
 | **Dateless Initiatives / Sub-initiatives** | *(Proposed default)* When an Initiative/Sub-initiative has `targetDate: null` (and no explicit `startDate`), implicitly roll up `[minStart, maxEnd]` from descendant Projects/Sub-initiatives (`isStartImplicit` / `isDueImplicit`), falling into Unscheduled only when neither it nor any descendant has dates. |
@@ -46,7 +46,7 @@ This milestone unifies **Initiatives**, **Sub-initiatives**, **Projects**, **Mil
 | **IT-187** | Make initiatives, sub-initiatives, and projects draggable and inline-editable like issues | `src/types.ts`, `src/api/linear.ts` (`updateIssuePriority`), `src/hooks/useLinearData.ts`, `src/App.tsx`, `src/utils/timelineZoom.ts`, `src/utils/date.ts` (`quarter` scale), `src/components/GanttChart.tsx`, `src/components/GanttRow.tsx`, `src/components/DetailPanel.tsx`, `src/components/detailPanelStore.ts`, `src/components/StatsRow.tsx`, `src/components/FilterBar.tsx`, `src/hooks/usePlanningHistory.ts` |
 | **IT-188** | Optimize multi-year initiative rendering, add quarter zoom, and add initiative E2E tests | `src/utils/export.ts`, `src/components/GanttRow.tsx`, `src/components/GanttChart.tsx`, `e2e/initiatives-navigation.spec.ts`, `README.md` |
 | **IT-189** | Lazy-load secondary panels and dialogs to keep main bundle under 500 kB *(Follow-up)* | `src/App.tsx`, `src/components/Header.tsx`, `src/components/detailPanelStore.ts`, `src/components/milestonePanelStore.ts` |
-| **IT-190** | Polish initiative filtering, multi-year date widths, initial-load token recovery, and test coverage *(Follow-up)* | `src/components/GanttChart.tsx`, `src/utils/workspaceTree.ts`, `src/hooks/useLinearData.ts`, `src/utils/scheduleColumns.ts`, `src/utils/export.ts`, Vitest & Playwright specs |
+| **IT-190** | Polish initiative filtering, multi-year date widths, initial-load token recovery, and test coverage *(Follow-up)* | `src/types.ts`, `src/components/GanttChart.tsx`, `src/components/GanttRow.tsx`, `src/utils/workspaceTree.ts`, `src/hooks/useLinearData.ts`, `src/utils/scheduleColumns.ts`, `src/utils/export.ts`, Vitest & Playwright specs |
 
 ---
 
@@ -195,6 +195,8 @@ export interface GanttRowItem {
   childCount: number;
   isExpandable: boolean;
   isExpanded: boolean;
+  /** True when active row filters forced this row open due to matching descendants (IT-190) */
+  isAutoExpanded?: boolean;
   isLoadingChildren?: boolean;
   /** Non-null on issue rows; empty on initiative/project rows */
   teamId: string;
@@ -259,7 +261,8 @@ Given `(activeScope, initiativesById, projectsById, tasksByProjectId, expandedRo
    - Maintain `expandedRowKeys: Set<string>` initialized **empty** on scope change.
    - Any expandable node (`Sub-initiative` with child initiatives/projects, `Project` as an expandable container, or `Issue` with `totalChildren > 0` / sub-issues) starts **collapsed** (`isExpanded = false`).
    - Clicking a node's chevron toggles its `rowKey` in `expandedRowKeys`.
-   - When `hasActiveRowFilters(filters)` is true (search, assignee, or status filter active), all loaded descendants auto-reveal so filters never hide matching rows.
+   - When `hasActiveRowFilters(filters)` is true (search, assignee, or status filter active), all loaded descendants auto-reveal so filters never hide matching rows:
+     - **Filter chevron locking (Option A, `IT-190`):** `workspaceTree.ts` sets `isAutoExpanded: true` when a row is forced open by matching descendants (`hasMatchingIssues` on `project`, `anyChildMatched` on `initiative`, or `childCount > 0` on `issue`). `GanttChart.tsx` passes `toggleLocked={ignoreCollapsed && (row.isAutoExpanded ?? row.kind === 'issue')}` to `GanttRow`, disabling chevrons on auto-expanded containers (`"Matching items stay expanded while filtering"` on Projects/Initiatives; `"Sub-issues stay expanded while filtering"` on Issues) while keeping collapsed/unloaded Projects and Sub-initiatives clickable so users can still expand and lazy-load them while filtering.
 3. **Implicit Span Rollup for Dateless Initiatives/Sub-initiatives:**
    - When an `InitiativeNode` lacks `startDate` or `targetDate`, walk its descendant `Sub-initiatives` and `Projects` in memory (`computeDescendantDateSpan`):
      - `effectiveStart = initiative.startDate ?? minDescendantStart` (`isStartImplicit = !initiative.startDate`)
