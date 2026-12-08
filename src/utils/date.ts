@@ -8,13 +8,11 @@ const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'long', y
 const MONTH_SHORT_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
 export function formatDate(dateStr: string): string {
-  const d = parseIsoLocal(dateStr);
-  return MONTH_DAY_FORMATTER.format(d);
+  return MONTH_DAY_FORMATTER.format(parseIsoLocal(dateStr));
 }
 
 export function formatDateShort(dateStr: string): string {
-  const d = parseIsoLocal(dateStr);
-  return MONTH_DAY_YEAR_FORMATTER.format(d);
+  return MONTH_DAY_YEAR_FORMATTER.format(parseIsoLocal(dateStr));
 }
 
 export function formatMonthYearLabel(date: Date): string {
@@ -114,10 +112,14 @@ export function snapToWorkday(date: Date, direction: 1 | -1, calendar?: WorkCale
   return d;
 }
 
-/** Parse a `YYYY-MM-DD` (or `YYYY` / `YYYY-MM`) string as local midnight. */
+const ISO_LOCAL_RE = /^\d{4}(-\d{2}){0,2}$/;
+
+/** Parse a `YYYY-MM-DD` (or `YYYY` / `YYYY-MM`) string as local midnight, returning `Invalid Date` on malformed/out-of-range inputs. */
 export function parseIsoLocal(iso: string): Date {
-  const [y = 0, m = 1, day = 1] = iso.split('-').map(Number);
-  return new Date(y, m - 1, day);
+  if (!ISO_LOCAL_RE.test(iso)) return new Date(NaN);
+  const [y = 0, mo = 1, day = 1] = iso.split('-').map(Number);
+  const d = new Date(y, mo - 1, day);
+  return d.getFullYear() === y && d.getMonth() === mo - 1 ? d : new Date(NaN);
 }
 
 function countWeekdaysInclusive(s: Date, e: Date): number {

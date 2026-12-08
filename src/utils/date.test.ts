@@ -44,8 +44,19 @@ describe('parseIsoLocal', () => {
     expect(formatIsoDate(parseIsoLocal('2026-05'))).toBe('2026-05-01');
   });
 
-  it('returns Invalid Date for non-numeric input', () => {
-    expect(Number.isNaN(parseIsoLocal('not-a-date').getTime())).toBe(true);
+  it('returns Invalid Date for malformed, empty, or out-of-range inputs', () => {
+    for (const invalid of [
+      '',
+      '   ',
+      'not-a-date',
+      '2026-',
+      '2026-05-',
+      '2026-13-01',
+      '2026-02-30',
+      '2026-05-01-extra',
+    ]) {
+      expect(Number.isNaN(parseIsoLocal(invalid).getTime())).toBe(true);
+    }
   });
 });
 

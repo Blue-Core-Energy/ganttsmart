@@ -71,6 +71,67 @@ function main() {
       `Total emitted raw ${String(actualTotalRaw)} B exceeds immutable initialBaseline total ${String(initialTotalRaw)} B (+${String(initialLoadJitterBytes)} B jitter)`,
     );
   }
+  const gzipZlibFactor = 1 + zlibCrossPlatformPct / 100;
+  const initialTotalGzip = Object.values(initial.chunks).reduce((sum, c) => sum + c.gzip, 0);
+  const actualTotalGzip = Object.values(actual.chunks).reduce((sum, c) => sum + c.gzip, 0);
+  const initialEmittedGzipCap = Math.ceil(initialTotalGzip * gzipZlibFactor) + initialLoadJitterBytes;
+  if (actualTotalGzip > initialEmittedGzipCap) {
+    failures.push(
+      `Total emitted gzip ${String(actualTotalGzip)} B exceeds immutable initialBaseline total ${String(initialTotalGzip)} B (cap ${String(initialEmittedGzipCap)} B)`,
+    );
+  }
+
+  // Validate initialBaselineReallocations upfront (no eager target, no double-spending donor, check raw + gzip donor shrink)
+  const donorTotals = new Map();
+  for (const [target, realloc] of Object.entries(reallocations)) {
+    const from = realloc?.from;
+    const rawDelta = realloc?.rawDelta;
+    const gzipDelta = realloc?.gzipDelta;
+    if (
+      typeof from !== 'string' ||
+      from.length === 0 ||
+      from === target ||
+      typeof rawDelta !== 'number' ||
+      !Number.isFinite(rawDelta) ||
+      rawDelta < 0 ||
+      typeof gzipDelta !== 'number' ||
+      !Number.isFinite(gzipDelta) ||
+      gzipDelta < 0
+    ) {
+      failures.push(`Invalid initialBaselineReallocations entry for ${target}`);
+      continue;
+    }
+    if (!initial.chunks[target] || !actual.chunks[target]) {
+      failures.push(`initialBaselineReallocations target ${target} missing from initial or actual chunks`);
+      continue;
+    }
+    if (!initial.chunks[from] || !actual.chunks[from]) {
+      failures.push(`initialBaselineReallocations donor ${from} missing from initial or actual chunks`);
+      continue;
+    }
+    if (actual.eagerChunks.includes(target)) {
+      failures.push(`initialBaselineReallocations cannot target eager chunk ${target}`);
+      continue;
+    }
+    const prev = donorTotals.get(from) ?? { raw: 0, gzip: 0 };
+    donorTotals.set(from, { raw: prev.raw + rawDelta, gzip: prev.gzip + gzipDelta });
+  }
+  for (const [from, total] of donorTotals.entries()) {
+    const initFrom = initial.chunks[from];
+    const actualFrom = actual.chunks[from];
+    if (!initFrom || !actualFrom) continue;
+    if (actualFrom.raw > initFrom.raw - total.raw) {
+      failures.push(
+        `initialBaselineReallocations donor ${from} raw ${String(actualFrom.raw)} B exceeds allowed ${String(initFrom.raw - total.raw)} B`,
+      );
+    }
+    const donorGzipCap = Math.ceil((initFrom.gzip - total.gzip) * gzipZlibFactor) + initialLoadJitterBytes;
+    if (actualFrom.gzip > donorGzipCap) {
+      failures.push(
+        `initialBaselineReallocations donor ${from} gzip ${String(actualFrom.gzip)} B exceeds allowed cap ${String(donorGzipCap)} B`,
+      );
+    }
+  }
 
   // 1. Fail on new untracked eager chunks
   for (const eagerName of actual.eagerChunks) {
@@ -92,7 +153,6 @@ function main() {
       `Initial-load raw ${String(actual.initialLoadRaw)} B exceeds immutable initialBaseline ${String(initial.initialLoadRaw)} B (+${String(initialLoadJitterBytes)} B jitter)`,
     );
   }
-  const gzipZlibFactor = 1 + zlibCrossPlatformPct / 100;
   const currentInitialGzipCap = Math.ceil(current.initialLoadGzip * gzipZlibFactor) + initialLoadJitterBytes;
   if (actual.initialLoadGzip > currentInitialGzipCap) {
     failures.push(
@@ -137,15 +197,6 @@ function main() {
     const initChunk = initial.chunks[name];
     if (initChunk) {
       const realloc = reallocations[name];
-      if (realloc?.from) {
-        const initFrom = initial.chunks[realloc.from];
-        const actualFrom = actual.chunks[realloc.from];
-        if (!initFrom || !actualFrom || actualFrom.raw > initFrom.raw - realloc.rawDelta) {
-          failures.push(
-            `Chunk ${name} initialBaseline reallocation from ${realloc.from} requires ${realloc.from} raw <= ${String((initFrom?.raw ?? 0) - realloc.rawDelta)} B`,
-          );
-        }
-      }
       const initRawLimit = initChunk.raw + (realloc?.rawDelta ?? 0) + initialLoadJitterBytes;
       if (measured.raw > initRawLimit) {
         failures.push(
