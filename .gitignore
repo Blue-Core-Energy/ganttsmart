@@ -12,3 +12,4 @@ playwright/.cache
 .vite
 .claude
 *.py
+supabase/
