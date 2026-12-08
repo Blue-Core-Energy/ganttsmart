@@ -34,6 +34,7 @@ function measureDist() {
   const allRelPaths = [...new Set([...assetFiles, ...eagerRelPaths])].sort();
   const chunks = {};
   const eagerChunks = [];
+  let initialLoadRaw = 0;
   let initialLoadGzip = 0;
 
   for (const relPath of allRelPaths) {
@@ -44,16 +45,17 @@ function measureDist() {
     chunks[name] = { raw: buf.byteLength, gzip };
     if (eagerRelPaths.has(relPath)) {
       eagerChunks.push(name);
+      initialLoadRaw += buf.byteLength;
       initialLoadGzip += gzip;
     }
   }
 
-  return { eagerChunks: eagerChunks.sort(), initialLoadGzip, chunks };
+  return { eagerChunks: eagerChunks.sort(), initialLoadRaw, initialLoadGzip, chunks };
 }
 
 function main() {
   const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-  const { perChunkPct, initialLoadJitterBytes, shrinkWarnMinBytes } = baseline.tolerances;
+  const { perChunkPct, zlibCrossPlatformPct, initialLoadJitterBytes, shrinkWarnMinBytes } = baseline.tolerances;
   const initial = baseline.initialBaseline;
   const current = baseline.currentBaseline;
   const actual = measureDist();
@@ -68,17 +70,30 @@ function main() {
     }
   }
 
-  // 2. Fail on initial-load total gzip regressions against both current and immutable initial baselines
-  const currentInitialCap = current.initialLoadGzip + initialLoadJitterBytes;
-  if (actual.initialLoadGzip > currentInitialCap) {
+  // 2. Fail on initial-load regressions:
+  //    - Exact raw bytes (zero cross-OS zlib variance) with 64 B hash-jitter tolerance
+  //    - Gzip bytes allowing small cross-platform zlib implementation variance (zlib vs zlib-ng)
+  if (actual.initialLoadRaw > current.initialLoadRaw + initialLoadJitterBytes) {
     failures.push(
-      `Initial-load gzip ${String(actual.initialLoadGzip)} B exceeds currentBaseline ${String(current.initialLoadGzip)} B (+${String(initialLoadJitterBytes)} B jitter)`,
+      `Initial-load raw ${String(actual.initialLoadRaw)} B exceeds currentBaseline ${String(current.initialLoadRaw)} B (+${String(initialLoadJitterBytes)} B jitter)`,
     );
   }
-  const initialTotalCap = initial.initialLoadGzip + initialLoadJitterBytes;
-  if (actual.initialLoadGzip > initialTotalCap) {
+  if (actual.initialLoadRaw > initial.initialLoadRaw + initialLoadJitterBytes) {
     failures.push(
-      `Initial-load gzip ${String(actual.initialLoadGzip)} B exceeds immutable initialBaseline ${String(initial.initialLoadGzip)} B (+${String(initialLoadJitterBytes)} B jitter)`,
+      `Initial-load raw ${String(actual.initialLoadRaw)} B exceeds immutable initialBaseline ${String(initial.initialLoadRaw)} B (+${String(initialLoadJitterBytes)} B jitter)`,
+    );
+  }
+  const gzipZlibFactor = 1 + zlibCrossPlatformPct / 100;
+  const currentInitialGzipCap = Math.ceil(current.initialLoadGzip * gzipZlibFactor) + initialLoadJitterBytes;
+  if (actual.initialLoadGzip > currentInitialGzipCap) {
+    failures.push(
+      `Initial-load gzip ${String(actual.initialLoadGzip)} B exceeds currentBaseline ${String(current.initialLoadGzip)} B (cap ${String(currentInitialGzipCap)} B)`,
+    );
+  }
+  const initialTotalGzipCap = Math.ceil(initial.initialLoadGzip * gzipZlibFactor) + initialLoadJitterBytes;
+  if (actual.initialLoadGzip > initialTotalGzipCap) {
+    failures.push(
+      `Initial-load gzip ${String(actual.initialLoadGzip)} B exceeds immutable initialBaseline ${String(initial.initialLoadGzip)} B (cap ${String(initialTotalGzipCap)} B)`,
     );
   }
 
@@ -90,30 +105,46 @@ function main() {
       continue;
     }
 
-    const curLimit = Math.max(
-      Math.ceil(curChunk.gzip * (1 + perChunkPct / 100)),
+    const curRawLimit = Math.max(
+      Math.ceil(curChunk.raw * (1 + perChunkPct / 100)),
+      curChunk.raw + initialLoadJitterBytes,
+    );
+    if (measured.raw > curRawLimit) {
+      failures.push(
+        `Chunk ${name} raw ${String(measured.raw)} B exceeds currentBaseline ${String(curChunk.raw)} B (limit ${String(curRawLimit)} B)`,
+      );
+    }
+
+    const curGzipLimit = Math.max(
+      Math.ceil(curChunk.gzip * (1 + (perChunkPct + zlibCrossPlatformPct) / 100)),
       curChunk.gzip + initialLoadJitterBytes,
     );
-    if (measured.gzip > curLimit) {
+    if (measured.gzip > curGzipLimit) {
       failures.push(
-        `Chunk ${name} gzip ${String(measured.gzip)} B exceeds currentBaseline ${String(curChunk.gzip)} B (limit ${String(curLimit)} B)`,
+        `Chunk ${name} gzip ${String(measured.gzip)} B exceeds currentBaseline ${String(curChunk.gzip)} B (limit ${String(curGzipLimit)} B)`,
       );
     }
 
     const initChunk = initial.chunks[name];
     if (initChunk) {
-      const initLimit = initChunk.gzip + initialLoadJitterBytes;
-      if (measured.gzip > initLimit) {
+      const initRawLimit = initChunk.raw + initialLoadJitterBytes;
+      if (measured.raw > initRawLimit) {
         failures.push(
-          `Chunk ${name} gzip ${String(measured.gzip)} B exceeds immutable initialBaseline ${String(initChunk.gzip)} B (+${String(initialLoadJitterBytes)} B jitter, limit ${String(initLimit)} B)`,
+          `Chunk ${name} raw ${String(measured.raw)} B exceeds immutable initialBaseline ${String(initChunk.raw)} B (+${String(initialLoadJitterBytes)} B jitter, limit ${String(initRawLimit)} B)`,
+        );
+      }
+      const initGzipLimit = Math.ceil(initChunk.gzip * gzipZlibFactor) + initialLoadJitterBytes;
+      if (measured.gzip > initGzipLimit) {
+        failures.push(
+          `Chunk ${name} gzip ${String(measured.gzip)} B exceeds immutable initialBaseline ${String(initChunk.gzip)} B (cap ${String(initGzipLimit)} B)`,
         );
       }
     }
 
-    const saved = curChunk.gzip - measured.gzip;
-    if (saved > shrinkWarnMinBytes && (saved / curChunk.gzip) * 100 > perChunkPct) {
+    const saved = curChunk.raw - measured.raw;
+    if (saved > shrinkWarnMinBytes && (saved / curChunk.raw) * 100 > perChunkPct) {
       warnings.push(
-        `Chunk ${name} shrank by ${String(saved)} B (${((saved / curChunk.gzip) * 100).toFixed(1)}%) — tighten currentBaseline in perf/baseline.json`,
+        `Chunk ${name} shrank by ${String(saved)} B raw (${((saved / curChunk.raw) * 100).toFixed(1)}%) — tighten currentBaseline in perf/baseline.json`,
       );
     }
   }
@@ -128,14 +159,16 @@ function main() {
   }
 
   console.log(
-    `Bundle ratchet: initial-load ${String(actual.initialLoadGzip)} B gzip (current baseline: ${String(current.initialLoadGzip)} B, initial baseline: ${String(initial.initialLoadGzip)} B)`,
+    `Bundle ratchet: initial-load ${String(actual.initialLoadRaw)} B raw / ${String(actual.initialLoadGzip)} B gzip (baseline: ${String(current.initialLoadRaw)} B raw / ${String(current.initialLoadGzip)} B gzip)`,
   );
   for (const [name, measured] of Object.entries(actual.chunks)) {
     const curChunk = current.chunks[name];
-    const delta = curChunk ? measured.gzip - curChunk.gzip : measured.gzip;
-    const sign = delta > 0 ? `+${String(delta)}` : String(delta);
+    const deltaRaw = curChunk ? measured.raw - curChunk.raw : measured.raw;
+    const signRaw = deltaRaw > 0 ? `+${String(deltaRaw)}` : String(deltaRaw);
     const eagerTag = actual.eagerChunks.includes(name) ? ' [eager]' : '';
-    console.log(`  ${name.padEnd(26)} ${String(measured.gzip).padStart(7)} B (${sign} B)${eagerTag}`);
+    console.log(
+      `  ${name.padEnd(26)} ${String(measured.raw).padStart(7)} B raw (${signRaw} B) | ${String(measured.gzip).padStart(7)} B gz${eagerTag}`,
+    );
   }
 
   for (const w of warnings) {
