@@ -1,0 +1,38 @@
+name: Run Playwright shard
+description: Installs Node/deps, builds frontend and server, and runs one Playwright browser shard.
+inputs:
+  browser:
+    description: Playwright browser project (firefox or webkit)
+    required: true
+  shard:
+    description: Shard index (e.g. 1 or 2)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+        cache: 'npm'
+    - shell: bash
+      run: npm ci
+    - name: Ensure Playwright ${{ inputs.browser }} is installed
+      shell: bash
+      run: |
+        if ! ls -d /ms-playwright/${{ inputs.browser }}* >/dev/null 2>&1 && ! ls -d "$HOME/.cache/ms-playwright"/${{ inputs.browser }}* >/dev/null 2>&1; then
+          npx playwright install ${{ inputs.browser }}
+        fi
+    - shell: bash
+      run: npm run build:vite
+    - shell: bash
+      run: npm run build:server
+    - shell: bash
+      env:
+        HOME: /root
+      run: npx playwright test --project=${{ inputs.browser }} --shard=${{ inputs.shard }}/2
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      if: ${{ failure() }}
+      with:
+        name: playwright-report-${{ inputs.browser }}-${{ inputs.shard }}
+        path: playwright-report/
+        retention-days: 7

@@ -148,27 +148,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/playwright-shard
         with:
-          node-version: '22'
-          cache: 'npm'
-      - run: npm ci
-      - name: Ensure Playwright Firefox is installed
-        run: |
-          if ! ls -d /ms-playwright/firefox* >/dev/null 2>&1 && ! ls -d "$HOME/.cache/ms-playwright"/firefox* >/dev/null 2>&1; then
-            npx playwright install firefox
-          fi
-      - run: npm run build:vite
-      - run: npm run build:server
-      - env:
-          HOME: /root
-        run: npx playwright test --project=firefox --shard=${{ matrix.shard }}/2
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
-        with:
-          name: playwright-report-firefox-${{ matrix.shard }}
-          path: playwright-report/
-          retention-days: 7
+          browser: firefox
+          shard: ${{ matrix.shard }}
 
   browser-firefox:
     name: browser (firefox)
@@ -200,27 +183,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/playwright-shard
         with:
-          node-version: '22'
-          cache: 'npm'
-      - run: npm ci
-      - name: Ensure Playwright WebKit is installed
-        run: |
-          if ! ls -d /ms-playwright/webkit* >/dev/null 2>&1 && ! ls -d "$HOME/.cache/ms-playwright"/webkit* >/dev/null 2>&1; then
-            npx playwright install webkit
-          fi
-      - run: npm run build:vite
-      - run: npm run build:server
-      - env:
-          HOME: /root
-        run: npx playwright test --project=webkit --shard=${{ matrix.shard }}/2
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
-        with:
-          name: playwright-report-webkit-${{ matrix.shard }}
-          path: playwright-report/
-          retention-days: 7
+          browser: webkit
+          shard: ${{ matrix.shard }}
 
   browser-webkit:
     name: browser (webkit)

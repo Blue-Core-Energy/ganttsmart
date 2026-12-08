@@ -1,7 +1,10 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+const rawPort = process.env['PORT']?.trim() ?? '';
+const parsedPort = Number(rawPort);
+const PORT =
+  /^\d+$/.test(rawPort) && Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 4173;
 const BASE_URL = `http://127.0.0.1:${String(PORT)}`;
 const HAS_SYSTEM_CHROME = Boolean(process.env['CI']) || existsSync('/opt/google/chrome/chrome');
 
