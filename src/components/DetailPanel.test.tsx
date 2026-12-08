@@ -15,7 +15,6 @@ import {
   openDetailPanel,
   setDetailPanelInitiativeMap,
   setDetailPanelProjectMap,
-  setDetailPanelProjectSelectHandler,
   setDetailPanelScopeSelectHandler,
   setDetailPanelTaskMap,
 } from './detailPanelStore';
@@ -87,7 +86,6 @@ describe('DetailPanel', () => {
     setDetailPanelTaskMap([]);
     setDetailPanelProjectMap([]);
     setDetailPanelInitiativeMap([]);
-    setDetailPanelProjectSelectHandler(null);
     setDetailPanelScopeSelectHandler(null);
     registerMilestonePanelHandlers(null, null);
 
@@ -111,7 +109,6 @@ describe('DetailPanel', () => {
     setDetailPanelTaskMap([]);
     setDetailPanelProjectMap([]);
     setDetailPanelInitiativeMap([]);
-    setDetailPanelProjectSelectHandler(null);
     setDetailPanelScopeSelectHandler(null);
     registerMilestonePanelHandlers(null, null);
     vi.useRealTimers();
@@ -447,5 +444,71 @@ describe('DetailPanel', () => {
     });
     expect(cancelSpy).toHaveBeenCalled();
     cancelSpy.mockRestore();
+  });
+
+  it('ignores outside mousedown inside [data-popover] and renders blockedBy/blocks DependencyChip actions', async () => {
+    const removeRelation = vi.fn().mockResolvedValue(undefined);
+    const selectScope = vi.fn();
+    const { setRemoveRelationHandler } = await import('./detailPanelStore');
+    setRemoveRelationHandler(removeRelation);
+    setDetailPanelScopeSelectHandler(selectScope);
+
+    const blocker = makeTask({
+      id: 'EXT-1',
+      uuid: 'u-ext-1',
+      title: 'Upstream blocker',
+      isExternal: true,
+      projectId: 'proj-up',
+      projectName: 'Upstream',
+    });
+    const blocked = makeTask({
+      id: 'ENG-102',
+      uuid: 'u-102',
+      title: 'Downstream task',
+    });
+    const main = makeTask({
+      id: 'ENG-101',
+      blockedBy: ['EXT-1'],
+      blocks: ['ENG-102'],
+    });
+    setDetailPanelTaskMap([main, blocker, blocked]);
+
+    const popover = document.createElement('div');
+    popover.setAttribute('data-popover', 'test');
+    document.body.appendChild(popover);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        openDetailPanel(main);
+        vi.advanceTimersByTime(60);
+      });
+
+      expect(container?.textContent).toContain('Blocked by EXT-1');
+      expect(container?.textContent).toContain('Blocks ENG-102');
+      expect(container?.querySelector('[data-priority-badge]')).not.toBeNull();
+
+      // Mousedown inside [data-popover] must NOT dismiss DetailPanel
+      await act(async () => {
+        await Promise.resolve();
+        popover.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        vi.advanceTimersByTime(50);
+      });
+      expect(container?.querySelector('[role="dialog"]')).not.toBeNull();
+
+      // Remove blocks relation sends (main.id, blocked.id)
+      const removeBlocksBtn = container?.querySelector<HTMLButtonElement>(
+        'button[title="Remove dependency: ENG-101 → ENG-102"]',
+      );
+      expect(removeBlocksBtn).not.toBeNull();
+      await act(async () => {
+        await Promise.resolve();
+        removeBlocksBtn?.click();
+      });
+      expect(removeRelation).toHaveBeenCalledWith('ENG-101', 'ENG-102');
+    } finally {
+      setRemoveRelationHandler(null);
+      popover.remove();
+    }
   });
 });

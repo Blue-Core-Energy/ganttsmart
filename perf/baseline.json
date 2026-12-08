@@ -45,33 +45,33 @@
     }
   },
   "currentBaseline": {
-    "commit": "9cd3e2d",
+    "commit": "223f68c",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 308114,
-    "initialLoadGzip": 88148,
+    "initialLoadRaw": 307267,
+    "initialLoadGzip": 88047,
     "chunks": {
-      "App.js": { "raw": 15480, "gzip": 5329 },
-      "DaysOffDialog.js": { "raw": 7553, "gzip": 2495 },
-      "DetailPanel.js": { "raw": 25531, "gzip": 4996 },
-      "FeedbackDialog.js": { "raw": 14591, "gzip": 4242 },
-      "GanttView.js": { "raw": 364337, "gzip": 92856 },
-      "MilestonePanel.js": { "raw": 9868, "gzip": 3305 },
+      "App.js": { "raw": 14493, "gzip": 5048 },
+      "DaysOffDialog.js": { "raw": 7028, "gzip": 2321 },
+      "DetailPanel.js": { "raw": 16470, "gzip": 4252 },
+      "FeedbackDialog.js": { "raw": 13800, "gzip": 3983 },
+      "GanttView.js": { "raw": 364515, "gzip": 93633 },
+      "MilestonePanel.js": { "raw": 5938, "gzip": 2303 },
       "NotFound.js": { "raw": 1062, "gzip": 486 },
+      "detailPanelStore.js": { "raw": 6053, "gzip": 2637 },
       "es.js": { "raw": 12503, "gzip": 4950 },
       "esm.js": { "raw": 68318, "gzip": 19860 },
       "html2canvas.js": { "raw": 199409, "gzip": 46299 },
-      "index.css": { "raw": 71681, "gzip": 11938 },
+      "index.css": { "raw": 70834, "gzip": 11837 },
       "index.js": { "raw": 6676, "gzip": 2768 },
       "index.es.js": { "raw": 151287, "gzip": 48368 },
       "jspdf.es.min.js": { "raw": 398785, "gzip": 128198 },
-      "markdown.js": { "raw": 243, "gzip": 166 },
-      "milestonePanelStore.js": { "raw": 6130, "gzip": 2627 },
       "purify.es.js": { "raw": 30470, "gzip": 12087 },
       "react.js": { "raw": 189525, "gzip": 58828 },
       "rolldown-runtime.js": { "raw": 726, "gzip": 429 },
       "router.js": { "raw": 38811, "gzip": 13796 },
       "tasks.js": { "raw": 7015, "gzip": 2686 },
-      "theme-init.js": { "raw": 695, "gzip": 389 }
+      "theme-init.js": { "raw": 695, "gzip": 389 },
+      "useSlideOverPanel.js": { "raw": 4630, "gzip": 1897 }
     }
   }
 }

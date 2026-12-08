@@ -100,7 +100,7 @@ export default function ColumnPicker({ open, onOpenChange, visible, onChange }: 
           id={menuId}
           role="group"
           aria-label="Columns"
-          className="z-50 w-[196px] bg-bg-card border border-border-secondary rounded-lg shadow-xl py-1 normal-case tracking-normal"
+          className="z-50 w-[196px] bg-bg-card border border-border-secondary rounded-lg shadow-xl py-1 normal-case tracking-normal print:hidden"
         >
           {COLUMN_DEFS.map((def) => {
             const checked = visible.includes(def.key);

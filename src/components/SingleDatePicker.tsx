@@ -150,7 +150,7 @@ export default function SingleDatePicker({
           aria-label={popoverLabel}
           data-popover={popoverKind}
           data-popover-task={taskId}
-          className="z-[200] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 w-max max-w-[calc(100vw-16px)]"
+          className="z-[200] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 w-max max-w-[calc(100vw-16px)] print:hidden"
         >
           <LazyDayPicker
             mode="single"

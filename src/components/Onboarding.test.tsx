@@ -122,4 +122,54 @@ describe('Onboarding dialog accessibility', () => {
     await clickButton('Get Started');
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
+
+  it('does not dismiss on backdrop click (dismissOnBackdrop={false}) and traps Tab/Shift+Tab focus', async () => {
+    const onComplete = vi.fn();
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Onboarding onComplete={onComplete} />);
+    });
+
+    const backdrop = container?.querySelector<HTMLElement>('[data-dialog-backdrop="onboarding"]') ?? null;
+    expect(backdrop).not.toBeNull();
+
+    // Backdrop click must NOT dismiss Onboarding
+    await act(async () => {
+      await Promise.resolve();
+      backdrop?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      backdrop?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const buttons = Array.from(container?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    const skipBtn = buttons[0];
+    const nextBtn = buttons[buttons.length - 1];
+    expect(skipBtn?.textContent.trim()).toBe('Skip tour');
+    expect(nextBtn?.textContent.trim()).toBe('Next');
+
+    // Initial focus is on dialog container -> Shift+Tab wraps to last button (Next)
+    await act(async () => {
+      await Promise.resolve();
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(nextBtn);
+
+    // Tab from last button wraps to first button (Skip tour)
+    await act(async () => {
+      await Promise.resolve();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(skipBtn);
+
+    // Shift+Tab from first button wraps back to last button (Next)
+    await act(async () => {
+      await Promise.resolve();
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(nextBtn);
+  });
 });

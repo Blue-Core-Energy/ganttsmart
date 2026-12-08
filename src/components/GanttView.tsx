@@ -16,7 +16,6 @@ import {
   setDetailPanelHostErrorHandler,
   setDetailPanelInitiativeMap,
   setDetailPanelProjectMap,
-  setDetailPanelProjectSelectHandler,
   setDetailPanelScopeSelectHandler,
   setDetailPanelTaskMap,
   setRemoveRelationHandler,
@@ -149,7 +148,6 @@ export default function GanttView({
     timeScale,
     filters,
     setFilters,
-    selectProject,
     refresh,
     zoomIn,
     zoomOut,
@@ -528,13 +526,11 @@ export default function GanttView({
   }, [allKnownTasks, rows]);
 
   useEffect(() => {
-    setDetailPanelProjectSelectHandler(selectProject);
     setDetailPanelScopeSelectHandler(selectScope);
     return () => {
-      setDetailPanelProjectSelectHandler(null);
       setDetailPanelScopeSelectHandler(null);
     };
-  }, [selectProject, selectScope]);
+  }, [selectScope]);
 
   useEffect(() => {
     closeDetailPanel();

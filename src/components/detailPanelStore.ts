@@ -1,75 +1,25 @@
 import type { ActiveScope, DayOff, DetailPanelItem, InitiativeNode, ProjectNode, Task } from '@/types';
-import { cancelPendingMilestoneToDetailTimer, clearPendingMilestonePanelOpen } from './milestonePanelStore';
+import { createContextSubscriptions, createPanelHost } from './panelHostStore';
 
 export type { DetailPanelItem };
 
-let globalOpenPanel: ((item: DetailPanelItem) => void) | null = null;
-let globalClosePanel: (() => void) | null = null;
-let hostCount = 0;
-let hostFailed = false;
-let globalHostErrorHandler: (() => void) | null = null;
-let pendingOpenItem: DetailPanelItem | null = null;
+const contextSubs = createContextSubscriptions();
+const host = createPanelHost<[item: DetailPanelItem]>();
+
 let globalRemoveRelation: ((sourceId: string, targetId: string) => Promise<void>) | null = null;
 let globalTaskMap: Map<string, Task> = new Map();
 let globalProjectMap: Map<string, ProjectNode> = new Map();
 let globalInitiativeMap: Map<string, InitiativeNode> = new Map();
-let globalSelectProject: ((projectId: string) => void) | null = null;
 let globalSelectScope: ((scope: ActiveScope) => void) | null = null;
 let globalDaysOff: DayOff[] = [];
 let globalAllowExternalEdits = false;
 let globalToggleExternalEdits: ((allow: boolean) => void) | null = null;
-const contextListeners = new Set<() => void>();
 
-function notifyContextListeners() {
-  for (const listener of contextListeners) listener();
-}
-
-export function subscribeDetailPanelContext(listener: () => void): () => void {
-  contextListeners.add(listener);
-  return () => contextListeners.delete(listener);
-}
-
-export function mountDetailPanelHost(): () => void {
-  hostCount += 1;
-  hostFailed = false;
-  let mounted = true;
-  return () => {
-    if (!mounted) return;
-    mounted = false;
-    hostCount = Math.max(0, hostCount - 1);
-    if (hostCount === 0) {
-      pendingOpenItem = null;
-    }
-  };
-}
-
-export function resetDetailPanelHost(options?: { failed?: boolean }): void {
-  hostCount = 0;
-  pendingOpenItem = null;
-  globalOpenPanel = null;
-  globalClosePanel = null;
-  hostFailed = Boolean(options?.failed);
-}
-
-export function setDetailPanelHostErrorHandler(handler: (() => void) | null): void {
-  globalHostErrorHandler = handler;
-}
-
-export function registerDetailPanelHandlers(
-  open: ((item: DetailPanelItem) => void) | null,
-  close: (() => void) | null,
-): void {
-  globalOpenPanel = open;
-  globalClosePanel = close;
-  if (open) {
-    hostFailed = false;
-  }
-  if (open && pendingOpenItem) {
-    const queued = pendingOpenItem;
-    pendingOpenItem = null;
-    open(queued);
-  }
-}
+export const subscribeDetailPanelContext = contextSubs.subscribe;
+export const mountDetailPanelHost = host.mountHost;
+export const resetDetailPanelHost = host.resetHost;
+export const setDetailPanelHostErrorHandler = host.setHostErrorHandler;
+export const registerDetailPanelHandlers = host.registerHandlers;
 
 export function setDetailPanelTaskMap(tasks: Task[]): void {
   const map = new Map<string, Task>();
@@ -77,7 +27,7 @@ export function setDetailPanelTaskMap(tasks: Task[]): void {
     map.set(t.id, t);
   }
   globalTaskMap = map;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelTask(id: string): Task | undefined {
@@ -90,7 +40,7 @@ export function setDetailPanelProjectMap(projects: ProjectNode[]): void {
     map.set(p.id, p);
   }
   globalProjectMap = map;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelProject(id: string): ProjectNode | undefined {
@@ -103,7 +53,7 @@ export function setDetailPanelInitiativeMap(initiatives: InitiativeNode[]): void
     map.set(i.id, i);
   }
   globalInitiativeMap = map;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelInitiative(id: string): InitiativeNode | undefined {
@@ -122,18 +72,9 @@ export function getDetailPanelAllInitiatives(): InitiativeNode[] {
   return [...globalInitiativeMap.values()];
 }
 
-export function setDetailPanelProjectSelectHandler(handler: ((projectId: string) => void) | null): void {
-  globalSelectProject = handler;
-  notifyContextListeners();
-}
-
-export function getDetailPanelProjectSelectHandler(): ((projectId: string) => void) | null {
-  return globalSelectProject;
-}
-
 export function setDetailPanelScopeSelectHandler(handler: ((scope: ActiveScope) => void) | null): void {
   globalSelectScope = handler;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelScopeSelectHandler(): ((scope: ActiveScope) => void) | null {
@@ -143,7 +84,7 @@ export function getDetailPanelScopeSelectHandler(): ((scope: ActiveScope) => voi
 export function setDetailPanelExternalEditState(allow: boolean, toggle: ((allow: boolean) => void) | null): void {
   globalAllowExternalEdits = allow;
   globalToggleExternalEdits = toggle;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelExternalEditState(): {
@@ -158,34 +99,19 @@ export function getDetailPanelExternalEditState(): {
 
 export function setDetailPanelDaysOff(entries: DayOff[]): void {
   globalDaysOff = entries;
-  notifyContextListeners();
+  contextSubs.notify();
 }
 
 export function getDetailPanelDaysOff(): DayOff[] {
   return globalDaysOff;
 }
 
-export function clearPendingDetailPanelOpen(): void {
-  pendingOpenItem = null;
-}
-
 export function openDetailPanel(target: Task | DetailPanelItem): void {
   const item: DetailPanelItem = 'kind' in target && 'data' in target ? target : { kind: 'issue', data: target };
-  clearPendingMilestonePanelOpen();
-  cancelPendingMilestoneToDetailTimer();
-  if (globalOpenPanel) {
-    globalOpenPanel(item);
-  } else if (hostCount > 0) {
-    pendingOpenItem = item;
-  } else if (hostFailed) {
-    globalHostErrorHandler?.();
-  }
+  host.open(item);
 }
 
-export function closeDetailPanel(): void {
-  pendingOpenItem = null;
-  globalClosePanel?.();
-}
+export const closeDetailPanel = host.close;
 
 export function setRemoveRelationHandler(
   handler: ((sourceId: string, targetId: string) => Promise<void>) | null,
