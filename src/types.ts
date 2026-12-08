@@ -121,7 +121,7 @@ export interface ProjectNode {
   completedAt?: string;
 }
 
-export type RowKind = 'initiative' | 'project' | 'issue';
+type RowKind = 'initiative' | 'project' | 'issue';
 
 export interface GanttRowItem {
   /** Path-qualified UI key so shared projects under two sub-initiatives never collide */

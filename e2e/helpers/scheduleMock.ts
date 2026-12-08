@@ -1,6 +1,6 @@
 import type { Route } from '@playwright/test';
 
-export interface MockScheduleComment {
+interface MockScheduleComment {
   id: string;
   body: string;
   createdAt: string;

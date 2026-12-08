@@ -4,19 +4,18 @@ import { LinearReauthRequired, type LinearOAuth } from './oauth.js';
 /** Refresh when the access token has less than this long left. */
 const REFRESH_MARGIN_MS = 5 * 60_000;
 
-export interface TokenSnapshot {
+interface TokenSnapshot {
   accessToken: string;
   refreshToken: string | null;
 }
 
 export interface TokenService {
   /**
-   * The user's Linear access token, refreshed first if it expires within 5 minutes or
-   * `forceRefresh` is set. Throws LinearReauthRequired (after clearing the stored tokens) when the
-   * user is not connected or Linear rejected the refresh token; other failures are plain Errors
-   * and leave the stored tokens alone.
+   * The user's Linear access and refresh tokens, refreshed first if the access token expires
+   * within 5 minutes or `forceRefresh` is set. Throws LinearReauthRequired (after clearing the
+   * stored tokens) when the user is not connected or Linear rejected the refresh token; other
+   * failures are plain Errors and leave the stored tokens alone.
    */
-  getAccessToken(sub: string, opts?: { forceRefresh?: boolean; rejectedToken?: string }): Promise<string>;
   getTokenSnapshot(sub: string, opts?: { forceRefresh?: boolean; rejectedToken?: string }): Promise<TokenSnapshot>;
 }
 
@@ -77,11 +76,6 @@ export function createTokenService(deps: { store: Store; oauth: LinearOAuth; now
   }
 
   const service: TokenService = {
-    async getAccessToken(sub, opts) {
-      const snapshot = await service.getTokenSnapshot(sub, opts);
-      return snapshot.accessToken;
-    },
-
     async getTokenSnapshot(sub, opts) {
       const pending = inFlight.get(sub);
       if (pending) {

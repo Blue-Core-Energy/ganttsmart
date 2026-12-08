@@ -1,8 +1,8 @@
 import type { ActiveScope, InitiativeNode, Project, ProjectNode } from '@/types';
 
-export const PROJECT_QUERY_PARAM = 'project';
-export const INITIATIVE_QUERY_PARAM = 'initiative';
-export const SCOPE_QUERY_PARAM = 'scope';
+const PROJECT_QUERY_PARAM = 'project';
+const INITIATIVE_QUERY_PARAM = 'initiative';
+const SCOPE_QUERY_PARAM = 'scope';
 
 /** Read and trim the `?project=` query parameter from a search string. */
 export function readProjectParam(search: string): string | null {

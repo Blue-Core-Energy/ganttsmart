@@ -15,8 +15,6 @@ const mockLinear = vi.hoisted(() => ({
   fetchIssues: vi.fn(),
   fetchWorkflowStates: vi.fn(),
   fetchAssignableUsers: vi.fn(),
-  fetchProjectExternalLinks: vi.fn(),
-  createProjectExternalLink: vi.fn(),
   fetchEntityExternalLinks: vi.fn(),
   createEntityExternalLink: vi.fn(),
   updateIssueDueDate: vi.fn(),
@@ -51,8 +49,6 @@ vi.mock('@/api/linear', async (importOriginal) => {
     fetchIssues: mockLinear.fetchIssues,
     fetchWorkflowStates: mockLinear.fetchWorkflowStates,
     fetchAssignableUsers: mockLinear.fetchAssignableUsers,
-    fetchProjectExternalLinks: mockLinear.fetchProjectExternalLinks,
-    createProjectExternalLink: mockLinear.createProjectExternalLink,
     fetchEntityExternalLinks: mockLinear.fetchEntityExternalLinks,
     createEntityExternalLink: mockLinear.createEntityExternalLink,
     updateIssueDueDate: mockLinear.updateIssueDueDate,
@@ -210,7 +206,6 @@ describe('useLinearData unified mutations and undo', () => {
     mockLinear.fetchProjectDirectory.mockResolvedValue([]);
     mockLinear.fetchProjectStatuses.mockResolvedValue([]);
     mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
-    mockLinear.fetchProjectExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
     mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
     mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
     mockLinear.fetchAssignableUsers.mockResolvedValue([
@@ -3617,7 +3612,6 @@ describe('IT-196 useLinearData hardening', () => {
     mockLinear.fetchProjectDirectory.mockResolvedValue([]);
     mockLinear.fetchProjectStatuses.mockResolvedValue([]);
     mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
-    mockLinear.fetchProjectExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
     mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
     mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
     mockLinear.fetchAssignableUsers.mockResolvedValue([]);

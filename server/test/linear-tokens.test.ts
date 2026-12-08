@@ -59,12 +59,12 @@ const old = (expiresInMs: number | null): LinearTokens => ({
   expiresAt: expiresInMs === null ? null : NOW + expiresInMs,
 });
 
-describe('createTokenService.getAccessToken', () => {
+describe('createTokenService.getTokenSnapshot', () => {
   it('returns a fresh token without calling Linear', async () => {
     const { oauth, refreshTokensSeen } = stubLinear();
     const store = await storeWith(old(60 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('access-0');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('access-0');
     expect(refreshTokensSeen).toEqual([]);
   });
 
@@ -72,7 +72,7 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth, refreshTokensSeen } = stubLinear();
     const store = await storeWith(old(null));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('access-0');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('access-0');
     expect(refreshTokensSeen).toEqual([]);
   });
 
@@ -80,7 +80,7 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth, refreshTokensSeen } = stubLinear();
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('access-1');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('access-1');
     expect(refreshTokensSeen).toEqual(['refresh-0']);
     await expect(store.getTokens(SUB)).resolves.toEqual({
       accessToken: 'access-1',
@@ -93,7 +93,7 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth, refreshTokensSeen } = stubLinear();
     const store = await storeWith(old(60 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB, { forceRefresh: true })).resolves.toBe('access-1');
+    expect((await tokens.getTokenSnapshot(SUB, { forceRefresh: true })).accessToken).toBe('access-1');
     expect(refreshTokensSeen).toEqual(['refresh-0']);
     expect((await store.getTokens(SUB))?.refreshToken).toBe('refresh-1');
   });
@@ -102,7 +102,7 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth } = stubLinear(() => ({ status: 400, body: { error: 'invalid_grant' } }));
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
+    await expect(tokens.getTokenSnapshot(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
     await expect(store.getTokens(SUB)).resolves.toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('createTokenService.getAccessToken', () => {
     });
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('access-1');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('access-1');
     expect(refreshTokensSeen).toEqual(['refresh-0']);
     await expect(store.getTokens(SUB)).resolves.toEqual(rotated);
   });
@@ -137,7 +137,7 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth } = stubLinear(() => reply);
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    const err = await tokens.getAccessToken(SUB).catch((e: unknown) => e);
+    const err = await tokens.getTokenSnapshot(SUB).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(LinearReauthRequired);
     await expect(store.getTokens(SUB)).resolves.toEqual(old(4 * MINUTE));
@@ -147,14 +147,14 @@ describe('createTokenService.getAccessToken', () => {
     const { oauth } = stubLinear();
     const store = await storeWith(null);
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
+    await expect(tokens.getTokenSnapshot(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
   });
 
   it('throws LinearReauthRequired and clears the store when an expiring token has no refresh token', async () => {
     const { oauth, refreshTokensSeen } = stubLinear();
     const store = await storeWith({ ...old(4 * MINUTE), refreshToken: null });
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
+    await expect(tokens.getTokenSnapshot(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
     await expect(store.getTokens(SUB)).resolves.toBeNull();
     expect(refreshTokensSeen).toEqual([]);
   });
@@ -176,7 +176,7 @@ describe('createTokenService.getAccessToken', () => {
       },
     };
     const tokens = createTokenService({ store, oauth, now: () => NOW });
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('fresh-access');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('fresh-access');
     expect((await store.getTokens(SUB))?.accessToken).toBe('fresh-access');
   });
 
@@ -185,12 +185,12 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    const results = await Promise.all([tokens.getAccessToken(SUB), tokens.getAccessToken(SUB)]);
+    const results = await Promise.all([tokens.getTokenSnapshot(SUB), tokens.getTokenSnapshot(SUB)]);
 
     const stored = await store.getTokens(SUB);
     expect(stored?.accessToken).toMatch(/^access-[1-9]$/);
     expect(stored?.refreshToken).toBe(stored?.accessToken.replace('access', 'refresh'));
-    for (const token of results) expect(token).toMatch(/^access-[1-9]$/);
+    for (const snap of results) expect(snap.accessToken).toMatch(/^access-[1-9]$/);
   });
 
   it('two service instances sharing a store converge on one rotated set', async () => {
@@ -201,13 +201,13 @@ describe('createTokenService.getAccessToken', () => {
     const a = createTokenService({ store, oauth, now: () => NOW });
     const b = createTokenService({ store, oauth, now: () => NOW });
 
-    const results = await Promise.all([a.getAccessToken(SUB), b.getAccessToken(SUB)]);
+    const results = await Promise.all([a.getTokenSnapshot(SUB), b.getTokenSnapshot(SUB)]);
 
     expect(refreshTokensSeen).toEqual(['refresh-0', 'refresh-0']);
     const stored = await store.getTokens(SUB);
     expect(stored?.refreshToken).toBe(stored?.accessToken.replace('access', 'refresh'));
     // Both callers use the winner's access token.
-    expect(results).toEqual([stored?.accessToken, stored?.accessToken]);
+    expect(results.map((r) => r.accessToken)).toEqual([stored?.accessToken, stored?.accessToken]);
   });
 
   it('shares one in-flight refresh between concurrent calls in the same process', async () => {
@@ -215,10 +215,10 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    const results = await Promise.all([tokens.getAccessToken(SUB), tokens.getAccessToken(SUB)]);
+    const results = await Promise.all([tokens.getTokenSnapshot(SUB), tokens.getTokenSnapshot(SUB)]);
 
     expect(refreshTokensSeen).toEqual(['refresh-0']);
-    expect(results).toEqual(['access-1', 'access-1']);
+    expect(results.map((r) => r.accessToken)).toEqual(['access-1', 'access-1']);
   });
 
   it('does not share an in-flight refresh across users', async () => {
@@ -227,7 +227,7 @@ describe('createTokenService.getAccessToken', () => {
     await store.saveTokens('other', EMAIL, { ...old(4 * MINUTE), refreshToken: 'refresh-other' });
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await Promise.all([tokens.getAccessToken(SUB), tokens.getAccessToken('other')]);
+    await Promise.all([tokens.getTokenSnapshot(SUB), tokens.getTokenSnapshot('other')]);
 
     expect(refreshTokensSeen.sort()).toEqual(['refresh-0', 'refresh-other']);
   });
@@ -255,7 +255,7 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    const inFlight = tokens.getAccessToken(SUB);
+    const inFlight = tokens.getTokenSnapshot(SUB);
     // User disconnects while refresh is in-flight:
     await store.clearTokens(SUB);
 
@@ -284,13 +284,13 @@ describe('createTokenService.getAccessToken', () => {
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
     // Call 1 starts an in-flight refresh that yields access-1:
-    const call1 = tokens.getAccessToken(SUB);
+    const call1 = tokens.getTokenSnapshot(SUB);
     // Call 2 joins the in-flight refresh but has rejectedToken: 'access-1':
-    const call2 = tokens.getAccessToken(SUB, { forceRefresh: true, rejectedToken: 'access-1' });
+    const call2 = tokens.getTokenSnapshot(SUB, { forceRefresh: true, rejectedToken: 'access-1' });
 
     const [res1, res2] = await Promise.all([call1, call2]);
-    expect(res1).toBe('access-1');
-    expect(res2).toBe('access-2');
+    expect(res1.accessToken).toBe('access-1');
+    expect(res2.accessToken).toBe('access-2');
     expect(callCount).toBe(2);
   });
 
@@ -308,7 +308,7 @@ describe('createTokenService.getAccessToken', () => {
     });
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await expect(tokens.getAccessToken(SUB)).resolves.toBe('access-reconnected');
+    expect((await tokens.getTokenSnapshot(SUB)).accessToken).toBe('access-reconnected');
     await expect(store.getTokens(SUB)).resolves.toEqual(reconnected);
   });
 
@@ -317,7 +317,7 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(60 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await expect(tokens.getAccessToken(SUB, { rejectedToken: 'access-0' })).resolves.toBe('access-1');
+    expect((await tokens.getTokenSnapshot(SUB, { rejectedToken: 'access-0' })).accessToken).toBe('access-1');
     expect(refreshTokensSeen).toEqual(['refresh-0']);
   });
 
@@ -326,7 +326,7 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(60 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await expect(tokens.getAccessToken(SUB, { rejectedToken: 'something-else' })).resolves.toBe('access-0');
+    expect((await tokens.getTokenSnapshot(SUB, { rejectedToken: 'something-else' })).accessToken).toBe('access-0');
     expect(refreshTokensSeen).toEqual([]);
   });
 
@@ -346,15 +346,15 @@ describe('createTokenService.getAccessToken', () => {
     const store = await storeWith(old(4 * MINUTE));
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    const first = tokens.getAccessToken(SUB);
+    const first = tokens.getTokenSnapshot(SUB);
     const waiters = Array.from({ length: 4 }, () =>
-      tokens.getAccessToken(SUB, { forceRefresh: true, rejectedToken: 'access-1' }),
+      tokens.getTokenSnapshot(SUB, { forceRefresh: true, rejectedToken: 'access-1' }),
     );
 
     const results = await Promise.all([first, ...waiters]);
-    expect(results[0]).toBe('access-1');
+    expect(results[0].accessToken).toBe('access-1');
     // One retry refresh is shared by every waiter instead of a chain of N refreshes.
-    for (const token of results.slice(1)) expect(token).toBe('access-2');
+    for (const snap of results.slice(1)) expect(snap.accessToken).toBe('access-2');
     expect(callCount).toBe(2);
   });
 
@@ -377,7 +377,7 @@ describe('createTokenService.getAccessToken', () => {
     };
     const tokens = createTokenService({ store, oauth, now: () => NOW });
 
-    await expect(tokens.getAccessToken(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
+    await expect(tokens.getTokenSnapshot(SUB)).rejects.toBeInstanceOf(LinearReauthRequired);
     expect(clearSpy).toEqual([]);
     await expect(base.getTokens(SUB)).resolves.toEqual(reconnected);
   });

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
-export type Theme = ThemePreference;
 
 const STORAGE_KEY = 'gantt_theme';
 const COLOR_SCHEME_QUERY = '(prefers-color-scheme: dark)';

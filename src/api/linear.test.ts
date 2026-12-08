@@ -40,15 +40,14 @@ import {
   createEntityExternalLink,
   createFeedbackIssue,
   createIssueRelation,
-  createProjectExternalLink,
   FeedbackTargetNotFoundError,
   clearAssignableUsersCache,
   DebounceCancelled,
   debouncedApiCall,
   fetchAssignableUsers,
+  fetchEntityExternalLinks,
   fetchIssueByIdentifier,
   fetchIssues,
-  fetchProjectExternalLinks,
   fetchProjects,
   fetchWorkflowStates,
   findActiveExternalLink,
@@ -1440,7 +1439,7 @@ describe('Linear project external links', () => {
     linearRequestMock.mockReset();
   });
 
-  it('fetchProjectExternalLinks returns project url and filters out archived links', async () => {
+  it('fetchEntityExternalLinks returns project url and filters out archived links', async () => {
     linearRequestMock.mockResolvedValueOnce(
       jsonResponse({
         project: {
@@ -1465,7 +1464,7 @@ describe('Linear project external links', () => {
       }),
     );
 
-    const result = await fetchProjectExternalLinks('tok', 'proj-2');
+    const result = await fetchEntityExternalLinks('tok', { kind: 'project', id: 'proj-2' });
     expect(result).toEqual({
       url: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
       externalLinks: [
@@ -1479,7 +1478,7 @@ describe('Linear project external links', () => {
     });
   });
 
-  it('createProjectExternalLink creates a new link when none exists for the target URL', async () => {
+  it('createEntityExternalLink creates a new link when none exists for the target URL', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
     linearRequestMock.mockImplementation(
       (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
@@ -1529,7 +1528,7 @@ describe('Linear project external links', () => {
       },
     );
 
-    const res = await createProjectExternalLink('tok', 'proj-2', 'https://gantt.example.com');
+    const res = await createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
     expect(res).toEqual({
       created: true,
       projectUrl: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
@@ -1550,7 +1549,7 @@ describe('Linear project external links', () => {
     });
   });
 
-  it('createProjectExternalLink avoids duplicate creation when an active link with the same URL exists', async () => {
+  it('createEntityExternalLink avoids duplicate creation when an active link with the same URL exists', async () => {
     linearRequestMock.mockResolvedValueOnce(
       jsonResponse({
         project: {
@@ -1569,7 +1568,7 @@ describe('Linear project external links', () => {
       }),
     );
 
-    const res = await createProjectExternalLink('tok', 'proj-2', 'https://gantt.example.com');
+    const res = await createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
     expect(res).toEqual({
       created: false,
       projectUrl: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
@@ -1583,7 +1582,7 @@ describe('Linear project external links', () => {
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
   });
 
-  it('createProjectExternalLink throws when entityExternalLinkCreate returns success: false', async () => {
+  it('createEntityExternalLink throws when entityExternalLinkCreate returns success: false', async () => {
     linearRequestMock
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1596,9 +1595,9 @@ describe('Linear project external links', () => {
         }),
       );
 
-    await expect(createProjectExternalLink('tok', 'proj-2', 'https://gantt.example.com')).rejects.toThrow(
-      'Could not create external link on Linear project',
-    );
+    await expect(
+      createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com'),
+    ).rejects.toThrow('Could not create external link on Linear project');
   });
 
   it('findActiveExternalLink ignores archived links and matches normalized URLs', () => {

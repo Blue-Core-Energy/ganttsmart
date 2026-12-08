@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom';
 import { computePopoverPosition } from '@/utils/popoverPosition';
 
-export interface InfoTooltipTriggerProps {
+interface InfoTooltipTriggerProps {
   ref: (el: HTMLElement | null) => void;
   'aria-describedby'?: string;
   onMouseEnter: () => void;

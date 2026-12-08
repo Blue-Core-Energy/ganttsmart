@@ -11,7 +11,7 @@ import {
 import { isTaskDone } from './tasks';
 
 /** Matches the server's limits (server/src/routes/daysOff.ts). */
-export const MAX_DAY_OFF_LABEL_LENGTH = 200;
+const MAX_DAY_OFF_LABEL_LENGTH = 200;
 export const MAX_DAY_OFF_RANGE_DAYS = 366;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

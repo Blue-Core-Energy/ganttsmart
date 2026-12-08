@@ -7,7 +7,7 @@ const MONTH_DAY_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
 const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 const MONTH_SHORT_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
-export function formatDate(dateStr: string): string {
+function formatDate(dateStr: string): string {
   return MONTH_DAY_FORMATTER.format(parseIsoLocal(dateStr));
 }
 
