@@ -811,8 +811,6 @@ describe('Header Legend popover (IT-210)', () => {
 
     const labelSpan = legendBtn?.querySelector('span');
     expect(labelSpan?.textContent).toBe('Legend');
-    expect(labelSpan?.className).toContain('hidden');
-    expect(labelSpan?.className).toContain('sm:inline');
   });
 
   it('opens Legend AnchoredPopover on click, dismisses on Escape with focus return, and closes on outside click', async () => {

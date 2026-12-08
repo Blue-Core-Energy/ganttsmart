@@ -620,7 +620,7 @@ export default function FeedbackDialog({ initialType, linearToken, projectName, 
                 </div>
               )}
 
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-border-primary">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-primary">
                 <a
                   href={config.projectUrl}
                   target="_blank"

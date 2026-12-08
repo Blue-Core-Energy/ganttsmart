@@ -403,7 +403,7 @@ export default memo(function Header({
           className={showLegend ? `${ghostBtn} bg-bg-hover text-text-primary` : ghostBtn}
         >
           <HelpCircleIcon />
-          <span className="hidden sm:inline">Legend</span>
+          <span>Legend</span>
         </button>
 
         {showLegend && (
