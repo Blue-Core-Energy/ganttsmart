@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
 import {
   blockFonts,
+  bootApp,
   createScheduleMock,
+  gqlIssue,
+  gqlProject,
   isoOffsetDays,
   localOffsetDate,
   mockDaysOffApi,
+  mockLinearGraphql,
   startTagOffsetDays,
   trackErrors,
 } from './helpers/index.js';
@@ -24,177 +28,80 @@ test.describe('GanttSmart GCP app', () => {
     const stateUpdates: Array<{ id: string; stateId: string }> = [];
     let failNextUpdate = false;
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: { id?: string; stateId?: string; teamId?: string };
-      } | null;
-      const query = payload?.query ?? '';
-      if (await defaultScheduleMock.handle(route, payload)) return;
-
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } },
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            startDate: isoOffsetDays(-5),
+            targetDate: isoOffsetDays(15),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Design valve manifold',
+                description: `${startTagOffsetDays(-2)}\nManifold details`,
+                dueDate: isoOffsetDays(5),
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'ENG-102',
+                title: 'Verify telemetry',
+                description: `${startTagOffsetDays(0)}\nTelemetry details`,
+                dueDate: isoOffsetDays(7),
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                assignee: { name: 'Nate Jones' },
+                team: { id: 'team-2' },
+              }),
+            ],
           }),
-        });
-        return;
-      }
-
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Demo Project',
-                startDate: isoOffsetDays(-5),
-                targetDate: isoOffsetDays(15),
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [
-                    {
-                      id: 'uuid-1',
-                      identifier: 'ENG-101',
-                      title: 'Design valve manifold',
-                      description: `${startTagOffsetDays(-2)}\nManifold details`,
-                      dueDate: isoOffsetDays(5),
-                      url: 'https://linear.app/bluecoreenergy/issue/ENG-101',
-                      priority: 2,
-                      state: { name: 'In Progress', type: 'started' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-1' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-2',
-                      identifier: 'ENG-102',
-                      title: 'Verify telemetry',
-                      description: `${startTagOffsetDays(0)}\nTelemetry details`,
-                      dueDate: isoOffsetDays(7),
-                      url: 'https://linear.app/bluecoreenergy/issue/ENG-102',
-                      priority: 3,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Nate Jones' },
-                      team: { id: 'team-2' },
-                      projectMilestone: null,
-                    },
-                  ],
-                },
-                doneIssues: { nodes: [] },
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issues: { nodes: [] } } }),
-        });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        const teamId = payload?.variables?.teamId;
-        expect(query).toContain('$teamId: ID!');
-        if (teamId === 'team-2') {
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              data: {
-                workflowStates: {
-                  nodes: [
-                    { id: 'st2-todo', name: 'Todo', type: 'unstarted', position: 0 },
-                    { id: 'st2-prog', name: 'Working', type: 'started', position: 0 },
-                    { id: 'st2-done', name: 'Shipped', type: 'completed', position: 0 },
-                  ],
-                },
-              },
-            }),
-          });
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: ({ query, variables }) => {
+          const teamId = variables['teamId'];
+          expect(query).toContain('$teamId: ID!');
+          if (teamId === 'team-2') {
+            return {
               workflowStates: {
                 nodes: [
-                  { id: 'st-dup', name: 'Duplicate', type: 'duplicate', position: 0 },
-                  { id: 'st-done', name: 'Done', type: 'completed', position: 0 },
-                  { id: 'st-can', name: 'Canceled', type: 'canceled', position: 0 },
-                  { id: 'st-prog', name: 'In Progress', type: 'started', position: 0 },
-                  { id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 },
-                  { id: 'st-back', name: 'Backlog', type: 'backlog', position: 0 },
+                  { id: 'st2-todo', name: 'Todo', type: 'unstarted', position: 0 },
+                  { id: 'st2-prog', name: 'Working', type: 'started', position: 0 },
+                  { id: 'st2-done', name: 'Shipped', type: 'completed', position: 0 },
                 ],
               },
+            };
+          }
+          return {
+            workflowStates: {
+              nodes: [
+                { id: 'st-dup', name: 'Duplicate', type: 'duplicate', position: 0 },
+                { id: 'st-done', name: 'Done', type: 'completed', position: 0 },
+                { id: 'st-can', name: 'Canceled', type: 'canceled', position: 0 },
+                { id: 'st-prog', name: 'In Progress', type: 'started', position: 0 },
+                { id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 },
+                { id: 'st-back', name: 'Backlog', type: 'backlog', position: 0 },
+              ],
             },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('issueUpdate')) {
-        if (failNextUpdate) {
-          failNextUpdate = false;
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({ errors: [{ message: 'Permission denied' }] }),
+          };
+        },
+        issueUpdate: ({ variables, replyError }) => {
+          if (failNextUpdate) {
+            failNextUpdate = false;
+            return replyError('Permission denied', 200);
+          }
+          stateUpdates.push({
+            id: typeof variables['id'] === 'string' ? variables['id'] : '',
+            stateId: typeof variables['stateId'] === 'string' ? variables['stateId'] : '',
           });
-          return;
-        }
-        stateUpdates.push({
-          id: payload?.variables?.id ?? '',
-          stateId: payload?.variables?.stateId ?? '',
-        });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+          return { issueUpdate: { success: true } };
+        },
+      },
     });
 
     await page.goto('/app');
@@ -279,108 +186,58 @@ test.describe('GanttSmart GCP app', () => {
     let projectLoads = 0;
     let failNextUpdate = false;
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      if (await defaultScheduleMock.handle(route, payload)) return;
-      const query = payload?.query ?? '';
-      const respond = (data: unknown) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-      if (query.includes('projects(')) {
-        await respond({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        projectLoads++;
-        await respond({
-          project: {
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () => {
+          projectLoads++;
+          return gqlProject({
             name: 'Demo Project',
             startDate: isoOffsetDays(-10),
             targetDate: isoOffsetDays(20),
-            projectMilestones: { nodes: [] },
-            issues: {
-              nodes: [
-                {
-                  id: 'uuid-1',
-                  identifier: 'ENG-101',
-                  title: 'Design valve manifold',
-                  description: `${startTagOffsetDays(-2)}\nManifold details`,
-                  dueDate: isoOffsetDays(5),
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-101',
-                  priority: 2,
-                  state: { name: 'In Progress', type: 'started' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { id: 'user-andrew', name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                },
-                {
-                  id: 'uuid-2',
-                  identifier: 'ENG-102',
-                  title: 'Pressure test rig',
-                  description: `${startTagOffsetDays(1)}\nTest details`,
-                  dueDate: isoOffsetDays(9),
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-102',
-                  priority: 3,
-                  state: { name: 'Todo', type: 'unstarted' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { id: 'user-nate', name: 'Nate Jones' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                },
-              ],
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Design valve manifold',
+                description: `${startTagOffsetDays(-2)}\nManifold details`,
+                dueDate: isoOffsetDays(5),
+                assignee: { id: 'user-andrew', name: 'Andrew Phillips' },
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'ENG-102',
+                title: 'Pressure test rig',
+                description: `${startTagOffsetDays(1)}\nTest details`,
+                dueDate: isoOffsetDays(9),
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                assignee: { id: 'user-nate', name: 'Nate Jones' },
+              }),
+            ],
+          });
+        },
+        teamMembers: ({ variables }) => {
+          expect(variables['teamId']).toBe('team-1');
+          return {
+            team: {
+              members: {
+                nodes: [
+                  { id: 'user-priya', name: 'Priya Shah', displayName: 'priya', active: true },
+                  { id: 'user-nate', name: 'Nate Jones', displayName: 'nate', active: true },
+                  { id: 'user-gone', name: 'Dana Departed', displayName: 'dana', active: false },
+                  { id: 'user-andrew', name: 'Andrew Phillips', displayName: 'andrew', active: true },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
             },
-            doneIssues: { nodes: [] },
-          },
-        });
-        return;
-      }
-
-      if (query.includes('members(')) {
-        expect(payload?.variables?.['teamId']).toBe('team-1');
-        await respond({
-          team: {
-            members: {
-              nodes: [
-                { id: 'user-priya', name: 'Priya Shah', displayName: 'priya', active: true },
-                { id: 'user-nate', name: 'Nate Jones', displayName: 'nate', active: true },
-                { id: 'user-gone', name: 'Dana Departed', displayName: 'dana', active: false },
-                { id: 'user-andrew', name: 'Andrew Phillips', displayName: 'andrew', active: true },
-              ],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await respond({ issues: { nodes: [] } });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await respond({
+          };
+        },
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
           workflowStates: {
             nodes: [
               { id: 'st-dup', name: 'Duplicate', type: 'duplicate', position: 0 },
@@ -391,26 +248,16 @@ test.describe('GanttSmart GCP app', () => {
               { id: 'st-back', name: 'Backlog', type: 'backlog', position: 0 },
             ],
           },
-        });
-        return;
-      }
-
-      if (query.includes('issueUpdate')) {
-        if (failNextUpdate) {
-          failNextUpdate = false;
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({ errors: [{ message: 'Permission denied' }] }),
-          });
-          return;
-        }
-        updates.push(payload?.variables ?? {});
-        await respond({ issueUpdate: { success: true } });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+        }),
+        issueUpdate: ({ variables, replyError }) => {
+          if (failNextUpdate) {
+            failNextUpdate = false;
+            return replyError('Permission denied', 200);
+          }
+          updates.push(variables);
+          return { issueUpdate: { success: true } };
+        },
+      },
     });
 
     await page.goto('/app');
@@ -639,196 +486,93 @@ test.describe('GanttSmart GCP app', () => {
     const errors = trackErrors(page);
     const dueUpdates: Array<{ id: string; dueDate: string }> = [];
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      if (await defaultScheduleMock.handle(route, payload)) return;
-      const query = payload?.query ?? '';
-
-      if (query.includes('InitiativesDirectory')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({
+          projects: {
+            nodes: [
+              { id: 'proj-1', name: 'Commissioning' },
+              { id: 'proj-2', name: 'Controls' },
+            ],
+          },
+        }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Commissioning',
+            startDate: isoOffsetDays(-5),
+            targetDate: isoOffsetDays(20),
+            issues: [
+              gqlIssue({
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                title: 'Run commissioning loop check',
+                description: `${startTagOffsetDays(2)}\nLoop check details`,
+                dueDate: isoOffsetDays(10),
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-2',
+                identifier: 'COMM-102',
+                title: 'Hand over documentation',
+                description: `${startTagOffsetDays(3)}\nHandover details`,
+                dueDate: null,
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+            ],
           }),
-        });
-        return;
-      }
-      if (query.includes('projectStatuses(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { projectStatuses: { nodes: [] } } }),
-        });
-        return;
-      }
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              projects: {
-                nodes: [
-                  { id: 'proj-1', name: 'Commissioning' },
-                  { id: 'proj-2', name: 'Controls' },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Commissioning',
-                startDate: isoOffsetDays(-5),
-                targetDate: isoOffsetDays(20),
-                projectMilestones: { nodes: [] },
-                issues: {
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                relations: {
                   nodes: [
                     {
-                      id: 'uuid-comm-1',
-                      identifier: 'COMM-101',
-                      title: 'Run commissioning loop check',
-                      description: `${startTagOffsetDays(2)}\nLoop check details`,
-                      dueDate: isoOffsetDays(10),
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-101',
-                      priority: 2,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-2',
-                      identifier: 'COMM-102',
-                      title: 'Hand over documentation',
-                      description: `${startTagOffsetDays(3)}\nHandover details`,
-                      dueDate: null,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-102',
-                      priority: 3,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
+                      type: 'blocked_by',
+                      relatedIssue: {
+                        id: 'uuid-ctrl-42',
+                        identifier: 'CTRL-42',
+                        title: 'Wire PLC cabinet',
+                        description: `${startTagOffsetDays(-3)}\nPLC cabinet wiring`,
+                        dueDate: isoOffsetDays(6),
+                        url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
+                        priority: 1,
+                        completedAt: null,
+                        canceledAt: null,
+                        state: { name: 'In Progress', type: 'started' },
+                        assignee: { name: 'Carol Vance' },
+                        team: { id: 'team-ctrl' },
+                        project: { id: 'proj-2', name: 'Controls', targetDate: isoOffsetDays(20) },
+                      },
                     },
                   ],
                 },
-                doneIssues: { nodes: [] },
+                children: { nodes: [] },
               },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  {
-                    id: 'uuid-comm-1',
-                    identifier: 'COMM-101',
-                    relations: {
-                      nodes: [
-                        {
-                          type: 'blocked_by',
-                          relatedIssue: {
-                            id: 'uuid-ctrl-42',
-                            identifier: 'CTRL-42',
-                            title: 'Wire PLC cabinet',
-                            description: `${startTagOffsetDays(-3)}\nPLC cabinet wiring`,
-                            dueDate: isoOffsetDays(6),
-                            url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
-                            priority: 1,
-                            completedAt: null,
-                            canceledAt: null,
-                            state: { name: 'In Progress', type: 'started' },
-                            assignee: { name: 'Carol Vance' },
-                            team: { id: 'team-ctrl' },
-                            project: { id: 'proj-2', name: 'Controls', targetDate: isoOffsetDays(20) },
-                          },
-                        },
-                      ],
-                    },
-                    children: { nodes: [] },
-                  },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('issueUpdate')) {
-        dueUpdates.push({
-          id: typeof payload?.variables?.['id'] === 'string' ? payload.variables['id'] : '',
-          dueDate: typeof payload?.variables?.['dueDate'] === 'string' ? payload.variables['dueDate'] : '',
-        });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+            ],
+          },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        issueUpdate: ({ variables }) => {
+          dueUpdates.push({
+            id: typeof variables['id'] === 'string' ? variables['id'] : '',
+            dueDate: typeof variables['dueDate'] === 'string' ? variables['dueDate'] : '',
+          });
+          return { issueUpdate: { success: true } };
+        },
+      },
     });
 
     // A date in the same calendar month as `base` so the picker shows it without paging
@@ -1019,20 +763,7 @@ test.describe('GanttSmart GCP app', () => {
     const ctrlDue = formatYMD(targetYear, targetMonth, 8);
     const ctrlStart = formatYMD(targetYear, targetMonth, 3);
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-      localStorage.setItem('gantt_columns', JSON.stringify(['id', 'task', 'assignee', 'status', 'start', 'due']));
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
+    await bootApp(page, { columns: ['id', 'task', 'assignee', 'status', 'start', 'due'] });
 
     let comm101Comments = [
       {
@@ -1053,302 +784,170 @@ test.describe('GanttSmart GCP app', () => {
     ];
     let comm101Desc = `start: ${comm101Start}\nLoop check details`;
 
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      const query = payload?.query ?? '';
-      const variables = payload?.variables ?? {};
-
-      if (query.includes('InitiativesDirectory')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({ projectStatuses: { nodes: [] } }),
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({
+          projects: {
+            nodes: [
+              { id: 'proj-1', name: 'Commissioning' },
+              { id: 'proj-2', name: 'Controls' },
+            ],
+          },
+        }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Commissioning',
+            startDate: comm101Start,
+            targetDate: comm102Due,
+            issues: [
+              gqlIssue({
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                title: 'Run commissioning loop check',
+                description: comm101Desc,
+                dueDate: comm101Due,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-2',
+                identifier: 'COMM-102',
+                title: 'Hand over documentation',
+                description: 'Handover details without start tag',
+                dueDate: comm102Due,
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-3',
+                identifier: 'COMM-103',
+                title: 'Calibrate pressure transmitter',
+                description: 'No due date set',
+                dueDate: null,
+                priority: 4,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+            ],
           }),
-        });
-        return;
-      }
-      if (query.includes('projectStatuses(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { projectStatuses: { nodes: [] } } }),
-        });
-        return;
-      }
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              projects: {
-                nodes: [
-                  { id: 'proj-1', name: 'Commissioning' },
-                  { id: 'proj-2', name: 'Controls' },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Commissioning',
-                startDate: comm101Start,
-                targetDate: comm102Due,
-                projectMilestones: { nodes: [] },
-                issues: {
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                relations: {
                   nodes: [
                     {
-                      id: 'uuid-comm-1',
-                      identifier: 'COMM-101',
-                      title: 'Run commissioning loop check',
-                      description: comm101Desc,
-                      dueDate: comm101Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-101',
-                      priority: 2,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-2',
-                      identifier: 'COMM-102',
-                      title: 'Hand over documentation',
-                      description: 'Handover details without start tag',
-                      dueDate: comm102Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-102',
-                      priority: 3,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-3',
-                      identifier: 'COMM-103',
-                      title: 'Calibrate pressure transmitter',
-                      description: 'No due date set',
-                      dueDate: null,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-103',
-                      priority: 4,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
+                      type: 'blocked_by',
+                      relatedIssue: {
+                        id: 'uuid-ctrl-42',
+                        identifier: 'CTRL-42',
+                        title: 'Wire PLC cabinet',
+                        description: `start: ${ctrlStart}\nPLC cabinet wiring`,
+                        dueDate: ctrlDue,
+                        url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
+                        priority: 1,
+                        completedAt: null,
+                        canceledAt: null,
+                        state: { name: 'In Progress', type: 'started' },
+                        assignee: { name: 'Carol Vance' },
+                        team: { id: 'team-ctrl' },
+                        project: { id: 'proj-2', name: 'Controls', targetDate: comm102Due },
+                      },
                     },
                   ],
                 },
-                doneIssues: { nodes: [] },
+                children: { nodes: [] },
               },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: [
+              { id: 'uuid-comm-1', comments: { nodes: comm101Comments } },
+              { id: 'uuid-comm-2', comments: { nodes: comm102Comments } },
+              { id: 'uuid-comm-3', comments: { nodes: comm103Comments } },
+            ],
+          },
+        }),
+        issueSchedule: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const isComm1 = id === 'uuid-comm-1';
+          const isComm3 = id === 'uuid-comm-3';
+          const comments = isComm1 ? comm101Comments : isComm3 ? comm103Comments : comm102Comments;
+          const dueDate = isComm1 ? comm101Due : isComm3 ? null : comm102Due;
+          const description = isComm1
+            ? comm101Desc
+            : isComm3
+              ? 'No due date set'
+              : 'Handover details without start tag';
+          return {
+            issue: {
+              description,
+              dueDate,
+              updatedAt: '2026-01-01T00:00:00Z',
+              comments: { nodes: comments },
             },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  {
-                    id: 'uuid-comm-1',
-                    identifier: 'COMM-101',
-                    relations: {
-                      nodes: [
-                        {
-                          type: 'blocked_by',
-                          relatedIssue: {
-                            id: 'uuid-ctrl-42',
-                            identifier: 'CTRL-42',
-                            title: 'Wire PLC cabinet',
-                            description: `start: ${ctrlStart}\nPLC cabinet wiring`,
-                            dueDate: ctrlDue,
-                            url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
-                            priority: 1,
-                            completedAt: null,
-                            canceledAt: null,
-                            state: { name: 'In Progress', type: 'started' },
-                            assignee: { name: 'Carol Vance' },
-                            team: { id: 'team-ctrl' },
-                            project: { id: 'proj-2', name: 'Controls', targetDate: comm102Due },
-                          },
-                        },
-                      ],
-                    },
-                    children: { nodes: [] },
-                  },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('ScheduleComments')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  { id: 'uuid-comm-1', comments: { nodes: comm101Comments } },
-                  { id: 'uuid-comm-2', comments: { nodes: comm102Comments } },
-                  { id: 'uuid-comm-3', comments: { nodes: comm103Comments } },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('IssueSchedule')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        const isComm1 = id === 'uuid-comm-1';
-        const isComm3 = id === 'uuid-comm-3';
-        const comments = isComm1 ? comm101Comments : isComm3 ? comm103Comments : comm102Comments;
-        const dueDate = isComm1 ? comm101Due : isComm3 ? null : comm102Due;
-        const description = isComm1 ? comm101Desc : isComm3 ? 'No due date set' : 'Handover details without start tag';
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issue: {
-                description,
-                dueDate,
-                updatedAt: '2026-01-01T00:00:00Z',
-                comments: { nodes: comments },
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('commentCreate')) {
-        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
-        const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
-        scheduleCreates.push({ issueId, body });
-        const newComment = {
-          id: `comment-${String(Date.now())}`,
-          body,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        if (issueId === 'uuid-comm-1') comm101Comments.push(newComment);
-        else if (issueId === 'uuid-comm-3') comm103Comments.push(newComment);
-        else comm102Comments.push(newComment);
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { commentCreate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('commentUpdate')) {
-        const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
-        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
-        scheduleUpdates.push({ commentId, body });
-        for (const c of [...comm101Comments, ...comm102Comments, ...comm103Comments]) {
-          if (c.id === commentId) {
-            c.body = body;
-            c.updatedAt = new Date().toISOString();
+          };
+        },
+        commentCreate: ({ variables }) => {
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+          scheduleCreates.push({ issueId, body });
+          const newComment = {
+            id: `comment-${String(Date.now())}`,
+            body,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          if (issueId === 'uuid-comm-1') comm101Comments.push(newComment);
+          else if (issueId === 'uuid-comm-3') comm103Comments.push(newComment);
+          else comm102Comments.push(newComment);
+          return { commentCreate: { success: true } };
+        },
+        commentUpdate: ({ variables }) => {
+          const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          scheduleUpdates.push({ commentId, body });
+          for (const c of [...comm101Comments, ...comm102Comments, ...comm103Comments]) {
+            if (c.id === commentId) {
+              c.body = body;
+              c.updatedAt = new Date().toISOString();
+            }
           }
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { commentUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('commentDelete')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        scheduleDeletes.push({ id });
-        comm101Comments = comm101Comments.filter((c) => c.id !== id);
-        comm102Comments = comm102Comments.filter((c) => c.id !== id);
-        comm103Comments = comm103Comments.filter((c) => c.id !== id);
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { commentDelete: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('issueUpdate')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        const desc = typeof variables['description'] === 'string' ? variables['description'] : '';
-        descUpdates.push({ id, description: desc });
-        if (id === 'uuid-comm-1') comm101Desc = desc;
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('viewer')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { viewer: { id: 'usr-1', name: 'Demo User' } } }),
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+          return { commentUpdate: { success: true } };
+        },
+        commentDelete: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          scheduleDeletes.push({ id });
+          comm101Comments = comm101Comments.filter((c) => c.id !== id);
+          comm102Comments = comm102Comments.filter((c) => c.id !== id);
+          comm103Comments = comm103Comments.filter((c) => c.id !== id);
+          return { commentDelete: { success: true } };
+        },
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const desc = typeof variables['description'] === 'string' ? variables['description'] : '';
+          descUpdates.push({ id, description: desc });
+          if (id === 'uuid-comm-1') comm101Desc = desc;
+          return { issueUpdate: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      },
     });
 
     await page.goto('/app');
@@ -1529,23 +1128,7 @@ test.describe('GanttSmart GCP app', () => {
       },
     ]);
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-      localStorage.setItem(
-        'gantt_columns',
-        JSON.stringify(['id', 'task', 'assignee', 'status', 'start', 'due', 'duration']),
-      );
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
+    await bootApp(page, { columns: ['id', 'task', 'assignee', 'status', 'start', 'due', 'duration'] });
 
     let comm101CurrentDue = comm101Due;
     const comm101Comments = [
@@ -1559,268 +1142,143 @@ test.describe('GanttSmart GCP app', () => {
     const comm102Comments: Array<{ id: string; body: string; createdAt: string; updatedAt: string }> = [];
     const comm101Desc = `start: ${comm101Start}\nLoop check details`;
 
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      const query = payload?.query ?? '';
-      const variables = payload?.variables ?? {};
-
-      if (query.includes('InitiativesDirectory')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({ projectStatuses: { nodes: [] } }),
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({
+          projects: {
+            nodes: [
+              { id: 'proj-1', name: 'Commissioning' },
+              { id: 'proj-2', name: 'Controls' },
+            ],
+          },
+        }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Commissioning',
+            startDate: comm101Start,
+            targetDate: projectTarget,
+            issues: [
+              gqlIssue({
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                title: 'Run commissioning loop check',
+                description: comm101Desc,
+                dueDate: comm101CurrentDue,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-2',
+                identifier: 'COMM-102',
+                title: 'Hand over documentation',
+                description: 'Handover details without start tag',
+                dueDate: comm102Due,
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+            ],
           }),
-        });
-        return;
-      }
-      if (query.includes('projectStatuses(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { projectStatuses: { nodes: [] } } }),
-        });
-        return;
-      }
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              projects: {
-                nodes: [
-                  { id: 'proj-1', name: 'Commissioning' },
-                  { id: 'proj-2', name: 'Controls' },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Commissioning',
-                startDate: comm101Start,
-                targetDate: projectTarget,
-                projectMilestones: { nodes: [] },
-                issues: {
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                relations: {
                   nodes: [
                     {
-                      id: 'uuid-comm-1',
-                      identifier: 'COMM-101',
-                      title: 'Run commissioning loop check',
-                      description: comm101Desc,
-                      dueDate: comm101CurrentDue,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-101',
-                      priority: 2,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-2',
-                      identifier: 'COMM-102',
-                      title: 'Hand over documentation',
-                      description: 'Handover details without start tag',
-                      dueDate: comm102Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-102',
-                      priority: 3,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
+                      type: 'blocked_by',
+                      relatedIssue: {
+                        id: 'uuid-ctrl-42',
+                        identifier: 'CTRL-42',
+                        title: 'Wire PLC cabinet',
+                        description: `start: ${ctrlStart}\nPLC cabinet wiring`,
+                        dueDate: ctrlDue,
+                        url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
+                        priority: 1,
+                        completedAt: null,
+                        canceledAt: null,
+                        state: { name: 'In Progress', type: 'started' },
+                        assignee: { name: 'Carol Vance' },
+                        team: { id: 'team-ctrl' },
+                        project: { id: 'proj-2', name: 'Controls', targetDate: projectTarget },
+                      },
                     },
                   ],
                 },
-                doneIssues: { nodes: [] },
+                children: { nodes: [] },
               },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: [
+              { id: 'uuid-comm-1', comments: { nodes: comm101Comments } },
+              { id: 'uuid-comm-2', comments: { nodes: comm102Comments } },
+            ],
+          },
+        }),
+        issueSchedule: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const isComm1 = id === 'uuid-comm-1';
+          return {
+            issue: {
+              description: isComm1 ? comm101Desc : 'Handover details without start tag',
+              dueDate: isComm1 ? comm101CurrentDue : comm102Due,
+              updatedAt: '2026-01-01T00:00:00Z',
+              comments: { nodes: isComm1 ? comm101Comments : comm102Comments },
             },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  {
-                    id: 'uuid-comm-1',
-                    identifier: 'COMM-101',
-                    relations: {
-                      nodes: [
-                        {
-                          type: 'blocked_by',
-                          relatedIssue: {
-                            id: 'uuid-ctrl-42',
-                            identifier: 'CTRL-42',
-                            title: 'Wire PLC cabinet',
-                            description: `start: ${ctrlStart}\nPLC cabinet wiring`,
-                            dueDate: ctrlDue,
-                            url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
-                            priority: 1,
-                            completedAt: null,
-                            canceledAt: null,
-                            state: { name: 'In Progress', type: 'started' },
-                            assignee: { name: 'Carol Vance' },
-                            team: { id: 'team-ctrl' },
-                            project: { id: 'proj-2', name: 'Controls', targetDate: projectTarget },
-                          },
-                        },
-                      ],
-                    },
-                    children: { nodes: [] },
-                  },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('ScheduleComments')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  { id: 'uuid-comm-1', comments: { nodes: comm101Comments } },
-                  { id: 'uuid-comm-2', comments: { nodes: comm102Comments } },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('IssueSchedule')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        const isComm1 = id === 'uuid-comm-1';
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issue: {
-                description: isComm1 ? comm101Desc : 'Handover details without start tag',
-                dueDate: isComm1 ? comm101CurrentDue : comm102Due,
-                updatedAt: '2026-01-01T00:00:00Z',
-                comments: { nodes: isComm1 ? comm101Comments : comm102Comments },
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('commentCreate')) {
-        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
-        const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
-        scheduleCreates.push({ issueId, body });
-        const newComment = {
-          id: `comment-${String(Date.now())}`,
-          body,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        if (issueId === 'uuid-comm-1') comm101Comments.push(newComment);
-        else comm102Comments.push(newComment);
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { commentCreate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('commentUpdate')) {
-        const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
-        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
-        scheduleUpdates.push({ commentId, body });
-        for (const c of [...comm101Comments, ...comm102Comments]) {
-          if (c.id === commentId) {
-            c.body = body;
-            c.updatedAt = new Date().toISOString();
+          };
+        },
+        commentCreate: ({ variables }) => {
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+          scheduleCreates.push({ issueId, body });
+          const newComment = {
+            id: `comment-${String(Date.now())}`,
+            body,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          if (issueId === 'uuid-comm-1') comm101Comments.push(newComment);
+          else comm102Comments.push(newComment);
+          return { commentCreate: { success: true } };
+        },
+        commentUpdate: ({ variables }) => {
+          const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          scheduleUpdates.push({ commentId, body });
+          for (const c of [...comm101Comments, ...comm102Comments]) {
+            if (c.id === commentId) {
+              c.body = body;
+              c.updatedAt = new Date().toISOString();
+            }
           }
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { commentUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('issueUpdate')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        if (typeof variables['dueDate'] === 'string') {
-          dueUpdates.push({ id, dueDate: variables['dueDate'] });
-          if (id === 'uuid-comm-1') comm101CurrentDue = variables['dueDate'];
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueUpdate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('viewer')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { viewer: { id: 'usr-1', name: 'Demo User' } } }),
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+          return { commentUpdate: { success: true } };
+        },
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          if (typeof variables['dueDate'] === 'string') {
+            dueUpdates.push({ id, dueDate: variables['dueDate'] });
+            if (id === 'uuid-comm-1') comm101CurrentDue = variables['dueDate'];
+          }
+          return { issueUpdate: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      },
     });
 
     await page.goto('/app');
@@ -1932,328 +1390,166 @@ test.describe('GanttSmart GCP app', () => {
     const opsStart = formatYMD(targetYear, targetMonth, 5);
     const opsDue = formatYMD(targetYear, targetMonth, 9);
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-      localStorage.setItem(
-        'gantt_columns',
-        JSON.stringify(['id', 'task', 'assignee', 'status', 'due', 'blockedBy', 'blocks']),
-      );
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      const query = payload?.query ?? '';
-      const variables = payload?.variables ?? {};
-
-      if (query.includes('InitiativesDirectory')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+    await bootApp(page, { columns: ['id', 'task', 'assignee', 'status', 'due', 'blockedBy', 'blocks'] });
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({ projectStatuses: { nodes: [] } }),
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({
+          projects: {
+            nodes: [
+              { id: 'proj-1', name: 'Commissioning' },
+              { id: 'proj-2', name: 'Controls' },
+              { id: 'proj-3', name: 'Operations' },
+            ],
+          },
+        }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Commissioning',
+            startDate: comm101Start,
+            targetDate: comm103Due,
+            issues: [
+              gqlIssue({
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                title: 'Run commissioning loop check',
+                description: `start: ${comm101Start}\nLoop check`,
+                dueDate: comm101Due,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-2',
+                identifier: 'COMM-102',
+                title: 'Hand over documentation',
+                description: `start: ${comm102Start}\nHandover`,
+                dueDate: comm102Due,
+                priority: 3,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+              gqlIssue({
+                id: 'uuid-comm-3',
+                identifier: 'COMM-103',
+                title: 'Calibrate pressure transmitter',
+                description: `start: ${comm103Start}\nCalibration`,
+                dueDate: comm103Due,
+                priority: 4,
+                state: { name: 'Todo', type: 'unstarted' },
+                team: { id: 'team-comm' },
+              }),
+            ],
           }),
-        });
-        return;
-      }
-      if (query.includes('projectStatuses(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { projectStatuses: { nodes: [] } } }),
-        });
-        return;
-      }
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              projects: {
-                nodes: [
-                  { id: 'proj-1', name: 'Commissioning' },
-                  { id: 'proj-2', name: 'Controls' },
-                  { id: 'proj-3', name: 'Operations' },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Commissioning',
-                startDate: comm101Start,
-                targetDate: comm103Due,
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [
-                    {
-                      id: 'uuid-comm-1',
-                      identifier: 'COMM-101',
-                      title: 'Run commissioning loop check',
-                      description: `start: ${comm101Start}\nLoop check`,
-                      dueDate: comm101Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-101',
-                      priority: 2,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-2',
-                      identifier: 'COMM-102',
-                      title: 'Hand over documentation',
-                      description: `start: ${comm102Start}\nHandover`,
-                      dueDate: comm102Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-102',
-                      priority: 3,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                    {
-                      id: 'uuid-comm-3',
-                      identifier: 'COMM-103',
-                      title: 'Calibrate pressure transmitter',
-                      description: `start: ${comm103Start}\nCalibration`,
-                      dueDate: comm103Due,
-                      url: 'https://linear.app/bluecoreenergy/issue/COMM-103',
-                      priority: 4,
-                      state: { name: 'Todo', type: 'unstarted' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-comm' },
-                      projectMilestone: null,
-                    },
-                  ],
-                },
-                doneIssues: { nodes: [] },
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('ScheduleComments')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  { id: 'uuid-comm-1', comments: { nodes: [] } },
-                  { id: 'uuid-comm-2', comments: { nodes: [] } },
-                  { id: 'uuid-comm-3', comments: { nodes: [] } },
-                ],
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('IssueByIdentifier')) {
-        const identifier = (typeof variables['identifier'] === 'string' ? variables['identifier'] : '').toUpperCase();
-        if (identifier === 'OPS-7') {
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              data: {
-                issue: {
+        scheduleComments: () => ({
+          issues: {
+            nodes: [
+              { id: 'uuid-comm-1', comments: { nodes: [] } },
+              { id: 'uuid-comm-2', comments: { nodes: [] } },
+              { id: 'uuid-comm-3', comments: { nodes: [] } },
+            ],
+          },
+        }),
+        issueByIdentifier: ({ variables, replyError }) => {
+          const identifier = (typeof variables['identifier'] === 'string' ? variables['identifier'] : '').toUpperCase();
+          if (identifier === 'OPS-7') {
+            return {
+              issue: {
+                ...gqlIssue({
                   id: 'uuid-ops-7',
                   identifier: 'OPS-7',
                   title: 'Inspect switchgear',
                   description: `start: ${opsStart}\nSwitchgear inspection`,
                   dueDate: opsDue,
-                  updatedAt: '2026-01-01T00:00:00Z',
-                  url: 'https://linear.app/bluecoreenergy/issue/OPS-7',
-                  priority: 2,
-                  completedAt: null,
-                  canceledAt: null,
                   state: { name: 'Todo', type: 'unstarted' },
+                  canceledAt: null,
                   assignee: { id: 'usr-ops', name: 'Dana Lee' },
                   team: { id: 'team-ops' },
-                  projectMilestone: null,
                   parent: null,
-                  project: {
-                    id: 'proj-3',
-                    name: 'Operations',
-                    startDate: opsStart,
-                    targetDate: opsDue,
-                    projectMilestones: { nodes: [] },
-                  },
-                  comments: { nodes: [] },
+                }),
+                updatedAt: '2026-01-01T00:00:00Z',
+                project: {
+                  id: 'proj-3',
+                  name: 'Operations',
+                  startDate: opsStart,
+                  targetDate: opsDue,
+                  projectMilestones: { nodes: [] },
                 },
+                comments: { nodes: [] },
               },
-            }),
-          });
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            errors: [{ message: 'Entity not found: Issue' }],
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('issue(id: $id)') && query.includes('relations')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        const nodes = activeRelations
-          .filter((r) => r.issueId === id)
-          .map((r) => ({
-            id: r.id,
-            type: 'blocks',
-            relatedIssue: { id: r.relatedIssueId },
-          }));
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issue: {
-                relations: { nodes },
-              },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              issues: {
-                nodes: [
-                  {
-                    id: 'uuid-comm-1',
-                    identifier: 'COMM-101',
-                    relations: {
-                      nodes: [
-                        {
-                          type: 'blocked_by',
-                          relatedIssue: {
-                            id: 'uuid-ctrl-42',
-                            identifier: 'CTRL-42',
-                            title: 'Wire PLC cabinet',
-                            description: `start: ${ctrlStart}\nPLC cabinet wiring`,
-                            dueDate: ctrlDue,
-                            url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
-                            priority: 1,
-                            completedAt: null,
-                            canceledAt: null,
-                            state: { name: 'In Progress', type: 'started' },
-                            assignee: { name: 'Carol Vance' },
-                            team: { id: 'team-ctrl' },
-                            project: { id: 'proj-2', name: 'Controls', targetDate: comm103Due },
-                          },
-                        },
-                      ],
+            };
+          }
+          return replyError('Entity not found: Issue', 200);
+        },
+        issueRelations: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const nodes = activeRelations
+            .filter((r) => r.issueId === id)
+            .map((r) => ({
+              id: r.id,
+              type: 'blocks',
+              relatedIssue: { id: r.relatedIssueId },
+            }));
+          return { issue: { relations: { nodes } } };
+        },
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-comm-1',
+                identifier: 'COMM-101',
+                relations: {
+                  nodes: [
+                    {
+                      type: 'blocked_by',
+                      relatedIssue: {
+                        id: 'uuid-ctrl-42',
+                        identifier: 'CTRL-42',
+                        title: 'Wire PLC cabinet',
+                        description: `start: ${ctrlStart}\nPLC cabinet wiring`,
+                        dueDate: ctrlDue,
+                        url: 'https://linear.app/bluecoreenergy/issue/CTRL-42',
+                        priority: 1,
+                        completedAt: null,
+                        canceledAt: null,
+                        state: { name: 'In Progress', type: 'started' },
+                        assignee: { name: 'Carol Vance' },
+                        team: { id: 'team-ctrl' },
+                        project: { id: 'proj-2', name: 'Controls', targetDate: comm103Due },
+                      },
                     },
-                    children: { nodes: [] },
-                  },
-                ],
+                  ],
+                },
+                children: { nodes: [] },
               },
-            },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('issueRelationCreate')) {
-        const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
-        const relatedIssueId = typeof variables['relatedIssueId'] === 'string' ? variables['relatedIssueId'] : '';
-        relationCreates.push({ issueId, relatedIssueId });
-        activeRelations.push({ id: `rel-${String(++relCounter)}`, issueId, relatedIssueId });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueRelationCreate: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('issueRelationDelete')) {
-        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-        relationDeletes.push({ id });
-        const idx = activeRelations.findIndex((r) => r.id === id);
-        if (idx >= 0) activeRelations.splice(idx, 1);
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueRelationDelete: { success: true } } }),
-        });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] } },
-          }),
-        });
-        return;
-      }
-
-      if (query.includes('viewer')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { viewer: { id: 'usr-1', name: 'Demo User' } } }),
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+            ],
+          },
+        }),
+        issueRelationCreate: ({ variables }) => {
+          const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+          const relatedIssueId = typeof variables['relatedIssueId'] === 'string' ? variables['relatedIssueId'] : '';
+          relationCreates.push({ issueId, relatedIssueId });
+          activeRelations.push({ id: `rel-${String(++relCounter)}`, issueId, relatedIssueId });
+          return { issueRelationCreate: { success: true } };
+        },
+        issueRelationDelete: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          relationDeletes.push({ id });
+          const idx = activeRelations.findIndex((r) => r.id === id);
+          if (idx >= 0) activeRelations.splice(idx, 1);
+          return { issueRelationDelete: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      },
     });
 
     await page.goto('/app');
@@ -2352,121 +1648,40 @@ test.describe('GanttSmart GCP app', () => {
     const errors = trackErrors(page);
     const priorityUpdates: Array<{ id: string; priority: number }> = [];
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: { id?: string; priority?: number };
-      } | null;
-      const query = payload?.query ?? '';
-      if (await defaultScheduleMock.handle(route, payload)) return;
-
-      if (query.includes('issueUpdate')) {
-        const id = payload?.variables?.id ?? '';
-        const priority = payload?.variables?.priority ?? 0;
-        priorityUpdates.push({ id, priority });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issueUpdate: { success: true } } }),
-        });
-        return;
-      }
-      if (query.includes('viewer')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { viewer: { id: 'usr-1', name: 'Andrew Phillips' } } }),
-        });
-        return;
-      }
-      if (query.includes('projects(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } } }),
-        });
-        return;
-      }
-      if (query.includes('project(id:')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              project: {
-                name: 'Demo Project',
-                startDate: isoOffsetDays(-5),
-                targetDate: isoOffsetDays(15),
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [
-                    {
-                      id: 'uuid-1',
-                      identifier: 'ENG-101',
-                      title: 'Design valve manifold',
-                      description: startTagOffsetDays(-2),
-                      dueDate: isoOffsetDays(5),
-                      url: 'https://linear.app/bluecoreenergy/issue/ENG-101',
-                      priority: 2,
-                      state: { name: 'In Progress', type: 'started' },
-                      createdAt: '2026-01-01T00:00:00Z',
-                      completedAt: null,
-                      assignee: { name: 'Andrew Phillips' },
-                      team: { id: 'team-1' },
-                      projectMilestone: null,
-                    },
-                  ],
-                },
-                doneIssues: { nodes: [] },
-              },
-            },
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const priority = typeof variables['priority'] === 'number' ? variables['priority'] : 0;
+          priorityUpdates.push({ id, priority });
+          return { issueUpdate: { success: true } };
+        },
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            startDate: isoOffsetDays(-5),
+            targetDate: isoOffsetDays(15),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Design valve manifold',
+                description: startTagOffsetDays(-2),
+                dueDate: isoOffsetDays(5),
+              }),
+            ],
           }),
-        });
-        return;
-      }
-      if (query.includes('relations')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { issues: { nodes: [] } } }),
-        });
-        return;
-      }
-      if (query.includes('externalLinks')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } } },
-          }),
-        });
-        return;
-      }
-      if (query.includes('workflowStates')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] } },
-          }),
-        });
-        return;
-      }
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+        relations: () => ({ issues: { nodes: [] } }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
     });
 
     await page.goto('/app');

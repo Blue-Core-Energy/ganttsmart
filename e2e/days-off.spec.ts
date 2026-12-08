@@ -205,8 +205,7 @@ test.describe('GanttSmart GCP app', () => {
     await page.keyboard.press('Control+z');
     await expect(page.getByText('Undone')).toBeVisible();
     await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(3 * 28, 0);
-    await expect.poll(() => dueUpdates.length).toBe(2);
-    expect(dueUpdates[1]).toEqual({ id: 'uuid-211', dueDate: isoOffsetDays(wed) });
+    await expect.poll(() => dueUpdates.slice(1)).toEqual([{ id: 'uuid-211', dueDate: isoOffsetDays(wed) }]);
 
     // Toast Undo button was consumed by Ctrl+Z: clicking it does not fire a duplicate revert mutation
     const undoButton = page.getByRole('button', { name: 'Undo' });
