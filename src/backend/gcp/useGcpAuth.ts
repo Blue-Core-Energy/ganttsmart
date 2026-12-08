@@ -6,9 +6,6 @@ import { getJson, onSessionExpired, postJson, SessionExpiredError } from './api'
 import { readLinearError } from './linearError';
 import { sessionErrorMessage } from './sessionError';
 
-/** Stands in for the Linear token: the real one never leaves the server. */
-const SERVER_TOKEN = 'server';
-
 /** IAP special URL that clears the app's IAP login cookie and returns to `/`. */
 export const GCP_SIGN_OUT_URL = '/?gcp-iap-mode=CLEAR_LOGIN_COOKIE';
 
@@ -75,10 +72,10 @@ export function useGcpAuth(): AuthState {
   }, []);
 
   /** The server refreshes Linear tokens itself; this only re-reads whether Linear is still connected. */
-  const refreshLinearToken = useCallback(async (): Promise<string | null> => {
+  const refreshLinearConnection = useCallback(async (): Promise<boolean> => {
     const me = await getJson<Me>('/api/me');
     applyMe(me);
-    return me.linearConnected ? SERVER_TOKEN : null;
+    return me.linearConnected;
   }, [applyMe]);
 
   const disconnectLinear = useCallback(async () => {
@@ -103,11 +100,11 @@ export function useGcpAuth(): AuthState {
   return {
     user,
     loading,
-    linearToken: linearConnected ? SERVER_TOKEN : null,
+    linearConnected,
     linearError,
     signedOutMessage,
     connectLinear,
-    refreshLinearToken,
+    refreshLinearConnection,
     disconnectLinear,
     signOut,
   };

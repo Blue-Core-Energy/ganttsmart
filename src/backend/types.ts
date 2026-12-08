@@ -3,13 +3,12 @@ import type { NewDayOff, DayOff } from '@/types';
 export interface AuthState {
   user: { id: string; email: string } | null;
   loading: boolean;
-  /** Opaque to callers; in GCP mode it is the literal 'server' when connected. */
-  linearToken: string | null;
+  linearConnected: boolean;
   linearError: string | null;
   /** Why the user is signed out, if not an expired session (null = the default message). */
   signedOutMessage?: string | null;
   connectLinear: () => void;
-  refreshLinearToken: () => Promise<string | null>;
+  refreshLinearConnection: () => Promise<boolean>;
   disconnectLinear: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -25,10 +24,8 @@ export interface DaysOffApi {
 }
 
 export interface Backend {
-  kind: 'gcp';
   useAuth(): AuthState;
   linearRequest(
-    token: string,
     body: { query: string; variables?: Record<string, unknown> },
     options?: { signal?: AbortSignal },
   ): Promise<Response>;

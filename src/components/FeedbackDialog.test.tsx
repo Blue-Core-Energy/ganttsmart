@@ -47,7 +47,7 @@ describe('FeedbackDialog backdrop, unsaved text protection, and tabs accessibili
     const onClose = vi.fn();
     await act(async () => {
       await Promise.resolve();
-      root?.render(<FeedbackDialog initialType="feature" linearToken="tok" onClose={onClose} />);
+      root?.render(<FeedbackDialog initialType="feature" onClose={onClose} />);
     });
 
     const backdrop = container?.querySelector<HTMLElement>('[data-dialog-backdrop="feedback"]') ?? null;
@@ -79,7 +79,7 @@ describe('FeedbackDialog backdrop, unsaved text protection, and tabs accessibili
     const onClose = vi.fn();
     await act(async () => {
       await Promise.resolve();
-      root?.render(<FeedbackDialog initialType="feature" linearToken="tok" onClose={onClose} />);
+      root?.render(<FeedbackDialog initialType="feature" onClose={onClose} />);
     });
 
     const titleInput = container?.querySelector<HTMLInputElement>('#feedback-title') ?? null;
@@ -159,7 +159,7 @@ describe('FeedbackDialog backdrop, unsaved text protection, and tabs accessibili
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<FeedbackDialog initialType="bug" linearToken="tok" onClose={onClose} />);
+      root?.render(<FeedbackDialog initialType="bug" onClose={onClose} />);
     });
 
     const whatHappened = container?.querySelector<HTMLTextAreaElement>('#feedback-happened') ?? null;
@@ -206,7 +206,7 @@ describe('FeedbackDialog backdrop, unsaved text protection, and tabs accessibili
   it('wires aria-controls, role="tabpanel", and ArrowLeft/ArrowRight tab switching', async () => {
     await act(async () => {
       await Promise.resolve();
-      root?.render(<FeedbackDialog initialType="feature" linearToken="tok" projectName="Alpha" onClose={vi.fn()} />);
+      root?.render(<FeedbackDialog initialType="feature" projectName="Alpha" onClose={vi.fn()} />);
     });
 
     const tabs = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);

@@ -59,14 +59,12 @@ const EMPTY_EXTERNAL_PROJECTS: ProjectSummary[] = [];
 const EMPTY_TASKS: Task[] = [];
 
 export default function GanttView({
-  linearToken,
   onDisconnectLinear,
   onLinearAuthError,
   onSignOut,
   theme,
   setTheme,
 }: {
-  linearToken: string;
   onDisconnectLinear: () => void | Promise<void>;
   onLinearAuthError: () => Promise<void>;
   onSignOut: () => void;
@@ -83,12 +81,8 @@ export default function GanttView({
   const [userName, setUserName] = useState<string>('');
 
   useEffect(() => {
-    setUserName('');
-    if (!linearToken) {
-      return;
-    }
     let cancelled = false;
-    fetchViewer(linearToken)
+    fetchViewer()
       .then((viewer) => {
         if (!cancelled) {
           setUserName(viewer.name);
@@ -102,7 +96,7 @@ export default function GanttView({
     return () => {
       cancelled = true;
     };
-  }, [linearToken]);
+  }, []);
 
   const handleLinearAuthError = useCallback(() => {
     void onLinearAuthError();
@@ -186,7 +180,7 @@ export default function GanttView({
     createRelationsByIdentifiers,
     removeRelation,
     reorderTask,
-  } = useLinearData(linearToken, handleLinearAuthError, initialRequestedScope);
+  } = useLinearData(handleLinearAuthError, initialRequestedScope);
 
   // Keep ?project= / ?initiative= / ?scope=workspace|none synchronized in the URL
   const searchParamsRef = useRef(searchParams);
@@ -626,7 +620,6 @@ export default function GanttView({
         projectNodes={projectNodes}
         preferredInitiativePath={preferredInitiativePath}
         onSelectScope={selectScope}
-        linearToken={linearToken}
         linearProjectUrl={linearProjectUrl}
         isLinkedInLinear={isLinkedInLinear}
         linkingToLinear={linkingToLinear}

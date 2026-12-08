@@ -254,13 +254,7 @@ function spliceSiblingsIntoCustomOrder(
 
 type FetchIssuesResult = Awaited<ReturnType<typeof fetchIssues>>;
 
-export function useLinearData(
-  linearToken: string,
-  onAuthError?: () => void,
-  requestedScopeOrProjectId?: RequestedScopeInput,
-) {
-  const linearTokenRef = useRef(linearToken);
-  linearTokenRef.current = linearToken;
+export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectId?: RequestedScopeInput) {
   const requestedScopeRef = useRef(requestedScopeOrProjectId);
   requestedScopeRef.current = requestedScopeOrProjectId;
   const onAuthErrorRef = useRef(onAuthError);
@@ -310,9 +304,7 @@ export function useLinearData(
     showCompleted: true,
   });
 
-  const initialLoadAttemptedTokenRef = useRef<string | null>(null);
-  const initialLoadTokenRetriesRef = useRef(0);
-  const initialDirectoryInFlightRef = useRef(false);
+  const initialLoadAttemptedRef = useRef(false);
   const directoryLoadSeqRef = useRef(0);
   const hasResolvedInitialScopeRef = useRef(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -875,15 +867,13 @@ export function useLinearData(
       initiatives: InitiativeNode[];
       projects: ProjectNode[];
     }> => {
-      const token = linearTokenRef.current;
-      if (!token) return { initiatives: [], projects: [] };
       const startEpoch = mutationEpochRef.current;
       const seq = ++directoryLoadSeqRef.current;
 
       const [initRes, projDirRes, statusRes] = await Promise.allSettled([
-        fetchInitiatives(token),
-        fetchProjectDirectory(token),
-        fetchProjectStatuses(token),
+        fetchInitiatives(),
+        fetchProjectDirectory(),
+        fetchProjectStatuses(),
       ]);
 
       // Check auth expiration errors
@@ -927,7 +917,7 @@ export function useLinearData(
       } else {
         // Fallback to lightweight fetchProjects (handles legacy mocks & restricted permissions)
         try {
-          const legacy = await fetchProjects(token);
+          const legacy = await fetchProjects();
           loadedProjs = legacy.map((p) => ({
             id: p.id,
             name: p.name,
@@ -1006,8 +996,7 @@ export function useLinearData(
   );
 
   const loadMilestonesForProjects = useCallback(async (projectIds: string[], options: { force?: boolean } = {}) => {
-    const token = linearTokenRef.current;
-    if (!token || projectIds.length === 0) return;
+    if (projectIds.length === 0) return;
     const uniqueIds = [...new Set(projectIds)];
     const targetIds = options.force
       ? uniqueIds
@@ -1018,7 +1007,7 @@ export function useLinearData(
     const startEpoch = mutationEpochRef.current;
 
     try {
-      const map = await fetchProjectMilestonesBatch(token, targetIds);
+      const map = await fetchProjectMilestonesBatch(targetIds);
       if (pendingMutations.current > 0 || mutationEpochRef.current !== startEpoch) {
         for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
         return;
@@ -1055,8 +1044,7 @@ export function useLinearData(
       projectId: string,
       options: { showSpinner?: boolean; silent?: boolean; force?: boolean; throwOnError?: boolean } = {},
     ): Promise<LoadedProjectTasks | null> => {
-      const token = linearTokenRef.current;
-      if (!token || !projectId) return null;
+      if (!projectId) return null;
 
       const callerStartEpoch = mutationEpochRef.current;
       const originScopeKey = scopeKeyString(activeScopeRef.current);
@@ -1107,7 +1095,7 @@ export function useLinearData(
         projectLoadSeqRef.current.set(projectId, fetchSeq);
         const startEpoch = mutationEpochRef.current;
         const startedWithPending = pendingMutations.current > 0;
-        const promise = fetchIssues(token, projectId).finally(() => {
+        const promise = fetchIssues(projectId).finally(() => {
           const current = inFlightProjectFetchesRef.current.get(projectId);
           if (current?.seq === fetchSeq) {
             inFlightProjectFetchesRef.current.delete(projectId);
@@ -1201,7 +1189,7 @@ export function useLinearData(
           ].filter((tid) => options.force || !workflowStatesByTeamRef.current[tid]?.length);
           if (teamIds.length > 0) {
             const settled = await Promise.allSettled(
-              teamIds.map(async (tid) => [tid, await fetchWorkflowStates(token, tid)] as const),
+              teamIds.map(async (tid) => [tid, await fetchWorkflowStates(tid)] as const),
             );
             if (
               projectLoadSeqRef.current.get(projectId) === fetchSeq &&
@@ -1259,15 +1247,14 @@ export function useLinearData(
   );
 
   const loadScopeLinks = useCallback(async (scope: ActiveScope) => {
-    const token = linearTokenRef.current;
-    if (!token || scope.kind === 'workspace' || scope.kind === 'none' || !scope.id) {
+    if (scope.kind === 'workspace' || scope.kind === 'none' || !scope.id) {
       setLinearProjectUrl(null);
       setProjectExternalLinks([]);
       return;
     }
     const targetScopeKey = scopeKeyString(scope);
     try {
-      const meta = await fetchEntityExternalLinks(token, { kind: scope.kind, id: scope.id });
+      const meta = await fetchEntityExternalLinks({ kind: scope.kind, id: scope.id });
       if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
       setLinearProjectUrl(meta.url);
       setProjectExternalLinks(meta.externalLinks);
@@ -1281,8 +1268,6 @@ export function useLinearData(
 
   const silentRefresh = useCallback(
     async (scope: ActiveScope) => {
-      const token = linearTokenRef.current;
-      if (!token) return;
       if (pendingMutations.current > 0) return;
 
       if (scope.kind === 'project') {
@@ -1416,7 +1401,7 @@ export function useLinearData(
   const loadAllScopeProjects = useCallback(async () => {
     const ids = treeResult.unloadedProjectIds.filter((pid) => !tasksByProjectIdRef.current.has(pid));
     const originScopeKey = scopeKeyString(activeScopeRef.current);
-    if (!linearTokenRef.current || ids.length === 0 || loadingAllScopeKeyRef.current === originScopeKey) return;
+    if (ids.length === 0 || loadingAllScopeKeyRef.current === originScopeKey) return;
     loadingAllScopeKeyRef.current = originScopeKey;
     setLoadingAllProjects(true);
     try {
@@ -1567,8 +1552,6 @@ export function useLinearData(
       promoteUnscheduled,
       onRetry,
     }: MutateTaskFieldParams): Promise<boolean> => {
-      if (!linearTokenRef.current) return false;
-
       interface FoundTaskMatch {
         task: Task;
         location: 'tasks' | 'unscheduled' | 'external' | 'externalUnscheduled';
@@ -1857,7 +1840,6 @@ export function useLinearData(
       failureMessage: string;
       onRetry?: () => Promise<boolean>;
     }): Promise<boolean> => {
-      if (!linearTokenRef.current) return false;
       const proj = projectsByIdRef.current.get(projectId);
       if (!proj) return false;
       if (validate) {
@@ -1982,7 +1964,6 @@ export function useLinearData(
       failureMessage: string;
       onRetry?: () => Promise<boolean>;
     }): Promise<boolean> => {
-      if (!linearTokenRef.current) return false;
       const init = initiativesByIdRef.current.get(initiativeId);
       if (!init) return false;
       if (validate) {
@@ -2090,12 +2071,10 @@ export function useLinearData(
         validate: (t) => (t.startDate && newDueDate < t.startDate ? 'Due date cannot be before start date' : null),
         apply: (t) => mergePatch(t, { due: newDueDate, isDueImplicit: undefined }),
         fields: (t) => ({ due: t.due, isDueImplicit: t.isDueImplicit }),
-        persist: () => updateIssueDueDate(linearTokenRef.current, taskUuid, newDueDate),
+        persist: () => updateIssueDueDate(taskUuid, newDueDate),
         undoPersist: (task) => {
-          const token = linearTokenRef.current;
-          if (!token) return Promise.resolve();
           const prevDue = task.due && !task.isDueImplicit ? task.due : null;
-          return updateIssueDueDate(token, taskUuid, prevDue);
+          return updateIssueDueDate(taskUuid, prevDue);
         },
         successMessage: 'Due date updated',
         undoLabel: 'due date',
@@ -2114,12 +2093,8 @@ export function useLinearData(
         validate: (t) => (newStartDate && t.due && newStartDate > t.due ? 'Start date cannot be after due date' : null),
         apply: (t) => ({ ...t, startDate: newStartDate }),
         fields: (t) => ({ startDate: t.startDate }),
-        persist: () => updateIssueStartDate(linearTokenRef.current, taskUuid, newStartDate),
-        undoPersist: (task) => {
-          const token = linearTokenRef.current;
-          if (!token) return Promise.resolve();
-          return updateIssueStartDate(token, taskUuid, task.startDate);
-        },
+        persist: () => updateIssueStartDate(taskUuid, newStartDate),
+        undoPersist: (task) => updateIssueStartDate(taskUuid, task.startDate),
         successMessage: newStartDate ? 'Start date updated' : 'Start date cleared',
         undoLabel: 'start date',
         failureMessage: 'Failed to update start date',
@@ -2137,13 +2112,10 @@ export function useLinearData(
         validate: () => (newStartDate && newStartDate > newDueDate ? 'Start date cannot be after due date' : null),
         apply: (t) => mergePatch(t, { due: newDueDate, startDate: newStartDate, isDueImplicit: undefined }),
         fields: (t) => ({ due: t.due, startDate: t.startDate, isDueImplicit: t.isDueImplicit }),
-        persist: () =>
-          updateIssueSchedule(linearTokenRef.current, taskUuid, { dueDate: newDueDate, startDate: newStartDate }),
+        persist: () => updateIssueSchedule(taskUuid, { dueDate: newDueDate, startDate: newStartDate }),
         undoPersist: (task) => {
-          const token = linearTokenRef.current;
-          if (!token) return Promise.resolve();
           const prevDue = task.isDueImplicit ? null : task.due || null;
-          return updateIssueSchedule(token, taskUuid, { dueDate: prevDue, startDate: task.startDate });
+          return updateIssueSchedule(taskUuid, { dueDate: prevDue, startDate: task.startDate });
         },
         successMessage: 'Schedule updated',
         undoLabel: 'schedule',
@@ -2165,12 +2137,12 @@ export function useLinearData(
           apply: (p) => ({ ...p, targetDate: newDueDate, targetDateResolution: null }),
           fields: (p) => ({ targetDate: p.targetDate, targetDateResolution: p.targetDateResolution }),
           persist: () =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               targetDate: newDueDate,
               targetDateResolution: null,
             }),
           undoPersist: (p, snap) =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               ...('startDate' in snap ? { startDate: p.startDate, startDateResolution: p.startDateResolution } : {}),
               targetDate: p.targetDate,
               targetDateResolution: p.targetDateResolution,
@@ -2188,12 +2160,12 @@ export function useLinearData(
         apply: (i) => ({ ...i, targetDate: newDueDate, targetDateResolution: null }),
         fields: (i) => ({ targetDate: i.targetDate, targetDateResolution: i.targetDateResolution }),
         persist: () =>
-          updateInitiativeSchedule(linearTokenRef.current, row.uuid, {
+          updateInitiativeSchedule(row.uuid, {
             targetDate: newDueDate,
             targetDateResolution: null,
           }),
         undoPersist: (i, snap) =>
-          updateInitiativeSchedule(linearTokenRef.current, row.uuid, {
+          updateInitiativeSchedule(row.uuid, {
             ...('startDate' in snap ? { startDate: i.startDate } : {}),
             targetDate: i.targetDate,
             targetDateResolution: i.targetDateResolution,
@@ -2221,12 +2193,12 @@ export function useLinearData(
           apply: (p) => ({ ...p, startDate: newStartDate, startDateResolution: null }),
           fields: (p) => ({ startDate: p.startDate, startDateResolution: p.startDateResolution }),
           persist: () =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               startDate: newStartDate,
               startDateResolution: null,
             }),
           undoPersist: (p, snap) =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               startDate: p.startDate,
               startDateResolution: p.startDateResolution,
               ...('targetDate' in snap
@@ -2246,9 +2218,9 @@ export function useLinearData(
           newStartDate && i.targetDate && newStartDate > i.targetDate ? 'Start date cannot be after target date' : null,
         apply: (i) => ({ ...i, startDate: newStartDate }),
         fields: (i) => ({ startDate: i.startDate }),
-        persist: () => updateInitiativeSchedule(linearTokenRef.current, row.uuid, { startDate: newStartDate }),
+        persist: () => updateInitiativeSchedule(row.uuid, { startDate: newStartDate }),
         undoPersist: (i, snap) =>
-          updateInitiativeSchedule(linearTokenRef.current, row.uuid, {
+          updateInitiativeSchedule(row.uuid, {
             startDate: i.startDate,
             ...('targetDate' in snap ? { targetDate: i.targetDate, targetDateResolution: i.targetDateResolution } : {}),
           }),
@@ -2287,14 +2259,14 @@ export function useLinearData(
             targetDateResolution: p.targetDateResolution,
           }),
           persist: () =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               startDate: newStartDate,
               startDateResolution: null,
               targetDate: newDueDate,
               targetDateResolution: null,
             }),
           undoPersist: (p) =>
-            updateProjectSchedule(linearTokenRef.current, row.uuid, {
+            updateProjectSchedule(row.uuid, {
               startDate: p.startDate,
               startDateResolution: p.startDateResolution,
               targetDate: p.targetDate,
@@ -2322,13 +2294,13 @@ export function useLinearData(
           targetDateResolution: i.targetDateResolution,
         }),
         persist: () =>
-          updateInitiativeSchedule(linearTokenRef.current, row.uuid, {
+          updateInitiativeSchedule(row.uuid, {
             startDate: newStartDate,
             targetDate: newDueDate,
             targetDateResolution: null,
           }),
         undoPersist: (i) =>
-          updateInitiativeSchedule(linearTokenRef.current, row.uuid, {
+          updateInitiativeSchedule(row.uuid, {
             startDate: i.startDate,
             targetDate: i.targetDate,
             targetDateResolution: i.targetDateResolution,
@@ -2345,8 +2317,6 @@ export function useLinearData(
   // Days Off snapping: snaps Issues only (never multi-month Projects or Initiatives)
   const snapTasksToDaysOff = useCallback(
     async (entries: DayOff[], added: DayOff): Promise<ScheduleSnap[]> => {
-      const token = linearTokenRef.current;
-      if (!token) return [];
       const currentTasks = tasksRef.current;
       const plan = planDayOffSnap(currentTasks, entries, added);
       if (plan.length === 0) return [];
@@ -2383,8 +2353,8 @@ export function useLinearData(
           plan.map((p) =>
             saveScheduleSnap(
               p,
-              (due) => updateIssueDueDate(linearTokenRef.current, p.task.uuid, due),
-              (start) => updateIssueStartDate(linearTokenRef.current, p.task.uuid, start),
+              (due) => updateIssueDueDate(p.task.uuid, due),
+              (start) => updateIssueStartDate(p.task.uuid, start),
             ),
           ),
         );
@@ -2449,18 +2419,16 @@ export function useLinearData(
             }));
           },
           revertPersist: async () => {
-            const activeToken = linearTokenRef.current;
-            if (!activeToken) return;
             for (const p of saved) {
               if (p.due && p.startDate) {
-                await updateIssueSchedule(activeToken, p.task.uuid, {
+                await updateIssueSchedule(p.task.uuid, {
                   dueDate: p.task.due,
                   startDate: p.task.startDate,
                 });
               } else if (p.startDate) {
-                await updateIssueStartDate(activeToken, p.task.uuid, p.task.startDate);
+                await updateIssueStartDate(p.task.uuid, p.task.startDate);
               } else if (p.due) {
-                await updateIssueDueDate(activeToken, p.task.uuid, p.task.due);
+                await updateIssueDueDate(p.task.uuid, p.task.due);
               }
             }
           },
@@ -2493,9 +2461,6 @@ export function useLinearData(
   // Optimistic milestone move (works across primary and external projects)
   const updateMilestoneDate = useCallback(
     async (milestoneId: string, newTargetDate: string): Promise<boolean> => {
-      const token = linearTokenRef.current;
-      if (!token) return false;
-
       let ownerProjectId: string | null = null;
       let milestone: Milestone | undefined;
       for (const proj of projectsByIdRef.current.values()) {
@@ -2570,7 +2535,7 @@ export function useLinearData(
       const originScopeKey = scopeKeyString(activeScopeRef.current);
       pendingMutations.current++;
       try {
-        await updateMilestoneTargetDate(token, milestoneId, newTargetDate);
+        await updateMilestoneTargetDate(milestoneId, newTargetDate);
         if (pendingMilestoneBasesRef.current.get(milestoneId)?.token === opToken) {
           pendingMilestoneBasesRef.current.delete(milestoneId);
         }
@@ -2583,7 +2548,7 @@ export function useLinearData(
           revertLocal: () => {
             setLocalMilestone(prevTargetDate);
           },
-          revertPersist: () => updateMilestoneTargetDate(linearTokenRef.current, milestoneId, prevTargetDate),
+          revertPersist: () => updateMilestoneTargetDate(milestoneId, prevTargetDate),
           rollbackRevert: () => {
             setLocalMilestone(newTargetDate);
           },
@@ -2640,9 +2605,8 @@ export function useLinearData(
     async (teamId: string): Promise<WorkflowState[]> => {
       const cached = teamId ? workflowStatesByTeam[teamId] : undefined;
       if (cached && cached.length > 0) return cached;
-      const token = linearTokenRef.current;
-      if (!teamId || !token) return workflowStates;
-      const fetched = await fetchWorkflowStates(token, teamId);
+      if (!teamId) return workflowStates;
+      const fetched = await fetchWorkflowStates(teamId);
       setWorkflowStatesByTeam((prev) => ({ ...prev, [teamId]: fetched }));
       return fetched;
     },
@@ -2650,15 +2614,13 @@ export function useLinearData(
   );
 
   const loadAssignableUsers = useCallback(
-    (teamId: string): Promise<AssignableUser[]> => fetchAssignableUsers(linearTokenRef.current, teamId),
+    (teamId: string): Promise<AssignableUser[]> => fetchAssignableUsers(teamId),
     [],
   );
 
   const loadProjectStatusList = useCallback(async (): Promise<ProjectStatus[]> => {
     if (projectStatuses.length > 0) return projectStatuses;
-    const token = linearTokenRef.current;
-    if (!token) return [];
-    const fetched = await fetchProjectStatuses(token);
+    const fetched = await fetchProjectStatuses();
     setProjectStatuses(fetched);
     return fetched;
   }, [projectStatuses]);
@@ -2675,8 +2637,8 @@ export function useLinearData(
         taskUuid,
         apply: (t) => applyWorkflowStateToTask(t, nextState, completedAtIso),
         fields: (t) => ({ status: t.status, statusType: t.statusType, completedAt: t.completedAt }),
-        persist: () => updateIssueState(linearTokenRef.current, taskUuid, nextState.id),
-        undoPersist: prevState ? () => updateIssueState(linearTokenRef.current, taskUuid, prevState.id) : null,
+        persist: () => updateIssueState(taskUuid, nextState.id),
+        undoPersist: prevState ? () => updateIssueState(taskUuid, prevState.id) : null,
         successMessage: `Status → ${nextState.name}`,
         undoLabel: 'status',
         failureMessage: 'Failed to update status',
@@ -2696,8 +2658,8 @@ export function useLinearData(
         taskUuid,
         apply: (t) => ({ ...t, assignee: user?.name ?? 'Unassigned', assigneeId: nextId }),
         fields: (t) => ({ assignee: t.assignee, assigneeId: t.assigneeId }),
-        persist: () => updateIssueAssignee(linearTokenRef.current, taskUuid, nextId),
-        undoPersist: () => updateIssueAssignee(linearTokenRef.current, taskUuid, prevId),
+        persist: () => updateIssueAssignee(taskUuid, nextId),
+        undoPersist: () => updateIssueAssignee(taskUuid, prevId),
         successMessage: user ? `Assigned to ${user.name}` : 'Unassigned',
         undoLabel: 'assignee',
         failureMessage: 'Failed to update assignee',
@@ -2716,8 +2678,8 @@ export function useLinearData(
         taskUuid,
         apply: (t) => ({ ...t, title: nextTitle }),
         fields: (t) => ({ title: t.title }),
-        persist: () => updateIssueTitle(linearTokenRef.current, taskUuid, nextTitle),
-        undoPersist: () => updateIssueTitle(linearTokenRef.current, taskUuid, prevTitle),
+        persist: () => updateIssueTitle(taskUuid, nextTitle),
+        undoPersist: () => updateIssueTitle(taskUuid, prevTitle),
         successMessage: `Renamed ${task.id}`,
         undoLabel: 'title',
         failureMessage: 'Failed to rename issue',
@@ -2736,8 +2698,8 @@ export function useLinearData(
         taskUuid,
         apply: (t) => ({ ...t, priorityVal, priority: nextLabel }),
         fields: (t) => ({ priorityVal: t.priorityVal, priority: t.priority }),
-        persist: () => updateIssuePriority(linearTokenRef.current, taskUuid, priorityVal),
-        undoPersist: () => updateIssuePriority(linearTokenRef.current, taskUuid, prevVal),
+        persist: () => updateIssuePriority(taskUuid, priorityVal),
+        undoPersist: () => updateIssuePriority(taskUuid, prevVal),
         successMessage: `Priority → ${nextLabel}`,
         undoLabel: 'priority',
         failureMessage: 'Failed to update priority',
@@ -2762,8 +2724,8 @@ export function useLinearData(
           statusType: p.statusType,
           completedAt: p.completedAt,
         }),
-        persist: () => updateProjectStatus(linearTokenRef.current, projectId, nextStatus.id),
-        undoPersist: proj.statusId ? () => updateProjectStatus(linearTokenRef.current, projectId, proj.statusId) : null,
+        persist: () => updateProjectStatus(projectId, nextStatus.id),
+        undoPersist: proj.statusId ? () => updateProjectStatus(projectId, proj.statusId) : null,
         successMessage: `Status → ${nextStatus.name}`,
         undoLabel: 'status',
         failureMessage: 'Failed to update project status',
@@ -2783,8 +2745,8 @@ export function useLinearData(
         projectId,
         apply: (p) => ({ ...p, leadName: user?.name ?? 'Unassigned', leadId: nextId }),
         fields: (p) => ({ leadName: p.leadName, leadId: p.leadId }),
-        persist: () => updateProjectLead(linearTokenRef.current, projectId, nextId),
-        undoPersist: () => updateProjectLead(linearTokenRef.current, projectId, proj.leadId),
+        persist: () => updateProjectLead(projectId, nextId),
+        undoPersist: () => updateProjectLead(projectId, proj.leadId),
         successMessage: user ? `Lead → ${user.name}` : 'Unassigned lead',
         undoLabel: 'lead',
         failureMessage: 'Failed to update project lead',
@@ -2803,8 +2765,8 @@ export function useLinearData(
         projectId,
         apply: (p) => ({ ...p, name: nextName }),
         fields: (p) => ({ name: p.name }),
-        persist: () => updateProjectTitle(linearTokenRef.current, projectId, nextName),
-        undoPersist: () => updateProjectTitle(linearTokenRef.current, projectId, proj.name),
+        persist: () => updateProjectTitle(projectId, nextName),
+        undoPersist: () => updateProjectTitle(projectId, proj.name),
         successMessage: `Renamed ${proj.name}`,
         undoLabel: 'title',
         failureMessage: 'Failed to rename project',
@@ -2823,8 +2785,8 @@ export function useLinearData(
         projectId,
         apply: (p) => ({ ...p, priorityVal, priority: nextLabel }),
         fields: (p) => ({ priorityVal: p.priorityVal, priority: p.priority }),
-        persist: () => updateProjectPriority(linearTokenRef.current, projectId, priorityVal),
-        undoPersist: () => updateProjectPriority(linearTokenRef.current, projectId, proj.priorityVal),
+        persist: () => updateProjectPriority(projectId, priorityVal),
+        undoPersist: () => updateProjectPriority(projectId, proj.priorityVal),
         successMessage: `Priority → ${nextLabel}`,
         undoLabel: 'priority',
         failureMessage: 'Failed to update project priority',
@@ -2844,8 +2806,8 @@ export function useLinearData(
         initiativeId,
         apply: (i) => mergePatch(i, { status: nextStatus, statusType: nextType, completedAt }),
         fields: (i) => ({ status: i.status, statusType: i.statusType, completedAt: i.completedAt }),
-        persist: () => updateInitiativeStatus(linearTokenRef.current, initiativeId, nextStatus),
-        undoPersist: () => updateInitiativeStatus(linearTokenRef.current, initiativeId, init.status),
+        persist: () => updateInitiativeStatus(initiativeId, nextStatus),
+        undoPersist: () => updateInitiativeStatus(initiativeId, init.status),
         successMessage: `Status → ${nextStatus}`,
         undoLabel: 'status',
         failureMessage: 'Failed to update initiative status',
@@ -2865,8 +2827,8 @@ export function useLinearData(
         initiativeId,
         apply: (i) => ({ ...i, ownerName: user?.name ?? 'Unassigned', ownerId: nextId }),
         fields: (i) => ({ ownerName: i.ownerName, ownerId: i.ownerId }),
-        persist: () => updateInitiativeOwner(linearTokenRef.current, initiativeId, nextId),
-        undoPersist: () => updateInitiativeOwner(linearTokenRef.current, initiativeId, init.ownerId),
+        persist: () => updateInitiativeOwner(initiativeId, nextId),
+        undoPersist: () => updateInitiativeOwner(initiativeId, init.ownerId),
         successMessage: user ? `Owner → ${user.name}` : 'Unassigned owner',
         undoLabel: 'owner',
         failureMessage: 'Failed to update initiative owner',
@@ -2885,8 +2847,8 @@ export function useLinearData(
         initiativeId,
         apply: (i) => ({ ...i, name: nextName }),
         fields: (i) => ({ name: i.name }),
-        persist: () => updateInitiativeTitle(linearTokenRef.current, initiativeId, nextName),
-        undoPersist: () => updateInitiativeTitle(linearTokenRef.current, initiativeId, init.name),
+        persist: () => updateInitiativeTitle(initiativeId, nextName),
+        undoPersist: () => updateInitiativeTitle(initiativeId, init.name),
         successMessage: `Renamed ${init.name}`,
         undoLabel: 'title',
         failureMessage: 'Failed to rename initiative',
@@ -2905,8 +2867,8 @@ export function useLinearData(
         initiativeId,
         apply: (i) => ({ ...i, priorityVal, priority: nextLabel }),
         fields: (i) => ({ priorityVal: i.priorityVal, priority: i.priority }),
-        persist: () => updateInitiativePriority(linearTokenRef.current, initiativeId, priorityVal),
-        undoPersist: () => updateInitiativePriority(linearTokenRef.current, initiativeId, init.priorityVal),
+        persist: () => updateInitiativePriority(initiativeId, priorityVal),
+        undoPersist: () => updateInitiativePriority(initiativeId, init.priorityVal),
         successMessage: `Priority → ${nextLabel}`,
         undoLabel: 'priority',
         failureMessage: 'Failed to update initiative priority',
@@ -2919,8 +2881,6 @@ export function useLinearData(
   // Create / remove / batch-create issue relations
   const createRelation = useCallback(
     async (sourceTaskId: string, targetTaskId: string) => {
-      if (!linearTokenRef.current) return;
-
       const knownTasks = allKnownTasksRef.current;
       const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
       const targetTask = knownTasks.find((t) => t.id === targetTaskId);
@@ -3050,7 +3010,7 @@ export function useLinearData(
       const originScopeKey = scopeKeyString(activeScopeRef.current);
       pendingMutations.current++;
       try {
-        await createIssueRelation(linearTokenRef.current, sourceTask.uuid, targetTask.uuid);
+        await createIssueRelation(sourceTask.uuid, targetTask.uuid);
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return;
         const undoId = nextUndoId();
         pushUndoCommand({
@@ -3058,7 +3018,7 @@ export function useLinearData(
           targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
           label: `${sourceTaskId} blocks ${targetTaskId}`,
           revertLocal: applyRemoveLocal,
-          revertPersist: () => removeIssueRelation(linearTokenRef.current, sourceTask.uuid, targetTask.uuid),
+          revertPersist: () => removeIssueRelation(sourceTask.uuid, targetTask.uuid),
           rollbackRevert: applyAddLocal,
         });
         const hiddenSuffix =
@@ -3087,8 +3047,6 @@ export function useLinearData(
 
   const removeRelation = useCallback(
     async (sourceTaskId: string, targetTaskId: string) => {
-      if (!linearTokenRef.current) return;
-
       const knownTasks = allKnownTasksRef.current;
       const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
       const targetTask = knownTasks.find((t) => t.id === targetTaskId);
@@ -3200,7 +3158,7 @@ export function useLinearData(
       const originScopeKey = scopeKeyString(activeScopeRef.current);
       pendingMutations.current++;
       try {
-        await removeIssueRelation(linearTokenRef.current, sourceTask.uuid, targetTask.uuid);
+        await removeIssueRelation(sourceTask.uuid, targetTask.uuid);
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return;
         const undoId = nextUndoId();
         pushUndoCommand({
@@ -3208,7 +3166,7 @@ export function useLinearData(
           targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
           label: `${sourceTaskId} no longer blocks ${targetTaskId}`,
           revertLocal: applyAddLocal,
-          revertPersist: () => createIssueRelation(linearTokenRef.current, sourceTask.uuid, targetTask.uuid),
+          revertPersist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
           rollbackRevert: applyRemoveLocal,
         });
         toast(`Removed: ${sourceTaskId} → ${targetTaskId}`, 'success', {
@@ -3237,8 +3195,6 @@ export function useLinearData(
       direction: 'blockedBy' | 'blocks',
       identifiers: string[],
     ): Promise<{ added: string[]; failed: Array<{ id: string; reason: string }> }> => {
-      if (!linearTokenRef.current) return { added: [], failed: [] };
-
       const seen = new Set<string>();
       const normalizedIds: string[] = [];
       for (const raw of identifiers) {
@@ -3426,7 +3382,7 @@ export function useLinearData(
 
       if (toFetch.length > 0) {
         const fetchResults = await Promise.allSettled(
-          toFetch.map((id) => fetchIssueByIdentifier(linearTokenRef.current, id, targetProjectIdForCache || null)),
+          toFetch.map((id) => fetchIssueByIdentifier(id, targetProjectIdForCache || null)),
         );
 
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) {
@@ -3525,7 +3481,7 @@ export function useLinearData(
       pendingMutations.current++;
       try {
         const persistResults = await Promise.allSettled(
-          validPairs.map((p) => createIssueRelation(linearTokenRef.current, p.sourceTask.uuid, p.targetTask.uuid)),
+          validPairs.map((p) => createIssueRelation(p.sourceTask.uuid, p.targetTask.uuid)),
         );
 
         const succeededPairs: RelationPair[] = [];
@@ -3610,9 +3566,7 @@ export function useLinearData(
 
           const revertPersist = async () => {
             const results = await Promise.allSettled(
-              succeededPairs.map((p) =>
-                removeIssueRelation(linearTokenRef.current, p.sourceTask.uuid, p.targetTask.uuid),
-              ),
+              succeededPairs.map((p) => removeIssueRelation(p.sourceTask.uuid, p.targetTask.uuid)),
             );
             const firstRejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
             if (firstRejected) throw firstRejected.reason;
@@ -3692,59 +3646,19 @@ export function useLinearData(
     [updateAllCachedTasks, updateProjectTasksInCache, pushUndoCommand, executeUndo],
   );
 
-  // Initial load when token is available; auto-recover if token rotates while initial scope is unresolved
+  // Initial load on mount
   useEffect(() => {
-    if (!linearToken) return;
-    if (!initialLoadAttemptedTokenRef.current) {
-      initialLoadAttemptedTokenRef.current = linearToken;
-      initialDirectoryInFlightRef.current = true;
-      void (async () => {
-        try {
-          const { initiatives: loadedInits, projects: loadedProjs } = await loadDirectory();
-          await applyInitialScopeFromDirectory(loadedInits, loadedProjs, true);
-        } catch (e) {
-          setError((e as Error).message);
-        } finally {
-          initialDirectoryInFlightRef.current = false;
-          const unresolvedAfter = isUnresolvedInitialScope(
-            activeScopeRef.current,
-            initiativesByIdRef.current,
-            projectsByIdRef.current,
-          );
-          const latestToken = linearTokenRef.current;
-          if (
-            unresolvedAfter &&
-            latestToken &&
-            latestToken !== initialLoadAttemptedTokenRef.current &&
-            initialLoadTokenRetriesRef.current < 3
-          ) {
-            initialLoadTokenRetriesRef.current += 1;
-            initialLoadAttemptedTokenRef.current = latestToken;
-            refresh();
-          }
-        }
-      })();
-      return;
-    }
-
-    if (initialDirectoryInFlightRef.current) return;
-
-    const isUnresolvedInitial = isUnresolvedInitialScope(
-      activeScopeRef.current,
-      initiativesByIdRef.current,
-      projectsByIdRef.current,
-    );
-
-    if (
-      linearToken !== initialLoadAttemptedTokenRef.current &&
-      isUnresolvedInitial &&
-      initialLoadTokenRetriesRef.current < 3
-    ) {
-      initialLoadTokenRetriesRef.current += 1;
-      initialLoadAttemptedTokenRef.current = linearToken;
-      refresh();
-    }
-  }, [linearToken, loadDirectory, applyInitialScopeFromDirectory, refresh]);
+    if (initialLoadAttemptedRef.current) return;
+    initialLoadAttemptedRef.current = true;
+    void (async () => {
+      try {
+        const { initiatives: loadedInits, projects: loadedProjs } = await loadDirectory();
+        await applyInitialScopeFromDirectory(loadedInits, loadedProjs, true);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    })();
+  }, [loadDirectory, applyInitialScopeFromDirectory]);
 
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -3758,12 +3672,11 @@ export function useLinearData(
 
   const addProjectLinkToLinear = useCallback(async () => {
     const scope = activeScopeRef.current;
-    if (!linearToken || (scope.kind !== 'initiative' && scope.kind !== 'project') || !scope.id || !currentOrigin)
-      return;
+    if ((scope.kind !== 'initiative' && scope.kind !== 'project') || !scope.id || !currentOrigin) return;
     const targetScopeKey = scopeKeyString(scope);
     setLinkingToLinear(true);
     try {
-      const result = await createEntityExternalLink(linearToken, { kind: scope.kind, id: scope.id }, currentOrigin);
+      const result = await createEntityExternalLink({ kind: scope.kind, id: scope.id }, currentOrigin);
       if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
       setProjectExternalLinks((prev) =>
         findActiveExternalLink(prev, result.link.url) ? prev : [...prev, result.link],
@@ -3785,11 +3698,11 @@ export function useLinearData(
     } finally {
       setLinkingToLinear(false);
     }
-  }, [linearToken, currentOrigin, onAuthError]);
+  }, [currentOrigin, onAuthError]);
 
   // Polling: auto-refresh every 30s (only when tab is visible)
   useEffect(() => {
-    if (!linearToken || (activeScope.kind !== 'workspace' && activeScope.kind !== 'none' && !activeScope.id)) return;
+    if (activeScope.kind !== 'workspace' && activeScope.kind !== 'none' && !activeScope.id) return;
 
     const startPolling = () => {
       if (pollRef.current) clearInterval(pollRef.current);
@@ -3814,7 +3727,7 @@ export function useLinearData(
       if (pollRef.current) clearInterval(pollRef.current);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [linearToken, activeScope.kind, activeScope.id, silentRefresh]);
+  }, [activeScope.kind, activeScope.id, silentRefresh]);
 
   // Ctrl+Z / Cmd+Z undo handler
   useEffect(() => {
