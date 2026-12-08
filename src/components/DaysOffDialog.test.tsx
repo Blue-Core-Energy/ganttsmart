@@ -204,4 +204,84 @@ describe('DaysOffDialog backdrop and Escape handling', () => {
     });
     expect(onRemove).toHaveBeenCalledWith('do-1');
   });
+
+  it('traps Tab/Shift+Tab focus and safely restores focus on close when trigger stays connected', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open Days Off';
+    document.body.appendChild(trigger);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root?.render(
+          <DaysOffDialog
+            entries={[]}
+            assignees={['Alice']}
+            loaded={true}
+            onAdd={vi.fn().mockResolvedValue(undefined)}
+            onRemove={vi.fn()}
+            onClose={vi.fn()}
+          />,
+        );
+      });
+
+      const closeBtn = container?.querySelector<HTMLButtonElement>('button[aria-label="Close"]') ?? null;
+      const addBtn = container?.querySelector<HTMLButtonElement>('button[type="submit"]') ?? null;
+      expect(closeBtn).not.toBeNull();
+      expect(addBtn).not.toBeNull();
+
+      // Tab from last focusable wraps to first focusable
+      addBtn?.focus();
+      await act(async () => {
+        await Promise.resolve();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(closeBtn);
+
+      // Shift+Tab from first focusable wraps to last focusable
+      await act(async () => {
+        await Promise.resolve();
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(document.activeElement).toBe(addBtn);
+
+      // Unmount restores focus to connected trigger
+      await act(async () => {
+        await Promise.resolve();
+        root?.unmount();
+      });
+      root = null;
+      expect(document.activeElement).toBe(trigger);
+
+      // Re-mount with a disconnected trigger -> cleanup must not focus detached element
+      if (!container) return;
+      const detachedRoot = createRoot(container);
+      trigger.focus();
+      await act(async () => {
+        await Promise.resolve();
+        detachedRoot.render(
+          <DaysOffDialog
+            entries={[]}
+            assignees={[]}
+            loaded={true}
+            onAdd={vi.fn().mockResolvedValue(undefined)}
+            onRemove={vi.fn()}
+            onClose={vi.fn()}
+          />,
+        );
+      });
+      trigger.remove();
+      await act(async () => {
+        await Promise.resolve();
+        detachedRoot.unmount();
+      });
+      expect(document.activeElement).not.toBe(trigger);
+    } finally {
+      trigger.remove();
+    }
+  });
 });

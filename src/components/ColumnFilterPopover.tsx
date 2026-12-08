@@ -256,7 +256,7 @@ function AssigneeFilterPopover({
       role="dialog"
       aria-label="Filter by assignee"
       data-popover="filter-assignee"
-      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left"
+      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left print:hidden"
     >
       <div className="flex items-center justify-between pb-1 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Assignee</span>
@@ -419,7 +419,7 @@ function StatusFilterPopover({
       role="dialog"
       aria-label="Filter by status"
       data-popover="filter-status"
-      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left"
+      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left print:hidden"
     >
       <div className="flex items-center justify-between pb-1 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Status</span>
@@ -622,7 +622,7 @@ function DateRangeFilterPopover({
       role="dialog"
       aria-label="Filter by date range"
       data-popover="date-range"
-      className="z-[100] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 w-max max-w-[calc(100vw-16px)] normal-case tracking-normal"
+      className="z-[100] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 w-max max-w-[calc(100vw-16px)] normal-case tracking-normal print:hidden"
     >
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Date range</span>

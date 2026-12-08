@@ -249,4 +249,81 @@ describe('FeedbackDialog backdrop, unsaved text protection, and tabs accessibili
     expect(document.activeElement).toBe(featureTab);
     expect(container?.textContent).toContain('Submit Feature Request');
   });
+
+  it('traps Tab/Shift+Tab focus, preserves roving-tabindex tablist, and restores focus on close', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open Feedback';
+    document.body.appendChild(trigger);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    const parentEscapeSpy = vi.fn();
+    const onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') parentEscapeSpy(e);
+    };
+    document.addEventListener('keydown', onDocKeyDown);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root?.render(<FeedbackDialog initialType="feature" onClose={vi.fn()} />);
+      });
+
+      const closeBtn =
+        container?.querySelector<HTMLButtonElement>('button[aria-label="Close feedback dialog"]') ?? null;
+      const submitBtn = container?.querySelector<HTMLButtonElement>('button[type="submit"]') ?? null;
+      const featureTab = container?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]') ?? null;
+      const bugTab = container?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]') ?? null;
+      expect(closeBtn).not.toBeNull();
+      expect(submitBtn).not.toBeNull();
+      expect(featureTab?.getAttribute('tabindex')).toBe('0');
+      expect(bugTab?.getAttribute('tabindex')).toBe('-1');
+
+      // Tab from last focusable element wraps to first focusable element
+      submitBtn?.focus();
+      expect(document.activeElement).toBe(submitBtn);
+      await act(async () => {
+        await Promise.resolve();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(closeBtn);
+
+      // Shift+Tab from first focusable element wraps to last focusable element
+      await act(async () => {
+        await Promise.resolve();
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(document.activeElement).toBe(submitBtn);
+
+      // Roving-tabindex tablist still works inside the focus trap
+      await act(async () => {
+        await Promise.resolve();
+        featureTab?.focus();
+        featureTab?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      });
+      expect(document.activeElement).toBe(bugTab);
+      expect(bugTab?.getAttribute('tabindex')).toBe('0');
+      expect(featureTab?.getAttribute('tabindex')).toBe('-1');
+
+      // Escape stops propagation in capture phase before document bubble listeners
+      await act(async () => {
+        await Promise.resolve();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(parentEscapeSpy).not.toHaveBeenCalled();
+
+      // Unmounting restores focus to the trigger button
+      await act(async () => {
+        await Promise.resolve();
+        root?.unmount();
+      });
+      root = null;
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      document.removeEventListener('keydown', onDocKeyDown);
+      trigger.remove();
+    }
+  });
 });

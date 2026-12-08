@@ -417,7 +417,7 @@ export default memo(function Header({
             id={legendPanelId}
             role="dialog"
             aria-label="Chart legend"
-            className="z-50 w-[230px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3"
+            className="z-50 w-[230px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 print:hidden"
           >
             <Legend />
           </AnchoredPopover>

@@ -235,7 +235,7 @@ export default function DependencyCellPopover({
       data-inline-menu={ariaLabel}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      className="z-[300] flex flex-col bg-bg-card border border-border-secondary rounded-lg shadow-xl outline-none"
+      className="z-[300] flex flex-col bg-bg-card border border-border-secondary rounded-lg shadow-xl outline-none print:hidden"
       style={{
         width: POPOVER_WIDTH,
         maxWidth: 'calc(100vw - 16px)',
