@@ -19,6 +19,8 @@ export interface BootAppOptions {
   onboardingDone?: boolean;
   /** Theme stored in `gantt_theme`. Defaults to `'dark'`. Pass `null` to omit. */
   theme?: 'dark' | 'light' | null;
+  /** Visible schedule columns stored in `gantt_columns`. Omit to keep default columns. */
+  columns?: string[];
   /** Email returned by `/api/me`. Defaults to `'dev@bluecore.energy'`. */
   email?: string;
   /** Linear connection state returned by `/api/me`. Defaults to `true`. */
@@ -175,14 +177,16 @@ export async function bootApp(page: Page, options: BootAppOptions = {}): Promise
     selectedProject = 'proj-1',
     onboardingDone = true,
     theme = 'dark',
+    columns,
     email = 'dev@bluecore.energy',
     linearConnected = true,
   } = options;
 
   await page.addInitScript(
-    ({ project, done, initTheme }) => {
+    ({ project, done, initTheme, initColumns }) => {
       if (done) localStorage.setItem('gantt_onboarding_done', '1');
       if (initTheme !== null) localStorage.setItem('gantt_theme', initTheme);
+      if (initColumns !== null) localStorage.setItem('gantt_columns', JSON.stringify(initColumns));
       if (project === null) {
         localStorage.removeItem('linear_selected_project');
         localStorage.removeItem('linear_selected_scope');
@@ -190,7 +194,7 @@ export async function bootApp(page: Page, options: BootAppOptions = {}): Promise
         localStorage.setItem('linear_selected_project', project);
       }
     },
-    { project: selectedProject, done: onboardingDone, initTheme: theme },
+    { project: selectedProject, done: onboardingDone, initTheme: theme, initColumns: columns ?? null },
   );
 
   await page.route('**/api/me', (route) => {
