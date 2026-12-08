@@ -67,14 +67,9 @@ function parseInput(body: unknown): DayOffInput {
  * The team's shared days off: company closures and one person's time off. Any signed-in user may
  * read and edit the calendar (the app is behind IAP for the company domain); `identity.sub` is
  * recorded as author.
- *
- * With `legacyKeys` the JSON bodies use the pre-rename keys (`nonWorkDays` / `nonWorkDay`) that the
- * previous frontend bundle expects; see the alias mount in app.ts.
  */
-export function daysOffRoutes(deps: { store: Store; legacyKeys?: boolean }): Hono<AppEnv> {
+export function daysOffRoutes(deps: { store: Store }): Hono<AppEnv> {
   const { store } = deps;
-  const listKey = deps.legacyKeys ? 'nonWorkDays' : 'daysOff';
-  const itemKey = deps.legacyKeys ? 'nonWorkDay' : 'dayOff';
   const routes = new Hono<AppEnv>();
 
   routes.onError((err, c) => {
@@ -90,7 +85,7 @@ export function daysOffRoutes(deps: { store: Store; legacyKeys?: boolean }): Hon
   );
 
   routes.get('/', async (c) => {
-    return c.json({ [listKey]: await store.listDaysOff() });
+    return c.json({ daysOff: await store.listDaysOff() });
   });
 
   routes.post('/', async (c) => {
@@ -102,7 +97,7 @@ export function daysOffRoutes(deps: { store: Store; legacyKeys?: boolean }): Hon
     }
     const input = parseInput(body);
     const dayOff = await store.addDayOff(c.get('identity').sub, input, { maxEntries: MAX_ENTRIES });
-    return c.json({ [itemKey]: dayOff }, 201);
+    return c.json({ dayOff }, 201);
   });
 
   routes.delete('/:id', async (c) => {

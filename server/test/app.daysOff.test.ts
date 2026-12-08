@@ -228,7 +228,6 @@ describe('days off: delete', () => {
     expect((await app.request('/api/days-off/a.b', send('DELETE'))).status).toBe(400);
     expect((await app.request('/api/days-off/__name__', send('DELETE'))).status).toBe(400);
     expect((await app.request('/api/days-off/__foo__', send('DELETE'))).status).toBe(400);
-    expect((await app.request('/api/non-work-days/__name__', send('DELETE'))).status).toBe(400);
   });
 });
 
@@ -271,46 +270,13 @@ describe('days off: middleware and errors', () => {
   });
 });
 
-describe('days off: legacy /api/non-work-days alias', () => {
-  it('serves the previous path with the previous JSON keys, over the same data', async () => {
-    const { app } = setup();
-
-    const created = await app.request('/api/non-work-days', send('POST', THANKSGIVING));
-    expect(created.status).toBe(201);
-    const body = (await created.json()) as { nonWorkDay: DayOff };
-    expect(body.nonWorkDay).toMatchObject({ label: 'Thanksgiving', startDate: '2026-11-26', assigneeName: null });
-
-    const legacyList = await app.request('/api/non-work-days', { headers: as() });
-    expect(await legacyList.json()).toEqual({ nonWorkDays: [body.nonWorkDay] });
-    expect(await list(app)).toEqual([body.nonWorkDay]);
-
-    const removed = await app.request(`/api/non-work-days/${body.nonWorkDay.id}`, send('DELETE'));
-    expect(removed.status).toBe(200);
-    expect(await list(app)).toEqual([]);
-  });
-
-  it('keeps the new path on the new JSON keys', async () => {
+describe('days off: response keys and retired alias', () => {
+  it('uses the daysOff and dayOff JSON keys and returns 404 on /api/non-work-days', async () => {
     const { app } = setup();
     const created = await app.request('/api/days-off', send('POST', THANKSGIVING));
     expect(Object.keys((await created.json()) as object)).toEqual(['dayOff']);
     const listed = await app.request('/api/days-off', { headers: as() });
     expect(Object.keys((await listed.json()) as object)).toEqual(['daysOff']);
-  });
-
-  it('serves valid requests and applies the same auth, origin and validation checks', async () => {
-    const { app } = setup();
-    // The 401 and 403 below come from the shared /api/* middleware and hold even without the alias,
-    // so first prove the alias itself answers: an authorised request must succeed.
-    expect((await app.request('/api/non-work-days', { headers: as() })).status).toBe(200);
-    expect((await app.request('/api/non-work-days', send('POST', THANKSGIVING))).status).toBe(201);
-    expect((await app.request('/api/non-work-days')).status).toBe(401);
-    const crossOrigin = await app.request('/api/non-work-days', {
-      method: 'POST',
-      headers: { ...as(), origin: 'https://evil.example.com', 'content-type': 'application/json' },
-      body: JSON.stringify(THANKSGIVING),
-    });
-    expect(crossOrigin.status).toBe(403);
-    const bad = await app.request('/api/non-work-days', send('POST', { ...THANKSGIVING, startDate: '2026-02-31' }));
-    expect(bad.status).toBe(400);
+    expect((await app.request('/api/non-work-days', { headers: as() })).status).toBe(404);
   });
 });

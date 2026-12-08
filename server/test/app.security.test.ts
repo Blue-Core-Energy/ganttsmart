@@ -197,13 +197,6 @@ describe('Cache-Control headers', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store');
   });
 
-  it('sets no-store on legacy /api/non-work-days', async () => {
-    const { app } = setup();
-    const res = await app.request('/api/non-work-days', { headers: asAlice });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('Cache-Control')).toBe('no-store');
-  });
-
   it('sets no-store on /api/linear/authorize', async () => {
     const { app } = setup();
     const res = await app.request('/api/linear/authorize', { headers: asAlice });

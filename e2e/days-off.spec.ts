@@ -385,29 +385,4 @@ test.describe('GanttSmart GCP app', () => {
     const gone = await request.delete(`/api/days-off/${dayOff.id}`, { headers });
     expect(gone.status()).toBe(404);
   });
-
-  test('keeps the previous /api/non-work-days path working as an alias', async ({ request, baseURL }) => {
-    const origin = baseURL ?? 'http://127.0.0.1:4173';
-    const headers = { origin, 'content-type': 'application/json' };
-    const label = `e2e-legacy-${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
-
-    const created = await request.post('/api/non-work-days', {
-      headers,
-      data: { label, startDate: '2099-11-26', endDate: '2099-11-27' },
-    });
-    expect(created.status()).toBe(201);
-    const { nonWorkDay } = (await created.json()) as { nonWorkDay: DayOffEntry };
-    expect(nonWorkDay).toMatchObject({ label, startDate: '2099-11-26', endDate: '2099-11-27', assigneeName: null });
-
-    try {
-      const legacy = await request.get('/api/non-work-days');
-      expect(((await legacy.json()) as { nonWorkDays: DayOffEntry[] }).nonWorkDays).toContainEqual(nonWorkDay);
-      // Same calendar through the new path
-      const current = await request.get('/api/days-off');
-      expect(((await current.json()) as { daysOff: DayOffEntry[] }).daysOff).toContainEqual(nonWorkDay);
-    } finally {
-      const removed = await request.delete(`/api/non-work-days/${nonWorkDay.id}`, { headers });
-      expect(removed.status()).toBe(200);
-    }
-  });
 });
