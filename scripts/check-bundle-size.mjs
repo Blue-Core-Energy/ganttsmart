@@ -57,11 +57,20 @@ function main() {
   const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
   const { perChunkPct, zlibCrossPlatformPct, initialLoadJitterBytes, shrinkWarnMinBytes } = baseline.tolerances;
   const initial = baseline.initialBaseline;
+  const reallocations = baseline.initialBaselineReallocations ?? {};
   const current = baseline.currentBaseline;
   const actual = measureDist();
 
   const failures = [];
   const warnings = [];
+
+  const initialTotalRaw = Object.values(initial.chunks).reduce((sum, c) => sum + c.raw, 0);
+  const actualTotalRaw = Object.values(actual.chunks).reduce((sum, c) => sum + c.raw, 0);
+  if (actualTotalRaw > initialTotalRaw + initialLoadJitterBytes) {
+    failures.push(
+      `Total emitted raw ${String(actualTotalRaw)} B exceeds immutable initialBaseline total ${String(initialTotalRaw)} B (+${String(initialLoadJitterBytes)} B jitter)`,
+    );
+  }
 
   // 1. Fail on new untracked eager chunks
   for (const eagerName of actual.eagerChunks) {
@@ -127,13 +136,24 @@ function main() {
 
     const initChunk = initial.chunks[name];
     if (initChunk) {
-      const initRawLimit = initChunk.raw + initialLoadJitterBytes;
+      const realloc = reallocations[name];
+      if (realloc?.from) {
+        const initFrom = initial.chunks[realloc.from];
+        const actualFrom = actual.chunks[realloc.from];
+        if (!initFrom || !actualFrom || actualFrom.raw > initFrom.raw - realloc.rawDelta) {
+          failures.push(
+            `Chunk ${name} initialBaseline reallocation from ${realloc.from} requires ${realloc.from} raw <= ${String((initFrom?.raw ?? 0) - realloc.rawDelta)} B`,
+          );
+        }
+      }
+      const initRawLimit = initChunk.raw + (realloc?.rawDelta ?? 0) + initialLoadJitterBytes;
       if (measured.raw > initRawLimit) {
         failures.push(
           `Chunk ${name} raw ${String(measured.raw)} B exceeds immutable initialBaseline ${String(initChunk.raw)} B (+${String(initialLoadJitterBytes)} B jitter, limit ${String(initRawLimit)} B)`,
         );
       }
-      const initGzipLimit = Math.ceil(initChunk.gzip * gzipZlibFactor) + initialLoadJitterBytes;
+      const initGzipLimit =
+        Math.ceil((initChunk.gzip + (realloc?.gzipDelta ?? 0)) * gzipZlibFactor) + initialLoadJitterBytes;
       if (measured.gzip > initGzipLimit) {
         failures.push(
           `Chunk ${name} gzip ${String(measured.gzip)} B exceeds immutable initialBaseline ${String(initChunk.gzip)} B (cap ${String(initGzipLimit)} B)`,
