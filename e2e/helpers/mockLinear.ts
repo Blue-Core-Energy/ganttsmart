@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { isoOffsetDays, startTagOffsetDays } from './dates.js';
 import { createScheduleMock, type ScheduleMock } from './scheduleMock.js';
+import { blockFonts } from './setup.js';
 
 export interface MockIssue {
   id: string;
@@ -9,6 +10,297 @@ export interface MockIssue {
   assignee: string;
   startOffset: number;
   dueOffset: number;
+}
+
+export interface BootAppOptions {
+  /** Project ID stored in `linear_selected_project`. Defaults to `'proj-1'`. Pass `null` to clear saved scope/project. */
+  selectedProject?: string | null;
+  /** Pre-mark `gantt_onboarding_done` in `localStorage`. Defaults to `true`. */
+  onboardingDone?: boolean;
+  /** Theme stored in `gantt_theme`. Defaults to `'dark'`. Pass `null` to omit. */
+  theme?: 'dark' | 'light' | null;
+  /** Email returned by `/api/me`. Defaults to `'dev@bluecore.energy'`. */
+  email?: string;
+  /** Linear connection state returned by `/api/me`. Defaults to `true`. */
+  linearConnected?: boolean | (() => boolean);
+}
+
+export interface GraphqlPayload {
+  query?: string;
+  variables?: Record<string, unknown>;
+}
+
+export interface GraphqlRouteContext {
+  route: Route;
+  query: string;
+  variables: Record<string, unknown>;
+  payload: GraphqlPayload | null;
+  reply: (data: unknown) => Promise<void>;
+  replyError: (message: string, status?: number) => Promise<void>;
+}
+
+export type GraphqlRouteHandler = (ctx: GraphqlRouteContext) => unknown;
+
+export interface GraphqlRouteHandlers {
+  // Mutations
+  commentCreate?: GraphqlRouteHandler;
+  commentUpdate?: GraphqlRouteHandler;
+  commentDelete?: GraphqlRouteHandler;
+  issueCreate?: GraphqlRouteHandler;
+  issueUpdate?: GraphqlRouteHandler;
+  projectMilestoneUpdate?: GraphqlRouteHandler;
+  projectUpdate?: GraphqlRouteHandler;
+  initiativeUpdate?: GraphqlRouteHandler;
+  issueRelationCreate?: GraphqlRouteHandler;
+  issueRelationDelete?: GraphqlRouteHandler;
+  entityExternalLinkCreate?: GraphqlRouteHandler;
+
+  // Compound / named queries (evaluated before generic `projects(`, `project(id:`, `issue(id:`, `relations`)
+  feedbackTarget?: GraphqlRouteHandler;
+  externalProjectMilestones?: GraphqlRouteHandler;
+  initiativesDirectory?: GraphqlRouteHandler;
+  projectDirectory?: GraphqlRouteHandler;
+  projectStatuses?: GraphqlRouteHandler;
+  initiativeExternalLinks?: GraphqlRouteHandler;
+  projectExternalLinks?: GraphqlRouteHandler;
+  externalLinks?: GraphqlRouteHandler;
+  projectSchedule?: GraphqlRouteHandler;
+  initiativeSchedule?: GraphqlRouteHandler;
+  scheduleComments?: GraphqlRouteHandler;
+  issueSchedule?: GraphqlRouteHandler;
+  issueByIdentifier?: GraphqlRouteHandler;
+  issueRelationsPage?: GraphqlRouteHandler;
+  issueChildrenPage?: GraphqlRouteHandler;
+
+  // Generic queries
+  projects?: GraphqlRouteHandler;
+  project?: GraphqlRouteHandler;
+  viewer?: GraphqlRouteHandler;
+  workflowStates?: GraphqlRouteHandler;
+  users?: GraphqlRouteHandler;
+  teamMembers?: GraphqlRouteHandler;
+  relations?: GraphqlRouteHandler;
+  issue?: GraphqlRouteHandler;
+}
+
+export interface MockLinearGraphqlOptions {
+  /** Schedule-comment mock handling viewer, InitiativesDirectory, projectStatuses, ScheduleComments, IssueSchedule, and comment*. */
+  scheduleMock?: ScheduleMock;
+  /** Hook run before query routing; return `true` or call `reply`/`replyError` to short-circuit. */
+  beforeRoute?: (ctx: GraphqlRouteContext) => unknown;
+  /** Operation-specific handlers. Unmatched operations return HTTP 400. */
+  handlers?: GraphqlRouteHandlers;
+}
+
+export interface GqlIssueInput {
+  id: string;
+  identifier: string;
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  url?: string;
+  priority?: number;
+  state?: { name: string; type: string };
+  createdAt?: string;
+  completedAt?: string | null;
+  canceledAt?: string | null;
+  assignee?: { id?: string; name: string } | null;
+  team?: { id: string } | null;
+  projectMilestone?: { id: string } | null;
+  parent?: { id?: string; identifier: string } | null;
+}
+
+export interface GqlProjectInput {
+  name: string;
+  startDate?: string | null;
+  targetDate?: string | null;
+  milestones?: unknown[];
+  issues?: unknown[];
+  doneIssues?: unknown[];
+}
+
+export function gqlReply(route: Route, data: unknown, status = 200): Promise<void> {
+  return route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify({ data }),
+  });
+}
+
+export function gqlError(route: Route, message: string, status = 400): Promise<void> {
+  return route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify({ errors: [{ message }] }),
+  });
+}
+
+export function gqlIssue(issue: GqlIssueInput) {
+  return {
+    id: issue.id,
+    identifier: issue.identifier,
+    title: issue.title,
+    description: issue.description ?? '',
+    dueDate: issue.dueDate ?? null,
+    url: issue.url ?? `https://linear.app/bluecoreenergy/issue/${issue.identifier}`,
+    priority: issue.priority ?? 2,
+    state: issue.state ?? { name: 'In Progress', type: 'started' },
+    createdAt: issue.createdAt ?? '2026-01-01T00:00:00Z',
+    completedAt: issue.completedAt ?? null,
+    ...(issue.canceledAt !== undefined ? { canceledAt: issue.canceledAt } : {}),
+    assignee: issue.assignee !== undefined ? issue.assignee : { name: 'Andrew Phillips' },
+    team: issue.team !== undefined ? issue.team : { id: 'team-1' },
+    projectMilestone: issue.projectMilestone ?? null,
+    ...(issue.parent !== undefined ? { parent: issue.parent } : {}),
+  };
+}
+
+export function gqlProject(project: GqlProjectInput) {
+  return {
+    project: {
+      name: project.name,
+      startDate: project.startDate ?? null,
+      targetDate: project.targetDate ?? null,
+      projectMilestones: { nodes: project.milestones ?? [] },
+      issues: { nodes: project.issues ?? [] },
+      doneIssues: { nodes: project.doneIssues ?? [] },
+    },
+  };
+}
+
+/** Seeds `localStorage` and mocks `/api/me` so `/app` boots into the authenticated workspace. */
+export async function bootApp(page: Page, options: BootAppOptions = {}): Promise<void> {
+  const {
+    selectedProject = 'proj-1',
+    onboardingDone = true,
+    theme = 'dark',
+    email = 'dev@bluecore.energy',
+    linearConnected = true,
+  } = options;
+
+  await page.addInitScript(
+    ({ project, done, initTheme }) => {
+      if (done) localStorage.setItem('gantt_onboarding_done', '1');
+      if (initTheme !== null) localStorage.setItem('gantt_theme', initTheme);
+      if (project === null) {
+        localStorage.removeItem('linear_selected_project');
+        localStorage.removeItem('linear_selected_scope');
+      } else {
+        localStorage.setItem('linear_selected_project', project);
+      }
+    },
+    { project: selectedProject, done: onboardingDone, initTheme: theme },
+  );
+
+  await page.route('**/api/me', (route) => {
+    const connected = typeof linearConnected === 'function' ? linearConnected() : linearConnected;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ email, linearConnected: connected }),
+    });
+  });
+}
+
+function matchGraphqlHandler(query: string, handlers: GraphqlRouteHandlers): GraphqlRouteHandler | undefined {
+  // 1. Mutations
+  if (query.includes('commentCreate')) return handlers.commentCreate;
+  if (query.includes('commentUpdate')) return handlers.commentUpdate;
+  if (query.includes('commentDelete')) return handlers.commentDelete;
+  if (query.includes('issueCreate')) return handlers.issueCreate;
+  if (query.includes('issueUpdate')) return handlers.issueUpdate;
+  if (query.includes('projectMilestoneUpdate')) return handlers.projectMilestoneUpdate;
+  if (query.includes('projectUpdate')) return handlers.projectUpdate;
+  if (query.includes('initiativeUpdate')) return handlers.initiativeUpdate;
+  if (query.includes('issueRelationCreate')) return handlers.issueRelationCreate;
+  if (query.includes('issueRelationDelete')) return handlers.issueRelationDelete;
+  if (query.includes('entityExternalLinkCreate')) return handlers.entityExternalLinkCreate;
+
+  // 2. Named / compound queries BEFORE generic substrings (`projects(`, `project(id:`, `issue(id:`, `relations`):
+  //    - FeedbackTarget / FeedbackProjectsPage contain `projects(`
+  //    - ExternalProjectMilestones contains `projects(` and `projectMilestones(`
+  //    - ProjectDirectory contains `projects(`
+  //    - ProjectExternalLinks / ProjectSchedule contain `project(id:`
+  //    - IssueSchedule / IssueByIdentifier / IssueRelationsPage / IssueChildrenPage contain `issue(id:`
+  //      (and IssueByIdentifier also contains `projectMilestones`)
+  if (query.includes('FeedbackTarget') || query.includes('FeedbackProjectsPage')) return handlers.feedbackTarget;
+  if (query.includes('ExternalProjectMilestones')) return handlers.externalProjectMilestones;
+  if (query.includes('InitiativesDirectory')) return handlers.initiativesDirectory;
+  if (query.includes('ProjectDirectory')) return handlers.projectDirectory ?? handlers.projects;
+  if (query.includes('projectStatuses(')) return handlers.projectStatuses;
+  if (query.includes('InitiativeExternalLinks')) return handlers.initiativeExternalLinks ?? handlers.externalLinks;
+  if (query.includes('ProjectExternalLinks')) return handlers.projectExternalLinks ?? handlers.externalLinks;
+  if (query.includes('externalLinks')) return handlers.externalLinks;
+  if (query.includes('ProjectSchedule')) return handlers.projectSchedule;
+  if (query.includes('InitiativeSchedule')) return handlers.initiativeSchedule;
+  if (query.includes('ScheduleComments')) return handlers.scheduleComments;
+  if (query.includes('IssueSchedule')) return handlers.issueSchedule;
+  if (query.includes('IssueByIdentifier')) return handlers.issueByIdentifier;
+  if (query.includes('IssueRelationsPage')) return handlers.issueRelationsPage;
+  if (query.includes('IssueChildrenPage')) return handlers.issueChildrenPage;
+
+  // 3. Generic queries (safe after compound checks above)
+  if (query.includes('projects(')) return handlers.projects;
+  if (query.includes('project(id:')) return handlers.project;
+  if (query.includes('viewer')) return handlers.viewer;
+  if (query.includes('workflowStates')) return handlers.workflowStates;
+  if (query.includes('users(')) return handlers.users;
+  if (query.includes('team(id:')) return handlers.teamMembers;
+  if (query.includes('relations')) return handlers.relations;
+  if (query.includes('issue(id:')) return handlers.issue;
+
+  return undefined;
+}
+
+/**
+ * Installs a GraphQL route handler at `/api/linear/graphql` with explicit query precedence.
+ * Unmatched queries default to HTTP 400 so stray network requests fail loudly.
+ */
+export async function mockLinearGraphql(page: Page, options: MockLinearGraphqlOptions = {}): Promise<void> {
+  const handlers = options.handlers ?? {};
+
+  await page.route('**/api/linear/graphql', async (route) => {
+    const payload = route.request().postDataJSON() as GraphqlPayload | null;
+    const query = payload?.query ?? '';
+    const variables = payload?.variables ?? {};
+    const state = { fulfilled: false };
+
+    const ctx: GraphqlRouteContext = {
+      route,
+      query,
+      variables,
+      payload,
+      reply: async (data: unknown) => {
+        state.fulfilled = true;
+        await gqlReply(route, data);
+      },
+      replyError: async (message: string, status = 400) => {
+        state.fulfilled = true;
+        await gqlError(route, message, status);
+      },
+    };
+
+    if (options.beforeRoute) {
+      const handled = await options.beforeRoute(ctx);
+      if (state.fulfilled || handled === true) return;
+    }
+
+    const handler = matchGraphqlHandler(query, handlers);
+    if (handler) {
+      const result = await handler(ctx);
+      if (state.fulfilled) return;
+      if (result !== undefined) {
+        await gqlReply(route, result);
+        return;
+      }
+    }
+
+    if (options.scheduleMock && (await options.scheduleMock.handle(route, payload))) {
+      return;
+    }
+
+    await gqlError(route, `Unexpected query: ${query.slice(0, 80)}`, 400);
+  });
 }
 
 /** Mocks Linear for one project; returns the due-date and start-date updates the app sends, by issue id. */
@@ -24,48 +316,23 @@ export async function mockLinearIssues(
   const currentDueById = new Map(issues.map((i) => [i.id, isoOffsetDays(i.dueOffset)]));
   const commentsByIssue = new Map<string, Array<{ id: string; body: string; createdAt: string; updatedAt: string }>>();
 
-  await page.addInitScript(() => {
-    localStorage.setItem('gantt_onboarding_done', '1');
-    localStorage.setItem('gantt_theme', 'dark');
-    localStorage.setItem('linear_selected_project', 'proj-1');
-  });
-  await page.route('**/api/me', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-    });
-  });
-  await page.route('**/api/linear/graphql', async (route) => {
-    const payload = route.request().postDataJSON() as {
-      query?: string;
-      variables?: {
-        id?: string;
-        dueDate?: string;
-        description?: string;
-        issueId?: string;
-        commentId?: string;
-        body?: string;
-      };
-    } | null;
-    const query = payload?.query ?? '';
-    const reply = (data: unknown) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
+  await bootApp(page);
 
-    const recordScheduleBody = (issueId: string, body: string) => {
-      const m = body.match(/start:\s*(\d{4}-\d{2}-\d{2})/i);
-      const startDate = m?.[1];
-      if (startDate && startDate !== currentStartById.get(issueId)) {
-        currentStartById.set(issueId, startDate);
-        startUpdates.push({ id: issueId, body });
-      }
-    };
-
-    if (query.includes('InitiativesDirectory')) {
-      return reply({ initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } });
+  const recordScheduleBody = (issueId: string, body: string) => {
+    const m = body.match(/start:\s*(\d{4}-\d{2}-\d{2})/i);
+    const startDate = m?.[1];
+    if (startDate && startDate !== currentStartById.get(issueId)) {
+      currentStartById.set(issueId, startDate);
+      startUpdates.push({ id: issueId, body });
     }
-    if (query.includes('projectStatuses(')) {
-      return reply({
+  };
+
+  await mockLinearGraphql(page, {
+    handlers: {
+      initiativesDirectory: () => ({
+        initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+      }),
+      projectStatuses: () => ({
         projectStatuses: {
           nodes: [
             { id: 'ps-planned', name: 'Planned', type: 'planned', position: 0 },
@@ -73,105 +340,90 @@ export async function mockLinearIssues(
             { id: 'ps-completed', name: 'Completed', type: 'completed', position: 2 },
           ],
         },
-      });
-    }
-    if (query.includes('ExternalProjectMilestones')) {
-      return reply({ projects: { nodes: [] } });
-    }
-    if (query.includes('projects(')) return reply({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } });
-    if (query.includes('viewer')) {
-      if (viewer) return reply({ viewer });
-      return reply({ viewer: null });
-    }
-    if (query.includes('externalLinks')) {
-      return reply({
+      }),
+      externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+      projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+      viewer: () => ({ viewer }),
+      externalLinks: () => ({
         project: { url: 'https://linear.app/bluecoreenergy/project/demo', externalLinks: { nodes: [] } },
-      });
-    }
-    if (query.includes('project(id:')) {
-      const last = Math.max(...issues.map((i) => i.dueOffset));
-      return reply({
-        project: {
+      }),
+      project: () => {
+        const last = Math.max(...issues.map((i) => i.dueOffset));
+        return gqlProject({
           name: 'Demo Project',
           startDate: isoOffsetDays(Math.min(...issues.map((i) => i.startOffset)) - 2),
           targetDate: isoOffsetDays(last + 10),
-          projectMilestones: { nodes: [] },
-          issues: {
-            nodes: issues.map((i) => ({
+          issues: issues.map((i) =>
+            gqlIssue({
               id: i.id,
               identifier: i.identifier,
               title: i.title,
               description: descriptionOf(i),
               dueDate: isoOffsetDays(i.dueOffset),
-              url: `https://linear.app/bluecoreenergy/issue/${i.identifier}`,
               priority: 3,
               state: { name: 'Todo', type: 'unstarted' },
-              createdAt: '2026-01-01T00:00:00Z',
-              completedAt: null,
               assignee: { name: i.assignee },
-              team: { id: 'team-1' },
-              projectMilestone: null,
-            })),
+            }),
+          ),
+        });
+      },
+      relations: () => ({ issues: { nodes: [] } }),
+      scheduleComments: () => ({ issues: { nodes: [] } }),
+      issueSchedule: ({ variables }) => {
+        const issueId = typeof variables['id'] === 'string' ? variables['id'] : '';
+        const issue = issues.find((i) => i.id === issueId);
+        return {
+          issue: {
+            description: issue ? descriptionOf(issue) : '',
+            dueDate: currentDueById.get(issueId) ?? null,
+            updatedAt: '2026-01-01T00:00:00Z',
+            comments: { nodes: commentsByIssue.get(issueId) ?? [] },
           },
-          doneIssues: { nodes: [] },
-        },
-      });
-    }
-    if (query.includes('relations')) return reply({ issues: { nodes: [] } });
-    if (query.includes('ScheduleComments')) return reply({ issues: { nodes: [] } });
-    if (query.includes('IssueSchedule')) {
-      const issueId = payload?.variables?.id ?? '';
-      const issue = issues.find((i) => i.id === issueId);
-      return reply({
-        issue: {
-          description: issue ? descriptionOf(issue) : '',
-          dueDate: currentDueById.get(issueId) ?? null,
-          updatedAt: '2026-01-01T00:00:00Z',
-          comments: { nodes: commentsByIssue.get(issueId) ?? [] },
-        },
-      });
-    }
-    if (query.includes('commentCreate')) {
-      const issueId = payload?.variables?.issueId ?? '';
-      const body = payload?.variables?.body ?? '';
-      const now = new Date().toISOString();
-      const list = commentsByIssue.get(issueId) ?? [];
-      list.push({ id: `comment-${issueId}-${String(list.length + 1)}`, body, createdAt: now, updatedAt: now });
-      commentsByIssue.set(issueId, list);
-      recordScheduleBody(issueId, body);
-      return reply({ commentCreate: { success: true } });
-    }
-    if (query.includes('commentUpdate')) {
-      const commentId = payload?.variables?.commentId ?? '';
-      const body = payload?.variables?.body ?? '';
-      for (const [issueId, list] of commentsByIssue.entries()) {
-        const hit = list.find((c) => c.id === commentId);
-        if (hit) {
-          hit.body = body;
-          hit.updatedAt = new Date().toISOString();
-          recordScheduleBody(issueId, body);
-          break;
+        };
+      },
+      commentCreate: ({ variables }) => {
+        const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+        const now = new Date().toISOString();
+        const list = commentsByIssue.get(issueId) ?? [];
+        list.push({ id: `comment-${issueId}-${String(list.length + 1)}`, body, createdAt: now, updatedAt: now });
+        commentsByIssue.set(issueId, list);
+        recordScheduleBody(issueId, body);
+        return { commentCreate: { success: true } };
+      },
+      commentUpdate: ({ variables }) => {
+        const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+        const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+        for (const [issueId, list] of commentsByIssue.entries()) {
+          const hit = list.find((c) => c.id === commentId);
+          if (hit) {
+            hit.body = body;
+            hit.updatedAt = new Date().toISOString();
+            recordScheduleBody(issueId, body);
+            break;
+          }
         }
-      }
-      return reply({ commentUpdate: { success: true } });
-    }
-    if (query.includes('workflowStates')) {
-      return reply({ workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] } });
-    }
-    if (query.includes('issue(id:')) {
-      const issue = issues.find((i) => i.id === payload?.variables?.id);
-      return reply({ issue: { description: issue ? descriptionOf(issue) : '' } });
-    }
-    if (query.includes('issueUpdate')) {
-      const { id = '', dueDate, description } = payload?.variables ?? {};
-      if (dueDate) {
-        currentDueById.set(id, dueDate);
-        dueUpdates.push({ id, dueDate });
-      }
-      if (description) startUpdates.push({ id, body: description });
-      return reply({ issueUpdate: { success: true } });
-    }
-    return route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+        return { commentUpdate: { success: true } };
+      },
+      workflowStates: () => ({
+        workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] },
+      }),
+      issue: ({ variables }) => {
+        const issue = issues.find((i) => i.id === variables['id']);
+        return { issue: { description: issue ? descriptionOf(issue) : '' } };
+      },
+      issueUpdate: ({ variables }) => {
+        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+        const dueDate = typeof variables['dueDate'] === 'string' ? variables['dueDate'] : undefined;
+        const description = typeof variables['description'] === 'string' ? variables['description'] : undefined;
+        if (dueDate) {
+          currentDueById.set(id, dueDate);
+          dueUpdates.push({ id, dueDate });
+        }
+        if (description) startUpdates.push({ id, body: description });
+        return { issueUpdate: { success: true } };
+      },
+    },
   });
 
   return { dueUpdates, startUpdates };
@@ -184,22 +436,8 @@ export async function mockLinearIssues(
  * The API's priority/due sort lists ENG-201 before its parent, so grouping has to pull it under ENG-200.
  */
 export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock = createScheduleMock()) {
-  await page.route('https://fonts.googleapis.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
-  );
-  await page.route('https://fonts.gstatic.com/**', (route) => route.fulfill({ status: 200, body: '' }));
-  await page.addInitScript(() => {
-    localStorage.setItem('gantt_onboarding_done', '1');
-    localStorage.setItem('gantt_theme', 'dark');
-    localStorage.setItem('linear_selected_project', 'proj-1');
-  });
-  await page.route('**/api/me', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-    }),
-  );
+  await blockFonts(page);
+  await bootApp(page);
 
   const issue = (
     n: number,
@@ -209,23 +447,20 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
     assignee: string,
     parent: number | null,
     description = '',
-  ) => ({
-    id: `uuid-${String(n)}`,
-    identifier: `ENG-${String(n)}`,
-    title,
-    description,
-    dueDate: isoOffsetDays(dueInDays),
-    url: `https://linear.app/bluecoreenergy/issue/ENG-${String(n)}`,
-    priority,
-    state: { name: 'Todo', type: 'unstarted' },
-    createdAt: '2026-01-01T00:00:00Z',
-    completedAt: null,
-    canceledAt: null,
-    assignee: { name: assignee },
-    team: { id: 'team-1' },
-    projectMilestone: null,
-    parent: parent === null ? null : { id: `uuid-${String(parent)}`, identifier: `ENG-${String(parent)}` },
-  });
+  ) =>
+    gqlIssue({
+      id: `uuid-${String(n)}`,
+      identifier: `ENG-${String(n)}`,
+      title,
+      description,
+      dueDate: isoOffsetDays(dueInDays),
+      priority,
+      state: { name: 'Todo', type: 'unstarted' },
+      canceledAt: null,
+      assignee: { name: assignee },
+      parent: parent === null ? null : { id: `uuid-${String(parent)}`, identifier: `ENG-${String(parent)}` },
+    });
+
   const relation = (n: number, blocks: number[], blockedBy: number[], children: number[]) => ({
     id: `uuid-${String(n)}`,
     identifier: `ENG-${String(n)}`,
@@ -244,42 +479,26 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
     },
   });
 
-  await page.route('**/api/linear/graphql', async (route) => {
-    const payload = route.request().postDataJSON() as {
-      query?: string;
-      variables?: Record<string, unknown>;
-    } | null;
-    if (await scheduleMock.handle(route, payload)) return;
-    const query = payload?.query ?? '';
-    const respond = (data: unknown) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-    if (query.includes('projects(')) {
-      return respond({ projects: { nodes: [{ id: 'proj-1', name: 'Hierarchy Project' }] } });
-    }
-    if (query.includes('project(id:')) {
-      return respond({
-        project: {
+  await mockLinearGraphql(page, {
+    scheduleMock,
+    handlers: {
+      projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Hierarchy Project' }] } }),
+      projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+      project: () =>
+        gqlProject({
           name: 'Hierarchy Project',
           startDate: isoOffsetDays(-5),
           targetDate: isoOffsetDays(30),
-          projectMilestones: { nodes: [] },
-          issues: {
-            nodes: [
-              issue(200, 'Valve program', 2, 12, 'Andrew Phillips', null, 'Valve program details'),
-              issue(201, 'Valve seat design', 1, 4, 'Andrew Phillips', 200),
-              issue(202, 'Valve needle test', 3, 8, 'Nate Jones', 200),
-              issue(203, 'Needle calibration', 3, 9, 'Nate Jones', 201),
-              issue(210, 'Commissioning plan', 2, 16, 'Nate Jones', null),
-              issue(220, 'Urgent standalone', 1, 2, 'Andrew Phillips', null),
-            ],
-          },
-          doneIssues: { nodes: [] },
-        },
-      });
-    }
-    if (query.includes('relations')) {
-      return respond({
+          issues: [
+            issue(200, 'Valve program', 2, 12, 'Andrew Phillips', null, 'Valve program details'),
+            issue(201, 'Valve seat design', 1, 4, 'Andrew Phillips', 200),
+            issue(202, 'Valve needle test', 3, 8, 'Nate Jones', 200),
+            issue(203, 'Needle calibration', 3, 9, 'Nate Jones', 201),
+            issue(210, 'Commissioning plan', 2, 16, 'Nate Jones', null),
+            issue(220, 'Urgent standalone', 1, 2, 'Andrew Phillips', null),
+          ],
+        }),
+      relations: () => ({
         issues: {
           nodes: [
             relation(200, [], [], [201, 202]),
@@ -290,14 +509,11 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
             relation(220, [], [], []),
           ],
         },
-      });
-    }
-    if (query.includes('workflowStates')) {
-      return respond({
+      }),
+      workflowStates: () => ({
         workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] },
-      });
-    }
-    return route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+      }),
+    },
   });
 }
 
@@ -313,23 +529,8 @@ export interface MockInitiativeWorkspaceOptions {
  */
 export async function mockInitiativeWorkspace(page: Page, options: MockInitiativeWorkspaceOptions = {}) {
   const extraCount = options.extraProjectCount ?? 0;
-  await page.route('https://fonts.googleapis.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
-  );
-  await page.route('https://fonts.gstatic.com/**', (route) => route.fulfill({ status: 200, body: '' }));
-  await page.addInitScript(() => {
-    localStorage.setItem('gantt_onboarding_done', '1');
-    localStorage.setItem('gantt_theme', 'dark');
-    localStorage.removeItem('linear_selected_project');
-    localStorage.removeItem('linear_selected_scope');
-  });
-  await page.route('**/api/me', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-    }),
-  );
+  await blockFonts(page);
+  await bootApp(page, { selectedProject: null });
 
   const projectIssueFetches: string[] = [];
   const projectUpdates: Array<{ id: string; input: Record<string, unknown> }> = [];
@@ -469,59 +670,44 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
 
   const issuesByProject: Record<string, unknown[]> = {
     'proj-ops-mvp': [
-      {
+      gqlIssue({
         id: 'uuid-ops-1',
         identifier: 'OPS-1',
         title: 'Telemetry ingestion',
         description: 'start: 2026-03-05',
         dueDate: '2026-05-15',
-        url: 'https://linear.app/bluecoreenergy/issue/OPS-1',
         priority: 2,
         state: { name: 'In Progress', type: 'started' },
-        createdAt: '2026-01-01T00:00:00Z',
-        completedAt: null,
         canceledAt: null,
         assignee: { id: 'usr-1', name: 'Demo User' },
-        team: { id: 'team-1' },
-        projectMilestone: null,
         parent: null,
-      },
-      {
+      }),
+      gqlIssue({
         id: 'uuid-ops-2',
         identifier: 'OPS-2',
         title: 'Parser sub-task',
         description: 'start: 2026-03-10',
         dueDate: '2026-04-20',
-        url: 'https://linear.app/bluecoreenergy/issue/OPS-2',
         priority: 3,
         state: { name: 'Todo', type: 'unstarted' },
-        createdAt: '2026-01-01T00:00:00Z',
-        completedAt: null,
         canceledAt: null,
         assignee: { id: 'usr-2', name: 'Nate Jones' },
-        team: { id: 'team-1' },
-        projectMilestone: null,
         parent: { id: 'uuid-ops-1', identifier: 'OPS-1' },
-      },
+      }),
     ],
     'proj-core': [
-      {
+      gqlIssue({
         id: 'uuid-core-1',
         identifier: 'CORE-1',
         title: 'Core gateway',
         description: 'start: 2026-06-01',
         dueDate: '2026-09-01',
-        url: 'https://linear.app/bluecoreenergy/issue/CORE-1',
         priority: 1,
         state: { name: 'Todo', type: 'unstarted' },
-        createdAt: '2026-01-01T00:00:00Z',
-        completedAt: null,
         canceledAt: null,
         assignee: { id: 'usr-2', name: 'Nate Jones' },
-        team: { id: 'team-1' },
-        projectMilestone: null,
         parent: null,
-      },
+      }),
     ],
   };
 
@@ -546,34 +732,16 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
     },
   };
 
-  await page.route('**/api/linear/graphql', async (route) => {
-    const payload = route.request().postDataJSON() as {
-      query?: string;
-      variables?: Record<string, unknown>;
-    } | null;
-    const query = payload?.query ?? '';
-    const variables = payload?.variables ?? {};
-    const respond = (data: unknown) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-    if (query.includes('viewer')) {
-      return respond({ viewer: { id: 'usr-1', name: 'Demo User' } });
-    }
-    if (query.includes('InitiativesDirectory')) {
-      return respond({
+  await mockLinearGraphql(page, {
+    handlers: {
+      viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      initiativesDirectory: () => ({
         initiatives: { nodes: initiativesState, pageInfo: { hasNextPage: false, endCursor: null } },
-      });
-    }
-    if (
-      query.includes('ProjectDirectory') ||
-      (query.includes('projects(') && !query.includes('ExternalProjectMilestones'))
-    ) {
-      return respond({
+      }),
+      projects: () => ({
         projects: { nodes: projectsState, pageInfo: { hasNextPage: false, endCursor: null } },
-      });
-    }
-    if (query.includes('projectStatuses(')) {
-      return respond({
+      }),
+      projectStatuses: () => ({
         projectStatuses: {
           nodes: [
             { id: 'ps-planned', name: 'Planned', type: 'planned', position: 0 },
@@ -581,80 +749,71 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
             { id: 'ps-completed', name: 'Completed', type: 'completed', position: 2 },
           ],
         },
-      });
-    }
-    if (query.includes('ExternalProjectMilestones')) {
-      const ids = (variables['ids'] as string[] | undefined) ?? [];
-      return respond({
-        projects: {
-          nodes: projectsState
-            .filter((p) => ids.includes(p.id))
-            .map((p) => ({
-              id: p.id,
-              startDate: p.startDate,
-              targetDate: p.targetDate,
-              projectMilestones: { nodes: p.milestones },
-            })),
-        },
-      });
-    }
-    if (query.includes('InitiativeExternalLinks')) {
-      const init = initiativesState.find((i) => i.id === variables['id']);
-      return respond({ initiative: { url: init?.url ?? null, externalLinks: { nodes: [] } } });
-    }
-    if (query.includes('ProjectExternalLinks')) {
-      const proj = projectsState.find((p) => p.id === variables['id']);
-      return respond({ project: { url: proj?.url ?? null, externalLinks: { nodes: [] } } });
-    }
-    if (query.includes('entityExternalLinkCreate')) {
-      const input = (variables['input'] as Record<string, unknown> | undefined) ?? {};
-      externalLinkCreates.push(input);
-      return respond({
-        entityExternalLinkCreate: {
-          success: true,
-          entityExternalLink: {
-            id: 'ext-1',
-            label: typeof input['label'] === 'string' ? input['label'] : '',
-            url: typeof input['url'] === 'string' ? input['url'] : '',
+      }),
+      externalProjectMilestones: ({ variables }) => {
+        const ids = (variables['ids'] as string[] | undefined) ?? [];
+        return {
+          projects: {
+            nodes: projectsState
+              .filter((p) => ids.includes(p.id))
+              .map((p) => ({
+                id: p.id,
+                startDate: p.startDate,
+                targetDate: p.targetDate,
+                projectMilestones: { nodes: p.milestones },
+              })),
           },
-        },
-      });
-    }
-    if (query.includes('ProjectSchedule')) {
-      const pid = typeof variables['id'] === 'string' ? variables['id'] : '';
-      const proj = projectsState.find((p) => p.id === pid);
-      return respond({
-        project: proj ? { startDate: proj.startDate, targetDate: proj.targetDate } : null,
-      });
-    }
-    if (query.includes('project(id:')) {
-      const pid = typeof variables['id'] === 'string' ? variables['id'] : '';
-      projectIssueFetches.push(pid);
-      const proj = projectsState.find((p) => p.id === pid);
-      return respond({
-        project: {
+        };
+      },
+      initiativeExternalLinks: ({ variables }) => {
+        const init = initiativesState.find((i) => i.id === variables['id']);
+        return { initiative: { url: init?.url ?? null, externalLinks: { nodes: [] } } };
+      },
+      projectExternalLinks: ({ variables }) => {
+        const proj = projectsState.find((p) => p.id === variables['id']);
+        return { project: { url: proj?.url ?? null, externalLinks: { nodes: [] } } };
+      },
+      entityExternalLinkCreate: ({ variables }) => {
+        const input = (variables['input'] as Record<string, unknown> | undefined) ?? {};
+        externalLinkCreates.push(input);
+        return {
+          entityExternalLinkCreate: {
+            success: true,
+            entityExternalLink: {
+              id: 'ext-1',
+              label: typeof input['label'] === 'string' ? input['label'] : '',
+              url: typeof input['url'] === 'string' ? input['url'] : '',
+            },
+          },
+        };
+      },
+      projectSchedule: ({ variables }) => {
+        const pid = typeof variables['id'] === 'string' ? variables['id'] : '';
+        const proj = projectsState.find((p) => p.id === pid);
+        return { project: proj ? { startDate: proj.startDate, targetDate: proj.targetDate } : null };
+      },
+      project: ({ variables }) => {
+        const pid = typeof variables['id'] === 'string' ? variables['id'] : '';
+        projectIssueFetches.push(pid);
+        const proj = projectsState.find((p) => p.id === pid);
+        return gqlProject({
           name: proj?.name ?? 'Project',
           startDate: proj?.startDate ?? null,
           targetDate: proj?.targetDate ?? null,
-          projectMilestones: { nodes: proj?.milestones ?? [] },
-          issues: { nodes: issuesByProject[pid] ?? [] },
-          doneIssues: { nodes: [] },
-        },
-      });
-    }
-    if (query.includes('relations')) {
-      const ids = (variables['ids'] as string[] | undefined) ?? [];
-      return respond({
-        issues: {
-          nodes: ids.map((id) => relationsByIssueId[id]).filter(Boolean),
-        },
-      });
-    }
-    if (query.includes('ScheduleComments')) {
-      return respond({ issues: { nodes: [] } });
-    }
-    if (query.includes('workflowStates')) {
-      return respond({
+          milestones: proj?.milestones ?? [],
+          issues: issuesByProject[pid] ?? [],
+        });
+      },
+      relations: ({ variables }) => {
+        const ids = (variables['ids'] as string[] | undefined) ?? [];
+        return {
+          issues: {
+            nodes: ids.map((id) => relationsByIssueId[id]).filter(Boolean),
+          },
+        };
+      },
+      scheduleComments: () => ({ issues: { nodes: [] } }),
+      workflowStates: () => ({
         workflowStates: {
           nodes: [
             { id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 },
@@ -662,101 +821,96 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
             { id: 'st-done', name: 'Done', type: 'completed', position: 2 },
           ],
         },
-      });
-    }
-    if (query.includes('users(')) {
-      return respond({
+      }),
+      users: () => ({
         users: {
           nodes: [
             { id: 'usr-1', name: 'Demo User', displayName: 'Demo User', active: true },
             { id: 'usr-2', name: 'Nate Jones', displayName: 'Nate Jones', active: true },
           ],
         },
-      });
-    }
-    if (query.includes('InitiativeSchedule')) {
-      const init = initiativesState.find((i) => i.id === variables['id']);
-      return respond({
-        initiative: init ? { content: init.content, description: init.description, targetDate: init.targetDate } : null,
-      });
-    }
-    if (query.includes('initiativeUpdate')) {
-      const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-      const rawInput = (variables['input'] as Record<string, unknown> | undefined) ?? {
-        ...(variables['name'] !== undefined ? { name: variables['name'] } : {}),
-        ...(variables['status'] !== undefined ? { status: variables['status'] } : {}),
-        ...(variables['ownerId'] !== undefined ? { ownerId: variables['ownerId'] } : {}),
-        ...(variables['priority'] !== undefined ? { priority: variables['priority'] } : {}),
-      };
-      initiativeUpdates.push({ id, input: rawInput });
-      const init = initiativesState.find((i) => i.id === id);
-      if (init) {
-        if (typeof rawInput['name'] === 'string') init.name = rawInput['name'];
-        if (typeof rawInput['content'] === 'string') init.content = rawInput['content'];
-        if (rawInput['targetDate'] !== undefined) init.targetDate = (rawInput['targetDate'] as string | null) ?? null;
-        if (rawInput['targetDateResolution'] !== undefined) {
-          init.targetDateResolution = (rawInput['targetDateResolution'] as string | null) ?? null;
+      }),
+      initiativeSchedule: ({ variables }) => {
+        const init = initiativesState.find((i) => i.id === variables['id']);
+        return {
+          initiative: init
+            ? { content: init.content, description: init.description, targetDate: init.targetDate }
+            : null,
+        };
+      },
+      initiativeUpdate: ({ variables }) => {
+        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+        const rawInput = (variables['input'] as Record<string, unknown> | undefined) ?? {
+          ...(variables['name'] !== undefined ? { name: variables['name'] } : {}),
+          ...(variables['status'] !== undefined ? { status: variables['status'] } : {}),
+          ...(variables['ownerId'] !== undefined ? { ownerId: variables['ownerId'] } : {}),
+          ...(variables['priority'] !== undefined ? { priority: variables['priority'] } : {}),
+        };
+        initiativeUpdates.push({ id, input: rawInput });
+        const init = initiativesState.find((i) => i.id === id);
+        if (init) {
+          if (typeof rawInput['name'] === 'string') init.name = rawInput['name'];
+          if (typeof rawInput['content'] === 'string') init.content = rawInput['content'];
+          if (rawInput['targetDate'] !== undefined) init.targetDate = (rawInput['targetDate'] as string | null) ?? null;
+          if (rawInput['targetDateResolution'] !== undefined) {
+            init.targetDateResolution = (rawInput['targetDateResolution'] as string | null) ?? null;
+          }
+          if (typeof rawInput['status'] === 'string') init.status = rawInput['status'];
+          if ('ownerId' in rawInput) {
+            const ownerId = (rawInput['ownerId'] as string | null) ?? null;
+            const user = ownerId
+              ? [
+                  { id: 'usr-1', name: 'Demo User' },
+                  { id: 'usr-2', name: 'Nate Jones' },
+                ].find((u) => u.id === ownerId)
+              : null;
+            init.owner = user ? { id: user.id, name: user.name } : null;
+          }
         }
-        if (typeof rawInput['status'] === 'string') init.status = rawInput['status'];
-        if ('ownerId' in rawInput) {
-          const ownerId = (rawInput['ownerId'] as string | null) ?? null;
-          const user = ownerId
-            ? [
-                { id: 'usr-1', name: 'Demo User' },
-                { id: 'usr-2', name: 'Nate Jones' },
-              ].find((u) => u.id === ownerId)
-            : null;
-          init.owner = user ? { id: user.id, name: user.name } : null;
+        return { initiativeUpdate: { success: true } };
+      },
+      projectUpdate: ({ variables }) => {
+        const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+        const rawInput = (variables['input'] as Record<string, unknown> | undefined) ?? {
+          ...(variables['name'] !== undefined ? { name: variables['name'] } : {}),
+          ...(variables['statusId'] !== undefined ? { statusId: variables['statusId'] } : {}),
+          ...(variables['leadId'] !== undefined ? { leadId: variables['leadId'] } : {}),
+          ...(variables['priority'] !== undefined ? { priority: variables['priority'] } : {}),
+        };
+        projectUpdates.push({ id, input: rawInput });
+        const proj = projectsState.find((p) => p.id === id);
+        if (proj) {
+          if (typeof rawInput['name'] === 'string') proj.name = rawInput['name'];
+          if (rawInput['startDate'] !== undefined) proj.startDate = (rawInput['startDate'] as string | null) ?? null;
+          if (rawInput['startDateResolution'] !== undefined) {
+            proj.startDateResolution = (rawInput['startDateResolution'] as string | null) ?? null;
+          }
+          if (rawInput['targetDate'] !== undefined) proj.targetDate = (rawInput['targetDate'] as string | null) ?? null;
+          if (rawInput['targetDateResolution'] !== undefined) {
+            proj.targetDateResolution = (rawInput['targetDateResolution'] as string | null) ?? null;
+          }
+          if (typeof rawInput['statusId'] === 'string') {
+            const st = [
+              { id: 'ps-planned', name: 'Planned', type: 'planned' },
+              { id: 'ps-started', name: 'In Progress', type: 'started' },
+              { id: 'ps-completed', name: 'Completed', type: 'completed' },
+            ].find((s) => s.id === rawInput['statusId']);
+            if (st) proj.status = st;
+          }
+          if ('leadId' in rawInput) {
+            const leadId = (rawInput['leadId'] as string | null) ?? null;
+            const user = leadId
+              ? [
+                  { id: 'usr-1', name: 'Demo User' },
+                  { id: 'usr-2', name: 'Nate Jones' },
+                ].find((u) => u.id === leadId)
+              : null;
+            proj.lead = user ? { id: user.id, name: user.name } : null;
+          }
         }
-      }
-      return respond({ initiativeUpdate: { success: true } });
-    }
-    if (query.includes('projectUpdate')) {
-      const id = typeof variables['id'] === 'string' ? variables['id'] : '';
-      const rawInput = (variables['input'] as Record<string, unknown> | undefined) ?? {
-        ...(variables['name'] !== undefined ? { name: variables['name'] } : {}),
-        ...(variables['statusId'] !== undefined ? { statusId: variables['statusId'] } : {}),
-        ...(variables['leadId'] !== undefined ? { leadId: variables['leadId'] } : {}),
-        ...(variables['priority'] !== undefined ? { priority: variables['priority'] } : {}),
-      };
-      projectUpdates.push({ id, input: rawInput });
-      const proj = projectsState.find((p) => p.id === id);
-      if (proj) {
-        if (typeof rawInput['name'] === 'string') proj.name = rawInput['name'];
-        if (rawInput['startDate'] !== undefined) proj.startDate = (rawInput['startDate'] as string | null) ?? null;
-        if (rawInput['startDateResolution'] !== undefined) {
-          proj.startDateResolution = (rawInput['startDateResolution'] as string | null) ?? null;
-        }
-        if (rawInput['targetDate'] !== undefined) proj.targetDate = (rawInput['targetDate'] as string | null) ?? null;
-        if (rawInput['targetDateResolution'] !== undefined) {
-          proj.targetDateResolution = (rawInput['targetDateResolution'] as string | null) ?? null;
-        }
-        if (typeof rawInput['statusId'] === 'string') {
-          const st = [
-            { id: 'ps-planned', name: 'Planned', type: 'planned' },
-            { id: 'ps-started', name: 'In Progress', type: 'started' },
-            { id: 'ps-completed', name: 'Completed', type: 'completed' },
-          ].find((s) => s.id === rawInput['statusId']);
-          if (st) proj.status = st;
-        }
-        if ('leadId' in rawInput) {
-          const leadId = (rawInput['leadId'] as string | null) ?? null;
-          const user = leadId
-            ? [
-                { id: 'usr-1', name: 'Demo User' },
-                { id: 'usr-2', name: 'Nate Jones' },
-              ].find((u) => u.id === leadId)
-            : null;
-          proj.lead = user ? { id: user.id, name: user.name } : null;
-        }
-      }
-      return respond({ projectUpdate: { success: true } });
-    }
-
-    return route.fulfill({
-      status: 400,
-      body: JSON.stringify({ errors: [{ message: `Unexpected query: ${query.slice(0, 60)}` }] }),
-    });
+        return { projectUpdate: { success: true } };
+      },
+    },
   });
 
   return { projectIssueFetches, projectUpdates, initiativeUpdates, externalLinkCreates };
