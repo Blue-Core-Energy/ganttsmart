@@ -2,7 +2,8 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActiveScope, Filters, GanttRowItem, Milestone, Task } from '@/types';
+import { makeFilters, makeIssueRow as buildIssueRow, makeTask as buildTask } from '@/test/factories';
+import type { ActiveScope, GanttRowItem, Milestone, Task } from '@/types';
 import type { ColumnKey } from '@/utils/scheduleColumns';
 
 const { computeTaskIndentSpy } = vi.hoisted(() => ({
@@ -25,14 +26,7 @@ const PROJECT_SCOPE: ActiveScope = { kind: 'project', id: 'proj-1' };
 const SELECTED_COLUMNS: ColumnKey[] = ['id', 'task'];
 const EMPTY_MILESTONES: Milestone[] = [];
 const EMPTY_UNSCHEDULED: Task[] = [];
-const BASE_FILTERS: Filters = {
-  assignee: '',
-  status: '',
-  search: '',
-  dateFrom: '',
-  dateTo: '',
-  showCompleted: true,
-};
+const BASE_FILTERS = makeFilters();
 
 const noopAsync = () => Promise.resolve();
 const noopSync = () => undefined;
@@ -40,64 +34,25 @@ const noopRelationById = () =>
   Promise.resolve({ added: [] as string[], failed: [] as Array<{ id: string; reason: string }> });
 const noopMilestoneDate = () => Promise.resolve(true);
 
-function makeTask(index: number, overrides: Partial<Task> = {}): Task {
-  const id = `ENG-${String(index)}`;
-  return {
-    id,
+const makeTask = (index: number, overrides: Partial<Task> = {}): Task =>
+  buildTask({
+    id: `ENG-${String(index)}`,
     uuid: `uuid-${String(index)}`,
     title: `Task ${String(index)}`,
-    description: '',
-    due: '2026-05-15',
-    startDate: '2026-05-05',
-    priorityVal: 2,
-    priority: 'High',
     status: 'In Progress',
     statusType: 'started',
-    assignee: 'Alice',
-    url: `https://linear.app/test/issue/${id}`,
-    teamId: 'team-1',
     projectId: 'proj-1',
     projectName: 'Core',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     ...overrides,
-  };
-}
+  });
 
-function makeIssueRow(t: Task): GanttRowItem {
-  return {
-    rowKey: t.id,
-    kind: 'issue',
-    id: t.id,
-    uuid: t.uuid,
-    title: t.title,
-    description: t.description,
-    startDate: t.startDate,
-    due: t.due,
-    status: t.status,
-    statusType: t.statusType,
-    priorityVal: t.priorityVal,
-    priority: t.priority,
-    assignee: t.assignee,
+const makeIssueRow = (t: Task): GanttRowItem =>
+  buildIssueRow(t, {
     assigneeId: 'u-1',
-    url: t.url,
-    depth: 0,
-    childCount: 0,
-    isExpandable: false,
     isExpanded: true,
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    blocks: t.blocks,
-    blockedBy: t.blockedBy,
-    teamId: t.teamId,
     projectId: t.projectId ?? 'proj-1',
     projectName: t.projectName ?? 'Core',
-  };
-}
+  });
 
 function buildProps(
   overrides: Partial<React.ComponentProps<typeof GanttChart>> = {},

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Filters, Task } from '@/types';
+import { makeFilters, makeTask as buildTask } from '@/test/factories';
+import type { Task } from '@/types';
 import {
   applyCustomOrder,
   buildTaskHierarchy,
@@ -11,41 +12,10 @@ import {
   sortTasks,
 } from './tasks';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample task',
-    description: '',
-    due: '2026-05-10',
-    startDate: '2026-05-05',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({ due: '2026-05-10', status: 'In Progress', statusType: 'started', ...overrides });
 
-function defaultFilters(overrides: Partial<Filters> = {}): Filters {
-  return {
-    assignee: '',
-    status: '',
-    search: '',
-    dateFrom: '',
-    dateTo: '',
-    showCompleted: true,
-    ...overrides,
-  };
-}
+const defaultFilters = makeFilters;
 
 describe('isTaskDone', () => {
   it('returns true for completed statusType', () => {

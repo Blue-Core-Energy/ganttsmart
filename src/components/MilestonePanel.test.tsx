@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeMilestone as buildMilestone, makeTask as buildTask } from '@/test/factories';
 import type { Milestone, Task } from '@/types';
 import MilestonePanel from './MilestonePanel';
 import { registerDetailPanelHandlers } from './detailPanelStore';
@@ -15,40 +16,21 @@ import {
   setMilestonePanelTasks,
 } from './milestonePanelStore';
 
-function makeMilestone(overrides: Partial<Milestone> = {}): Milestone {
-  return {
-    id: 'ms-1',
-    name: 'Beta Release',
-    targetDate: '2026-06-15',
-    description: 'Core **milestone** goals',
-    ...overrides,
-  };
-}
+const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
+  buildMilestone({ name: 'Beta Release', description: 'Core **milestone** goals', ...overrides });
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({
     uuid: 'u-1',
     title: 'Ship API',
-    description: '',
     due: '2026-06-10',
     startDate: '2026-06-01',
-    priorityVal: 2,
-    priority: 'High',
     status: 'In Progress',
     statusType: 'started',
-    assignee: 'Alice',
     url: 'https://linear.app/team/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     milestoneId: 'ms-1',
     ...overrides,
-  };
-}
+  });
 
 describe('MilestonePanel', () => {
   let container: HTMLDivElement | null = null;

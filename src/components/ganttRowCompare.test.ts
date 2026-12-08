@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { makeRow as buildRow, makeTask } from '@/test/factories';
 import type { GanttRowItem, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
 import type { GanttRowProps } from './GanttRow';
@@ -63,62 +64,7 @@ const GANTT_ROW_PROP_CONTRACT = {
   onBarDrag: 'unconditional',
 } as const satisfies Record<keyof GanttRowProps, PropHandling>;
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample Task',
-    description: '',
-    due: '2026-05-15',
-    startDate: '2026-05-05',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
-
-function makeRow(overrides: Partial<GanttRowItem> = {}): GanttRowItem {
-  return {
-    rowKey: 'ENG-1',
-    kind: 'issue',
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample Task',
-    description: '',
-    startDate: '2026-05-05',
-    due: '2026-05-15',
-    status: 'Todo',
-    statusType: 'unstarted',
-    priorityVal: 2,
-    priority: 'High',
-    assignee: 'Alice',
-    assigneeId: 'u-1',
-    url: 'https://linear.app/test/issue/ENG-1',
-    depth: 0,
-    childCount: 0,
-    isExpandable: false,
-    isExpanded: true,
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    blocks: [],
-    blockedBy: [],
-    teamId: 'team-1',
-    projectId: 'proj-1',
-    projectName: 'Core',
-    ...overrides,
-  };
-}
+const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem => buildRow({ isExpanded: true, ...overrides });
 
 const STABLE_CHART_START = new Date(2026, 4, 1);
 const STABLE_TODAY = new Date(2026, 4, 10);

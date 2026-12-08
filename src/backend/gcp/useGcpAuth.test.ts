@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupHooks, renderHook } from '@/test/factories';
 import { apiFetch } from './api';
 import { UNREACHABLE_MESSAGE } from './sessionError';
 import { useGcpAuth } from './useGcpAuth';
@@ -12,43 +12,6 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-interface HookResult<T> {
-  current: T;
-}
-
-const cleanups = new Set<() => Promise<void>>();
-
-async function renderHook<T>(hook: () => T): Promise<{ result: HookResult<T>; unmount: () => Promise<void> }> {
-  const result: HookResult<T> = { current: undefined as unknown as T };
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-
-  function Component() {
-    result.current = hook();
-    return null;
-  }
-
-  await act(async () => {
-    await Promise.resolve();
-    root.render(createElement(Component));
-  });
-
-  const unmount = async () => {
-    if (!cleanups.has(unmount)) return;
-    cleanups.delete(unmount);
-    await act(async () => {
-      await Promise.resolve();
-      root.unmount();
-    });
-    container.remove();
-  };
-
-  cleanups.add(unmount);
-
-  return { result, unmount };
-}
-
 describe('useGcpAuth', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -57,10 +20,7 @@ describe('useGcpAuth', () => {
   });
 
   afterEach(async () => {
-    for (const unmount of Array.from(cleanups)) {
-      await unmount();
-    }
-    cleanups.clear();
+    await cleanupHooks();
     vi.unstubAllGlobals();
   });
 

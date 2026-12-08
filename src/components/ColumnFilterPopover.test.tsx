@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeFilters } from '@/test/factories';
 import ColumnFilterPopover from './ColumnFilterPopover';
-import type { Filters } from '@/types';
 
 describe('ColumnFilterPopover', () => {
   let container: HTMLDivElement | null = null;
@@ -32,14 +32,7 @@ describe('ColumnFilterPopover', () => {
     vi.unstubAllGlobals();
   });
 
-  const baseFilters: Filters = {
-    search: '',
-    assignee: '',
-    status: '',
-    dateFrom: '',
-    dateTo: '',
-    showCompleted: true,
-  };
+  const baseFilters = makeFilters();
 
   it('renders Assignee filter popover and selects an assignee', async () => {
     const onFiltersChange = vi.fn();

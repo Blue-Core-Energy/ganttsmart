@@ -1,32 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { makeTask as buildTask } from '@/test/factories';
 import type { Task } from '@/types';
 import { SCHEDULE_STATES, scheduleState, scheduleStateClass } from './scheduleState';
 
 const TODAY = new Date(2026, 4, 10); // 10 May 2026
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample task',
-    description: '',
-    due: '2026-05-20',
-    startDate: null,
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({ due: '2026-05-20', startDate: null, ...overrides });
 
 describe('scheduleState', () => {
   it('maps the five states', () => {

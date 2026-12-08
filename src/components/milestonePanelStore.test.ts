@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Milestone, Task } from '@/types';
+import { makeMilestone as buildMilestone, makeTask as buildTask } from '@/test/factories';
 import {
   cancelPendingMilestoneToDetailTimer,
   closeMilestonePanel,
@@ -18,37 +18,11 @@ import {
   subscribeMilestonePanelContext,
 } from './milestonePanelStore';
 
-function makeMilestone(id: string): Milestone {
-  return {
-    id,
-    name: `Milestone ${id}`,
-    targetDate: '2026-07-01',
-    description: `Description for ${id}`,
-  };
-}
+const makeMilestone = (id: string) =>
+  buildMilestone({ id, targetDate: '2026-07-01', description: `Description for ${id}` });
 
-function makeTask(id: string): Task {
-  return {
-    id,
-    uuid: `uuid-${id}`,
-    title: `Task ${id}`,
-    description: '',
-    due: '2026-06-20',
-    startDate: '2026-06-05',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Alice',
-    url: `https://linear.app/team/issue/${id}`,
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-  };
-}
+const makeTask = (id: string) =>
+  buildTask({ id, due: '2026-06-20', startDate: '2026-06-05', status: 'In Progress', statusType: 'started' });
 
 describe('milestonePanelStore', () => {
   const cleanups: Array<() => void> = [];

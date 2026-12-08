@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeFilters } from '@/test/factories';
 import FilterBar from './FilterBar';
-import type { Filters } from '@/types';
 
 describe('FilterBar', () => {
   let container: HTMLDivElement | null = null;
@@ -27,14 +27,7 @@ describe('FilterBar', () => {
     vi.unstubAllGlobals();
   });
 
-  const baseFilters: Filters = {
-    search: '',
-    assignee: '',
-    status: '',
-    dateFrom: '',
-    dateTo: '',
-    showCompleted: true,
-  };
+  const baseFilters = makeFilters();
 
   it('renders filter-bar without standalone search input, mobile Filter drawer, or Plan vs Actual button', async () => {
     await act(async () => {
@@ -77,14 +70,14 @@ describe('FilterBar', () => {
 
   it('renders active filter chips and resets all filters on Clear all', async () => {
     const onFiltersChange = vi.fn();
-    const activeFilters: Filters = {
+    const activeFilters = makeFilters({
       search: 'test',
       assignee: 'Alice',
       status: 'Done',
       dateFrom: '2026-05-01',
       dateTo: '2026-05-15',
       showCompleted: false,
-    };
+    });
 
     await act(async () => {
       await Promise.resolve();
@@ -224,14 +217,14 @@ describe('FilterBar', () => {
 
   it('gives each active filter chip a distinct Clear <field> filter aria-label and clears only that field', async () => {
     const onFiltersChange = vi.fn();
-    const activeFilters: Filters = {
+    const activeFilters = makeFilters({
       search: 'valve',
       assignee: 'Alice',
       status: 'Done',
       dateFrom: '2026-05-01',
       dateTo: '2026-05-15',
       showCompleted: false,
-    };
+    });
 
     await act(async () => {
       await Promise.resolve();

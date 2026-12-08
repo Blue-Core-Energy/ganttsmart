@@ -1,29 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { makeTask as buildTask } from '@/test/factories';
 import type { Task } from '@/types';
 import { computeCycleForbiddenIds, parseIssueIdTokens, wouldCreateDependencyCycle } from './dependencies';
 
-function makeTask(id: string, { blocks = [], blockedBy = [] }: { blocks?: string[]; blockedBy?: string[] } = {}): Task {
-  return {
-    id,
-    uuid: `uuid-${id}`,
-    title: `Task ${id}`,
-    description: '',
-    due: '2026-05-10',
-    startDate: null,
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: `https://linear.app/issue/${id}`,
-    teamId: 'team-1',
-    blocks,
-    blockedBy,
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-  };
-}
+const makeTask = (
+  id: string,
+  { blocks = [], blockedBy = [] }: { blocks?: string[]; blockedBy?: string[] } = {},
+): Task =>
+  buildTask({ id, startDate: null, due: '2026-05-10', url: `https://linear.app/issue/${id}`, blocks, blockedBy });
 
 describe('computeCycleForbiddenIds & wouldCreateDependencyCycle', () => {
   it('detects self-dependency as a cycle in both directions', () => {

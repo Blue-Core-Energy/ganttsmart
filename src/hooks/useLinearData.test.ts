@@ -1,8 +1,8 @@
-import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DebounceCancelled } from '@/api/linear';
+import { cleanupHooks, makeTask as buildTask, renderHook, renderHookWithProp } from '@/test/factories';
 import { useLinearData } from './useLinearData';
 import type { Task, WorkflowState } from '@/types';
 
@@ -180,111 +180,24 @@ function setupDom() {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 }
 
-function makeTask(overrides: Partial<Task>): Task {
-  return {
-    id: 'ENG-1',
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({
     uuid: 'u-1',
     title: 'Task 1',
-    description: '',
     due: '2026-03-05',
     startDate: '2026-03-01',
-    assignee: 'Alice',
     assigneeId: 'user-1',
-    status: 'Todo',
-    statusType: 'unstarted',
     priorityVal: 3,
     priority: 'Normal',
     url: 'https://linear.app/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     ...overrides,
-  };
-}
+  });
 
 const mockWorkflowStates: WorkflowState[] = [
   { id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 },
   { id: 'st-in-progress', name: 'In Progress', type: 'started', position: 1 },
   { id: 'st-done', name: 'Done', type: 'completed', position: 2 },
 ];
-
-const activeUnmounts: Array<() => Promise<void>> = [];
-
-async function renderHook<T>(hook: () => T): Promise<{ result: { current: T }; unmount: () => Promise<void> }> {
-  const result = { current: undefined as unknown as T };
-  const container = document.createElement('div');
-  const root = createRoot(container);
-
-  function Component() {
-    result.current = hook();
-    return null;
-  }
-
-  await act(async () => {
-    await Promise.resolve();
-    root.render(createElement(Component));
-  });
-
-  const unmount = async () => {
-    await act(async () => {
-      await Promise.resolve();
-      root.unmount();
-    });
-  };
-  activeUnmounts.push(unmount);
-
-  return {
-    result,
-    unmount,
-  };
-}
-
-async function renderHookWithProp<P, T>(
-  hook: (prop: P) => T,
-  initialProp: P,
-): Promise<{
-  result: { current: T };
-  rerender: (nextProp: P) => Promise<void>;
-  unmount: () => Promise<void>;
-}> {
-  const result = { current: undefined as unknown as T };
-  const container = document.createElement('div');
-  const root = createRoot(container);
-
-  function Component({ prop }: { prop: P }) {
-    result.current = hook(prop);
-    return null;
-  }
-
-  await act(async () => {
-    await Promise.resolve();
-    root.render(createElement(Component, { prop: initialProp }));
-  });
-
-  const rerender = async (nextProp: P) => {
-    await act(async () => {
-      await Promise.resolve();
-      root.render(createElement(Component, { prop: nextProp }));
-    });
-  };
-
-  const unmount = async () => {
-    await act(async () => {
-      await Promise.resolve();
-      root.unmount();
-    });
-  };
-  activeUnmounts.push(unmount);
-
-  return {
-    result,
-    rerender,
-    unmount,
-  };
-}
 
 describe('useLinearData unified mutations and undo', () => {
   beforeEach(() => {
@@ -349,8 +262,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   afterEach(async () => {
-    for (const u of activeUnmounts) await u();
-    activeUnmounts.length = 0;
+    await cleanupHooks();
     vi.unstubAllGlobals();
   });
 
@@ -1804,8 +1716,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   afterEach(async () => {
-    for (const u of activeUnmounts) await u();
-    activeUnmounts.length = 0;
+    await cleanupHooks();
     vi.unstubAllGlobals();
   });
 
@@ -3717,8 +3628,7 @@ describe('IT-196 useLinearData hardening', () => {
   });
 
   afterEach(async () => {
-    for (const u of activeUnmounts) await u();
-    activeUnmounts.length = 0;
+    await cleanupHooks();
     vi.unstubAllGlobals();
   });
 

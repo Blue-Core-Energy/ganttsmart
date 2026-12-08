@@ -3,72 +3,14 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { makeIssueRow as buildIssueRow, makeRow as buildRow, makeTask } from '@/test/factories';
 import type { GanttRowItem, InlineEditHandlers, RowInlineEditHandlers, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
 import GanttRow, { type GanttRowProps } from './GanttRow';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample Task',
-    description: '',
-    due: '2026-05-15',
-    startDate: '2026-05-05',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
-
-function makeIssueRow(overrides: Partial<Task> = {}, rowOverrides: Partial<GanttRowItem> = {}): GanttRowItem {
-  const t = makeTask(overrides);
-  return {
-    rowKey: t.id,
-    kind: 'issue',
-    id: t.id,
-    uuid: t.uuid,
-    title: t.title,
-    description: t.description,
-    startDate: t.startDate,
-    due: t.due,
-    ...(t.isDueImplicit !== undefined ? { isDueImplicit: t.isDueImplicit } : {}),
-    status: t.status,
-    statusType: t.statusType,
-    priorityVal: t.priorityVal,
-    priority: t.priority,
-    assignee: t.assignee,
-    assigneeId: t.assigneeId ?? null,
-    url: t.url,
-    depth: 0,
-    childCount: 0,
-    isExpandable: false,
-    isExpanded: false,
-    teamId: t.teamId,
-    projectId: t.projectId ?? null,
-    projectName: t.projectName ?? null,
-    blocks: t.blocks,
-    blockedBy: t.blockedBy,
-    progress: t.progress,
-    totalChildren: t.totalChildren,
-    completedChildren: t.completedChildren,
-    ...(t.completedAt !== undefined ? { completedAt: t.completedAt } : {}),
-    ...(t.isExternal !== undefined ? { isExternal: t.isExternal } : {}),
-    ...(t.isUnscheduledExternal !== undefined ? { isUnscheduledExternal: t.isUnscheduledExternal } : {}),
-    ...rowOverrides,
-  };
-}
+const makeIssueRow = (overrides: Partial<Task> = {}, rowOverrides: Partial<GanttRowItem> = {}): GanttRowItem =>
+  buildIssueRow(makeTask(overrides), rowOverrides);
 
 const defaultProps = {
   chartStart: new Date('2026-05-01T00:00:00'),
@@ -490,39 +432,27 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
   });
 });
 
-function makeRow(overrides: Partial<GanttRowItem> = {}): GanttRowItem {
-  return {
+const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem =>
+  buildRow({
     rowKey: 'row-1',
     kind: 'initiative',
     id: 'INIT-1',
     uuid: 'init-uuid-1',
     title: 'Platform Roadmap',
-    description: '',
     startDate: '2026-05-03',
     due: '2026-05-20',
     status: 'Active',
     statusType: 'started',
     health: 'onTrack',
-    priorityVal: 2,
-    priority: 'High',
-    assignee: 'Alice',
-    assigneeId: 'user-1',
     url: 'https://linear.app/test/initiative/INIT-1',
-    depth: 0,
     childCount: 2,
     isExpandable: true,
     isExpanded: true,
-    teamId: '',
-    projectId: null,
-    projectName: null,
-    blocks: [],
-    blockedBy: [],
     progress: 50,
     totalChildren: 2,
     completedChildren: 1,
     ...overrides,
-  };
-}
+  });
 
 const noopRowInlineEdit: RowInlineEditHandlers = {
   loadWorkflowStates: vi.fn(() => Promise.resolve([])),

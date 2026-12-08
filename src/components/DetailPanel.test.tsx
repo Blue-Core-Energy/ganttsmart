@@ -3,6 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  makeInitiative as buildInitiative,
+  makeMilestone,
+  makeProject as buildProject,
+  makeTask as buildTask,
+} from '@/test/factories';
 import type { InitiativeNode, ProjectNode, Task } from '@/types';
 import DetailPanel from './DetailPanel';
 import {
@@ -15,34 +21,24 @@ import {
 } from './detailPanelStore';
 import { registerMilestonePanelHandlers } from './milestonePanelStore';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({
     id: 'ENG-101',
     uuid: 'task-uuid-101',
     title: 'Implement detail panel',
     description: '**Bold** description text',
     due: '2026-06-15',
     startDate: '2026-06-01',
-    priorityVal: 2,
-    priority: 'High',
     status: 'In Progress',
     statusType: 'started',
     assignee: 'Alice Smith',
     assigneeId: 'user-1',
     url: 'https://linear.app/team/issue/ENG-101',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     ...overrides,
-  };
-}
+  });
 
-function makeProject(overrides: Partial<ProjectNode> = {}): ProjectNode {
-  return {
-    id: 'proj-1',
+const makeProject = (overrides: Partial<ProjectNode> = {}): ProjectNode =>
+  buildProject({
     slugId: '5114378da6de',
     name: 'Platform Overhaul',
     description: 'Core **infrastructure** upgrade',
@@ -51,37 +47,26 @@ function makeProject(overrides: Partial<ProjectNode> = {}): ProjectNode {
     startDateResolution: 'quarter',
     targetDate: '2026-09-30',
     targetDateResolution: 'quarter',
-    status: 'In Progress',
     statusId: 'status-started',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
     leadName: 'Bob Jones',
-    leadId: 'user-2',
     initiativeIds: ['init-1'],
     milestones: [
-      {
-        id: 'ms-1',
+      makeMilestone({
         name: 'Alpha Release',
         targetDate: '2026-06-30',
         description: 'First internal milestone',
-      },
+      }),
     ],
     ...overrides,
-  };
-}
+  });
 
-function makeInitiative(overrides: Partial<InitiativeNode> = {}): InitiativeNode {
-  return {
-    id: 'init-1',
+const makeInitiative = (overrides: Partial<InitiativeNode> = {}): InitiativeNode =>
+  buildInitiative({
     slugId: 'init-q3',
     name: 'Global Reliability',
     description: 'Fallback description',
     content: 'Drive uptime to 99.99%.\n\n**GanttSmart Schedule**\nstart: 2026-05-01',
     url: 'https://linear.app/team/initiative/global-reliability',
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
     priorityVal: 1,
     priority: 'Urgent',
     ownerName: 'Carol Lee',
@@ -89,10 +74,8 @@ function makeInitiative(overrides: Partial<InitiativeNode> = {}): InitiativeNode
     startDate: '2026-05-01',
     targetDate: '2026-12-31',
     targetDateResolution: 'year',
-    parentInitiativeId: null,
     ...overrides,
-  };
-}
+  });
 
 describe('DetailPanel', () => {
   let container: HTMLDivElement | null = null;

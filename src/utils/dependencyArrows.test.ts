@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { makeTask } from '@/test/factories';
 import type { Task } from '@/types';
 import {
   ARROW_DIRECT_MIN_GAP,
@@ -817,29 +818,18 @@ describe('bar rect index & shared-project disambiguation', () => {
 });
 
 describe('resolveDependencyEdges', () => {
-  function task(id: string, blocks: string[] = [], overrides: Partial<Task> = {}): Task {
-    return {
+  const task = (id: string, blocks: string[] = [], overrides: Partial<Task> = {}): Task =>
+    makeTask({
       id,
       uuid: `u-${id}`,
       title: id,
-      description: '',
       due: '2026-05-10',
       startDate: null,
-      priorityVal: 2,
-      priority: 'High',
-      status: 'Todo',
-      statusType: 'unstarted',
-      assignee: 'Alice',
       url: '',
       teamId: 't',
       blocks,
-      blockedBy: [],
-      progress: 0,
-      totalChildren: 0,
-      completedChildren: 0,
       ...overrides,
-    };
-  }
+    });
   const pairs = (edges: ReturnType<typeof resolveDependencyEdges>) => edges.map((e) => `${e.sourceId}->${e.targetId}`);
 
   it('keeps every relation as-is when nothing is hidden', () => {

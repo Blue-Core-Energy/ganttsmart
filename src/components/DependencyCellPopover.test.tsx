@@ -2,31 +2,19 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTask as buildTask } from '@/test/factories';
 import DependencyCellPopover from './DependencyCellPopover';
 import type { Task } from '@/types';
 
-function makeTask(overrides: Partial<Task> & Pick<Task, 'id'>): Task {
-  return {
-    uuid: `uuid-${overrides.id}`,
-    title: `Task ${overrides.id}`,
-    description: '',
-    due: '2026-06-15',
+const makeTask = (overrides: Partial<Task> & Pick<Task, 'id'>): Task =>
+  buildTask({
     startDate: '2026-06-10',
+    due: '2026-06-15',
     priorityVal: 3,
     priority: 'Medium',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
     url: `https://linear.app/issue/${overrides.id}`,
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     ...overrides,
-  };
-}
+  });
 
 function setInputValue(input: HTMLInputElement, value: string) {
   Reflect.set(HTMLInputElement.prototype, 'value', value, input);

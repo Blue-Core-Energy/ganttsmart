@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { makeInitiative, makeProject } from '@/test/factories';
 import type { InitiativeNode, ProjectNode } from '@/types';
 import {
   buildEntityDeepLink,
@@ -11,47 +12,26 @@ import {
 } from './projectDeepLink';
 
 const initiatives: InitiativeNode[] = [
-  {
+  makeInitiative({
     id: 'init-uuid-7',
     slugId: 'I-7',
     name: 'BC15 Gen 1',
-    description: '',
-    content: '',
     url: '',
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
     priorityVal: 1,
     priority: 'Urgent',
     ownerName: 'Andrew',
     ownerId: 'u-1',
-    startDate: null,
-    targetDate: null,
-    targetDateResolution: null,
-    parentInitiativeId: null,
-  },
+  }),
 ];
 
 const projects: ProjectNode[] = [
-  {
+  makeProject({
     id: 'proj-uuid-1',
     name: 'Ops MVP',
-    description: '',
     url: '',
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
-    status: 'In Progress',
-    statusId: 'ps-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: 'Bob',
     leadId: 'u-2',
     initiativeIds: ['init-uuid-7'],
-    milestones: [],
-  },
+  }),
 ];
 
 describe('projectDeepLink initiative & workspace scope helpers', () => {
