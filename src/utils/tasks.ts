@@ -1,4 +1,5 @@
 import type { Filters, Task } from '@/types';
+import { parseIsoLocal } from '@/utils/date';
 
 /** Whether a task is considered completed (statusType 'completed' or has completedAt, excluding canceled). */
 export function isTaskDone(task: Pick<Task, 'statusType' | 'completedAt'>): boolean {
@@ -74,9 +75,9 @@ export function filterTasks(tasks: Task[], filters: Filters): Task[] {
 }
 
 function effectiveStartDate(task: Pick<Task, 'startDate' | 'due'>, today: Date): Date {
-  if (task.startDate) return new Date(task.startDate + 'T00:00:00');
+  if (task.startDate) return parseIsoLocal(task.startDate);
   if (task.due) {
-    const due = new Date(task.due + 'T00:00:00');
+    const due = parseIsoLocal(task.due);
     if (!Number.isNaN(due.getTime()) && due < today) return due;
   }
   return today;
@@ -106,7 +107,7 @@ export function computeDepViolations(tasks: Task[], today: Date): Map<string, st
       const blocker = taskMap.get(blockerId);
       if (!blocker || isTaskDone(blocker) || blocker.isUnscheduledExternal || !blocker.due) continue;
       const taskStart = effectiveStartDate(task, today);
-      const blockerDue = new Date(blocker.due + 'T00:00:00');
+      const blockerDue = parseIsoLocal(blocker.due);
       if (taskStart <= blockerDue) addViolation(task.id, blockerId);
     }
 
@@ -115,7 +116,7 @@ export function computeDepViolations(tasks: Task[], today: Date): Map<string, st
       const blocked = taskMap.get(blockedId);
       if (!blocked || isTaskDone(blocked) || blocked.isUnscheduledExternal) continue;
       const blockedStart = effectiveStartDate(blocked, today);
-      const blockerDue = new Date(task.due + 'T00:00:00');
+      const blockerDue = parseIsoLocal(task.due);
       if (blockedStart <= blockerDue) addViolation(blockedId, task.id);
     }
   }

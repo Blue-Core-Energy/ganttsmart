@@ -27,6 +27,7 @@ import {
   formatIsoDate,
   MAX_DURATION_WORKDAYS,
   moveTaskDatesPreservingWorkdays,
+  parseIsoLocal,
 } from '@/utils/date';
 import { buildNonWorkSpans, calendarFor, formatDayOffRange } from '@/utils/daysOff';
 import {
@@ -228,15 +229,12 @@ const GanttRow = memo(function GanttRow({
   const isDone = isTaskDone(item);
   const pCls = priorityClass(item.priorityVal);
   const hasDueDate = Boolean(item.due);
-  const dueDate = useMemo(() => (item.due ? new Date(item.due + 'T00:00:00') : null), [item.due]);
+  const dueDate = useMemo(() => (item.due ? parseIsoLocal(item.due) : null), [item.due]);
   const daysLeft = dueDate ? daysBetween(today, dueDate) : 0;
   const overdue = dueDate && !item.isDuePlaceholder ? daysLeft < 0 : false;
 
   const hasStartDate = !!item.startDate;
-  const itemStartDate = useMemo(
-    () => (item.startDate ? new Date(item.startDate + 'T00:00:00') : null),
-    [item.startDate],
-  );
+  const itemStartDate = useMemo(() => (item.startDate ? parseIsoLocal(item.startDate) : null), [item.startDate]);
   const canEditDuration = canDragDue && hasStartDate;
 
   const includeYear = multiYear || chartStart.getFullYear() !== today.getFullYear();
@@ -244,7 +242,7 @@ const GanttRow = memo(function GanttRow({
   const formatCompactDateObj = (d: Date) =>
     formatDateCompact(formatIsoDate(d), includeYear || d.getFullYear() !== todayYear);
   const formatCompactIso = (iso: string) => {
-    const d = new Date(iso + 'T00:00:00');
+    const d = parseIsoLocal(iso);
     return formatDateCompact(iso, includeYear || d.getFullYear() !== todayYear);
   };
 
@@ -990,7 +988,7 @@ const GanttRow = memo(function GanttRow({
     });
     return scheduled
       .map((m) => {
-        const mDate = new Date(m.effectiveTargetDate + 'T00:00:00');
+        const mDate = parseIsoLocal(m.effectiveTargetDate);
         const dayOffset = daysBetween(chartStart, mDate);
         return { ...m, dayOffset };
       })
@@ -2335,7 +2333,7 @@ const GanttRow = memo(function GanttRow({
             const dragDateLabel =
               isDraggingMilestone && dragDays !== 0 && anchorDate
                 ? (() => {
-                    const nd = addDays(new Date(anchorDate + 'T00:00:00'), dragDays);
+                    const nd = addDays(parseIsoLocal(anchorDate), dragDays);
                     return formatCompactDateObj(nd);
                   })()
                 : null;

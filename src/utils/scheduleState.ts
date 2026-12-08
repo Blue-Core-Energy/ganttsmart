@@ -1,5 +1,5 @@
 import type { InitiativeStatus, Task } from '@/types';
-import { daysBetween } from '@/utils/date';
+import { daysBetween, parseIsoLocal } from '@/utils/date';
 import { isTaskDone } from '@/utils/tasks';
 
 const INITIATIVE_STATUS_TYPE_MAP: Record<InitiativeStatus, string> = {
@@ -74,10 +74,10 @@ export function scheduleState(
 ): ScheduleState {
   if (isTaskDone(task)) return 'done';
   // A task with an empty/missing due date, or an ongoing project/initiative without a target date, cannot be overdue
-  if (!task.isDuePlaceholder && task.due && daysBetween(today, new Date(task.due + 'T00:00:00')) < 0) {
+  if (!task.isDuePlaceholder && task.due && daysBetween(today, parseIsoLocal(task.due)) < 0) {
     return 'overdue';
   }
   if (task.statusType === 'started') return 'in-progress';
-  if (task.startDate && daysBetween(today, new Date(task.startDate + 'T00:00:00')) < 0) return 'late-start';
+  if (task.startDate && daysBetween(today, parseIsoLocal(task.startDate)) < 0) return 'late-start';
   return 'not-started';
 }

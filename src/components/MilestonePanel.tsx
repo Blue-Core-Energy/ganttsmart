@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Milestone, Task } from '@/types';
-import { formatDateShort } from '@/utils/date';
+import { formatDateShort, parseIsoLocal } from '@/utils/date';
 import { stripMarkdown } from '@/utils/markdown';
 import { isTaskDone } from '@/utils/tasks';
 import SingleDatePicker from './SingleDatePicker';
@@ -186,7 +186,7 @@ export default function MilestonePanel() {
   const saving = savingMilestoneId === currentMilestone.id;
 
   const resolvedDateStr = currentMilestone.targetDate ?? currentMilestone.effectiveTargetDate ?? null;
-  const targetDate = resolvedDateStr ? new Date(resolvedDateStr + 'T00:00:00') : null;
+  const targetDate = resolvedDateStr ? parseIsoLocal(resolvedDateStr) : null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const daysLeft = targetDate ? Math.round((targetDate.getTime() - today.getTime()) / 86400000) : null;

@@ -22,6 +22,7 @@ import {
   formatMonthShortLabel,
   formatMonthYearLabel,
   isWeekend,
+  parseIsoLocal,
   startOfQuarter,
   startOfWeek,
 } from '@/utils/date';
@@ -1106,15 +1107,15 @@ export default function GanttChart({
     let chartEnd: Date;
 
     if (dateFrom && dateTo) {
-      chartStart = new Date(dateFrom + 'T00:00:00');
-      chartEnd = new Date(dateTo + 'T00:00:00');
+      chartStart = parseIsoLocal(dateFrom);
+      chartEnd = parseIsoLocal(dateTo);
       if (chartEnd < chartStart) chartEnd = new Date(chartStart);
     } else {
       let minTs = today.getTime();
       let maxTs = minTs;
       const considerIso = (iso?: string | null) => {
         if (!iso) return;
-        const ts = new Date(iso + 'T00:00:00').getTime();
+        const ts = parseIsoLocal(iso).getTime();
         if (ts < minTs) minTs = ts;
         if (ts > maxTs) maxTs = ts;
       };
@@ -1147,13 +1148,13 @@ export default function GanttChart({
       const minDate = new Date(minTs);
       const maxDate = new Date(maxTs);
       if (dateFrom) {
-        chartStart = new Date(dateFrom + 'T00:00:00');
+        chartStart = parseIsoLocal(dateFrom);
       } else {
         chartStart = new Date(minDate);
         chartStart.setDate(chartStart.getDate() - 2);
       }
       if (dateTo) {
-        chartEnd = new Date(dateTo + 'T00:00:00');
+        chartEnd = parseIsoLocal(dateTo);
       } else {
         chartEnd = new Date(maxDate);
         chartEnd.setDate(chartEnd.getDate() + 3);
@@ -1273,7 +1274,7 @@ export default function GanttChart({
     () =>
       scheduledMilestones
         .map((m) => {
-          const mDate = new Date(m.effectiveTargetDate + 'T00:00:00');
+          const mDate = parseIsoLocal(m.effectiveTargetDate);
           const dayOffset = daysBetween(chartStart, mDate);
           return { ...m, dayOffset };
         })
@@ -1446,7 +1447,7 @@ export default function GanttChart({
         const anchorDate = milestone.effectiveTargetDate;
         if (days === 0 || !anchorDate) return;
 
-        const nd = new Date(anchorDate + 'T00:00:00');
+        const nd = parseIsoLocal(anchorDate);
         nd.setDate(nd.getDate() + days);
         const iso = `${String(nd.getFullYear())}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
         void onUpdateMilestoneDate(milestone.id, iso);
@@ -1469,7 +1470,7 @@ export default function GanttChart({
       if (!onUpdateMilestoneDate || deltaDays === 0) return;
       const anchorDate = milestone.effectiveTargetDate;
       if (!anchorDate) return;
-      const nd = new Date(anchorDate + 'T00:00:00');
+      const nd = parseIsoLocal(anchorDate);
       nd.setDate(nd.getDate() + deltaDays);
       void onUpdateMilestoneDate(milestone.id, formatIsoDate(nd));
     },
@@ -1493,7 +1494,7 @@ export default function GanttChart({
       if (milestoneDrag?.id !== m.id || !anchorDate) return null;
       const days = Math.round(milestoneDrag.delta / dayWidth);
       if (days === 0) return null;
-      const d = new Date(anchorDate + 'T00:00:00');
+      const d = parseIsoLocal(anchorDate);
       d.setDate(d.getDate() + days);
       return formatDateCompact(formatIsoDate(d), isMultiYear || d.getFullYear() !== today.getFullYear());
     },
@@ -1545,8 +1546,8 @@ export default function GanttChart({
       const barId = row.kind === 'issue' ? row.id : row.rowKey;
 
       if (row.due) {
-        const dueDate = new Date(row.due + 'T00:00:00');
-        const startDate = row.startDate ? new Date(row.startDate + 'T00:00:00') : null;
+        const dueDate = parseIsoLocal(row.due);
+        const startDate = row.startDate ? parseIsoLocal(row.startDate) : null;
         const isDone = isTaskDone(row);
         const { barLeft, barWidth } = computeBarDayRange({
           chartStart,
@@ -1600,7 +1601,7 @@ export default function GanttChart({
           today,
         });
         const inRange = scheduled
-          .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, new Date(m.effectiveTargetDate + 'T00:00:00')) }))
+          .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, parseIsoLocal(m.effectiveTargetDate)) }))
           .filter((m) => m.dayOffset >= 0 && m.dayOffset <= totalDays);
         if (inRange.length > 0) {
           const lanes = assignMilestoneLanes(inRange, dayWidth, timelineWidth);
@@ -1611,8 +1612,8 @@ export default function GanttChart({
 
     const addGroupSummaryAndMilestones = (group: (typeof projectGroups)[number], rowTop: number) => {
       if (group.summaryStart && group.summaryEnd) {
-        const summaryStartOffset = daysBetween(chartStart, new Date(group.summaryStart + 'T00:00:00'));
-        const summaryEndOffset = daysBetween(chartStart, new Date(group.summaryEnd + 'T00:00:00'));
+        const summaryStartOffset = daysBetween(chartStart, parseIsoLocal(group.summaryStart));
+        const summaryEndOffset = daysBetween(chartStart, parseIsoLocal(group.summaryEnd));
         const summaryLeft = summaryStartOffset * dayWidth;
         const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
         const barId = projectBarId(group.id);
@@ -1627,7 +1628,7 @@ export default function GanttChart({
         }
       }
       const inRange = group.scheduledMilestones
-        .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, new Date(m.effectiveTargetDate + 'T00:00:00')) }))
+        .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, parseIsoLocal(m.effectiveTargetDate)) }))
         .filter((m) => m.dayOffset >= 0 && m.dayOffset <= totalDays);
       if (inRange.length > 0) {
         const lanes = assignMilestoneLanes(inRange, dayWidth, timelineWidth);
@@ -2535,7 +2536,7 @@ export default function GanttChart({
                     const isGroupCollapsed = collapsedProjects.has(group.id);
                     const groupMilestonesInRange = group.scheduledMilestones
                       .map((m) => {
-                        const mDate = new Date(m.effectiveTargetDate + 'T00:00:00');
+                        const mDate = parseIsoLocal(m.effectiveTargetDate);
                         const dayOffset = daysBetween(chartStart, mDate);
                         return { ...m, dayOffset };
                       })
@@ -2547,9 +2548,9 @@ export default function GanttChart({
                     const summaryStart = group.summaryStart;
                     const summaryEnd = group.summaryEnd;
                     const summaryStartOffset =
-                      summaryStart && summaryEnd ? daysBetween(chartStart, new Date(summaryStart + 'T00:00:00')) : 0;
+                      summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
                     const summaryEndOffset =
-                      summaryStart && summaryEnd ? daysBetween(chartStart, new Date(summaryEnd + 'T00:00:00')) : 0;
+                      summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
                     const summaryLeft = summaryStartOffset * dayWidth;
                     const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
 
@@ -2809,7 +2810,7 @@ export default function GanttChart({
                 const isGroupCollapsed = collapsedProjects.has(group.id);
                 const groupMilestonesInRange = group.scheduledMilestones
                   .map((m) => {
-                    const mDate = new Date(m.effectiveTargetDate + 'T00:00:00');
+                    const mDate = parseIsoLocal(m.effectiveTargetDate);
                     const dayOffset = daysBetween(chartStart, mDate);
                     return { ...m, dayOffset };
                   })
@@ -2821,9 +2822,9 @@ export default function GanttChart({
                 const summaryStart = group.summaryStart;
                 const summaryEnd = group.summaryEnd;
                 const summaryStartOffset =
-                  summaryStart && summaryEnd ? daysBetween(chartStart, new Date(summaryStart + 'T00:00:00')) : 0;
+                  summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
                 const summaryEndOffset =
-                  summaryStart && summaryEnd ? daysBetween(chartStart, new Date(summaryEnd + 'T00:00:00')) : 0;
+                  summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
                 const summaryLeft = summaryStartOffset * dayWidth;
                 const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
 

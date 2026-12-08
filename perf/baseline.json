@@ -36,33 +36,41 @@
       "theme-init.js": { "raw": 695, "gzip": 389 }
     }
   },
+  "initialBaselineReallocations": {
+    "esm.js": {
+      "from": "GanttView.js",
+      "rawDelta": 19135,
+      "gzipDelta": 4992,
+      "reason": "IT-215 dropped date-fns from ColumnFilterPopover (GanttView.js -21,600 B raw / -5,598 B CI gzip), confining react-day-picker's shared date-fns modules into lazy esm.js (+19,135 B raw / +4,992 B CI gzip; net -2,465 B raw)"
+    }
+  },
   "currentBaseline": {
-    "commit": "945cb84",
+    "commit": "9cd3e2d",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 309340,
-    "initialLoadGzip": 88277,
+    "initialLoadRaw": 308114,
+    "initialLoadGzip": 88148,
     "chunks": {
-      "App.js": { "raw": 15480, "gzip": 5330 },
-      "DaysOffDialog.js": { "raw": 7553, "gzip": 2498 },
-      "DetailPanel.js": { "raw": 25562, "gzip": 5007 },
-      "FeedbackDialog.js": { "raw": 14626, "gzip": 4265 },
-      "GanttView.js": { "raw": 385937, "gzip": 98454 },
-      "MilestonePanel.js": { "raw": 9878, "gzip": 3310 },
+      "App.js": { "raw": 15480, "gzip": 5329 },
+      "DaysOffDialog.js": { "raw": 7553, "gzip": 2495 },
+      "DetailPanel.js": { "raw": 25531, "gzip": 4996 },
+      "FeedbackDialog.js": { "raw": 14591, "gzip": 4242 },
+      "GanttView.js": { "raw": 364337, "gzip": 92856 },
+      "MilestonePanel.js": { "raw": 9868, "gzip": 3305 },
       "NotFound.js": { "raw": 1062, "gzip": 486 },
       "es.js": { "raw": 12503, "gzip": 4950 },
-      "esm.js": { "raw": 49183, "gzip": 14868 },
+      "esm.js": { "raw": 68318, "gzip": 19860 },
       "html2canvas.js": { "raw": 199409, "gzip": 46299 },
-      "index.css": { "raw": 72907, "gzip": 12066 },
-      "index.js": { "raw": 6676, "gzip": 2769 },
-      "index.es.js": { "raw": 151287, "gzip": 48369 },
-      "jspdf.es.min.js": { "raw": 398785, "gzip": 128197 },
+      "index.css": { "raw": 71681, "gzip": 11938 },
+      "index.js": { "raw": 6676, "gzip": 2768 },
+      "index.es.js": { "raw": 151287, "gzip": 48368 },
+      "jspdf.es.min.js": { "raw": 398785, "gzip": 128198 },
       "markdown.js": { "raw": 243, "gzip": 166 },
       "milestonePanelStore.js": { "raw": 6130, "gzip": 2627 },
       "purify.es.js": { "raw": 30470, "gzip": 12087 },
       "react.js": { "raw": 189525, "gzip": 58828 },
       "rolldown-runtime.js": { "raw": 726, "gzip": 429 },
       "router.js": { "raw": 38811, "gzip": 13796 },
-      "tasks.js": { "raw": 6981, "gzip": 2614 },
+      "tasks.js": { "raw": 7015, "gzip": 2686 },
       "theme-init.js": { "raw": 695, "gzip": 389 }
     }
   }

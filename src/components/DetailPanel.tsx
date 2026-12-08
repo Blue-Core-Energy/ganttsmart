@@ -4,7 +4,7 @@ import { stripScheduleBlockFromMarkdown } from '@/api/linear';
 import { Avatar } from '@/utils/avatar';
 import { isSafeUrl } from '@/utils/url';
 import { priorityBadgeStyle, statusDotColorFor } from '@/utils/colors';
-import { countWorkdaysInclusive, formatDateShort } from '@/utils/date';
+import { countWorkdaysInclusive, formatDateShort, parseIsoLocal } from '@/utils/date';
 import { stripMarkdown } from '@/utils/markdown';
 import { calendarFor } from '@/utils/daysOff';
 import { isTaskDone } from '@/utils/tasks';
@@ -255,7 +255,7 @@ export default function DetailPanel() {
     const currentTask = getDetailPanelTask(taskData.id) ?? taskData;
     const { allowExternalEdits, onToggleExternalEdits } = getDetailPanelExternalEditState();
 
-    const parsedDue = currentTask.due ? new Date(currentTask.due + 'T00:00:00') : null;
+    const parsedDue = currentTask.due ? parseIsoLocal(currentTask.due) : null;
     const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -423,7 +423,7 @@ export default function DetailPanel() {
                 !hasNoDueDate &&
                 (() => {
                   const workdays = countWorkdaysInclusive(
-                    new Date(currentTask.startDate + 'T00:00:00'),
+                    parseIsoLocal(currentTask.startDate),
                     dueDate,
                     calendarFor(getDetailPanelDaysOff(), currentTask.assignee),
                   );

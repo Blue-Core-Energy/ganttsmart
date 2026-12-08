@@ -27,7 +27,6 @@
   "dependencies": {
     "@google-cloud/firestore": "^9.4.1",
     "@hono/node-server": "^2.1.8",
-    "date-fns": "^4.1.0",
     "hono": "^4.13.18",
     "html-to-image": "^1.11.13",
     "jose": "^6.2.14",

@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { format } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import AnchoredPopover from '@/components/AnchoredPopover';
 import LazyDayPicker from '@/components/LazyDayPicker';
@@ -7,6 +6,7 @@ import StatusIcon from '@/components/StatusIcon';
 import type { Filters } from '@/types';
 import { Avatar } from '@/utils/avatar';
 import { statusDotColorFor } from '@/utils/colors';
+import { formatDateCompact, formatIsoDate, parseIsoLocal } from '@/utils/date';
 import type { ColumnKey } from '@/utils/scheduleColumns';
 
 interface Props {
@@ -22,12 +22,8 @@ interface Props {
   anchorKey?: unknown;
 }
 
-function formatYMD(d: Date): string {
-  return format(d, 'yyyy-MM-dd');
-}
-
 function formatDisplay(d: Date, includeYear = false): string {
-  return format(d, includeYear ? 'MMM d, yyyy' : 'MMM d');
+  return formatDateCompact(formatIsoDate(d), includeYear);
 }
 
 function handleListboxNavigation(e: React.KeyboardEvent, listboxEl: HTMLElement | null): boolean {
@@ -570,21 +566,21 @@ function DateRangeFilterPopover({
   const [draft, setDraft] = useState<DateRange | undefined>(() =>
     dateFrom || dateTo
       ? {
-          from: dateFrom ? new Date(dateFrom + 'T00:00:00') : undefined,
-          ...(dateTo ? { to: new Date(dateTo + 'T00:00:00') } : {}),
+          from: dateFrom ? parseIsoLocal(dateFrom) : undefined,
+          ...(dateTo ? { to: parseIsoLocal(dateTo) } : {}),
         }
       : undefined,
   );
 
   const initialDefaultMonth = useMemo(() => {
-    if (dateFrom) return new Date(dateFrom + 'T00:00:00');
-    if (dateTo) return new Date(dateTo + 'T00:00:00');
+    if (dateFrom) return parseIsoLocal(dateFrom);
+    if (dateTo) return parseIsoLocal(dateTo);
     return new Date();
   }, [dateFrom, dateTo]);
 
   const handleApply = () => {
-    const f = draft?.from ? formatYMD(draft.from) : '';
-    const t = draft?.to ? formatYMD(draft.to) : '';
+    const f = draft?.from ? formatIsoDate(draft.from) : '';
+    const t = draft?.to ? formatIsoDate(draft.to) : '';
     onApply(f, t);
     onClose(true);
   };
