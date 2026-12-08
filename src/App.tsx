@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback } from 'react';
+import { backend } from '@/backend';
 import LinearConnect from '@/components/LinearConnect';
 import SessionExpired from '@/components/SessionExpired';
 import ToastContainer from '@/components/Toast';
 import { toastError } from '@/components/toastStore';
-import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 
 const GanttView = lazy(() => import('@/components/GanttView'));
@@ -20,28 +20,28 @@ export default function App() {
   const {
     user,
     loading,
-    linearToken,
+    linearConnected,
     linearError,
     signedOutMessage,
     connectLinear,
     signOut,
-    refreshLinearToken,
+    refreshLinearConnection,
     disconnectLinear,
-  } = useAuth();
+  } = backend.useAuth();
 
   // Linear rejected the access token: try a refresh first, and only disconnect
   // if the server says the user has to reconnect. A transient refresh failure
-  // keeps the connection (a retry is scheduled in useAuth).
+  // keeps the connection.
   const handleLinearAuthError = useCallback(async () => {
-    let newToken: string | null;
+    let connected: boolean;
     try {
-      newToken = await refreshLinearToken();
+      connected = await refreshLinearConnection();
     } catch {
       toastError('Could not refresh the Linear connection. Retrying shortly.');
       return;
     }
-    if (newToken === null) await disconnectLinear();
-  }, [refreshLinearToken, disconnectLinear]);
+    if (!connected) await disconnectLinear();
+  }, [refreshLinearConnection, disconnectLinear]);
 
   const handleSignOut = useCallback(() => {
     void signOut();
@@ -60,12 +60,11 @@ export default function App() {
         <Spinner />
       ) : !user ? (
         <SessionExpired {...(signedOutMessage ? { message: signedOutMessage } : {})} />
-      ) : !linearToken ? (
+      ) : !linearConnected ? (
         <LinearConnect userEmail={user.email} error={linearError} onConnect={connectLinear} onSignOut={handleSignOut} />
       ) : (
         <Suspense fallback={<Spinner />}>
           <GanttView
-            linearToken={linearToken}
             onDisconnectLinear={handleDisconnectLinear}
             onLinearAuthError={handleLinearAuthError}
             onSignOut={handleSignOut}

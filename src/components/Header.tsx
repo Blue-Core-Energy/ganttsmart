@@ -31,7 +31,6 @@ interface Props {
   onSelectScope: (scope: ActiveScope, initiativePath?: string[]) => void;
   entityName?: string;
   userName?: string;
-  linearToken?: string;
   linearProjectUrl?: string | null;
   isLinkedInLinear?: boolean;
   linkingToLinear?: boolean;
@@ -199,7 +198,6 @@ export default memo(function Header({
   onSelectScope,
   entityName,
   userName,
-  linearToken,
   linearProjectUrl,
   isLinkedInLinear,
   linkingToLinear,
@@ -374,7 +372,6 @@ export default memo(function Header({
             <Suspense fallback={null}>
               <FeedbackDialog
                 initialType="feature"
-                linearToken={linearToken ?? ''}
                 projectName={projectName}
                 onClose={() => {
                   setShowFeedbackDialog(false);

@@ -96,7 +96,6 @@ function isRateLimitGraphQLError(errors: GraphQLErrorItem[], firstMsg: string): 
 
 // ---- Core GraphQL with retry + rate limit awareness ----
 async function gql<T = Record<string, unknown>>(
-  apiKey: string,
   query: string,
   variables?: Record<string, unknown>,
   options: GqlOptions = {},
@@ -117,7 +116,7 @@ async function gql<T = Record<string, unknown>>(
   let nextRetry: { waitMs: number; options: GqlOptions };
 
   try {
-    const res = await backend.linearRequest(apiKey, variables !== undefined ? { query, variables } : { query });
+    const res = await backend.linearRequest(variables !== undefined ? { query, variables } : { query });
 
     // Rate limited — retry after delay
     if (res.status === 429) {
@@ -191,7 +190,7 @@ async function gql<T = Record<string, unknown>>(
 
   // Run the recursive retry outside try/catch so errors from the retry aren't re-caught here.
   await delay(nextRetry.waitMs);
-  return gql<T>(apiKey, query, variables, nextRetry.options);
+  return gql<T>(query, variables, nextRetry.options);
 }
 
 function delay(ms: number) {
@@ -232,8 +231,8 @@ export function debouncedApiCall<T>(key: string, fn: () => Promise<T>, delayMs =
 
 // ---- API functions ----
 
-export async function testAuth(apiKey: string): Promise<{ id: string; name: string }> {
-  const data = await gql<{ viewer?: { id: string; name: string } | null }>(apiKey, '{ viewer { id name } }');
+export async function testAuth(): Promise<{ id: string; name: string }> {
+  const data = await gql<{ viewer?: { id: string; name: string } | null }>('{ viewer { id name } }');
   const viewer = data.viewer;
   if (!viewer) throw new Error('Invalid API key');
   return viewer;
@@ -244,7 +243,7 @@ export const fetchViewer = testAuth;
 const PROJECTS_PAGE_SIZE = 250;
 const PROJECTS_MAX_PAGES = 20;
 
-export async function fetchProjects(apiKey: string): Promise<Project[]> {
+export async function fetchProjects(): Promise<Project[]> {
   const byId = new Map<string, Project>();
   let after: string | null = null;
   for (let page = 0; page < PROJECTS_MAX_PAGES; page++) {
@@ -254,7 +253,6 @@ export async function fetchProjects(apiKey: string): Promise<Project[]> {
         pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
       };
     } = await gql(
-      apiKey,
       `query Projects($after: String) {
         projects(first: ${String(PROJECTS_PAGE_SIZE)}, after: $after) {
           nodes { id name }
@@ -442,7 +440,7 @@ interface RawInitiativeNode {
  * Fetch workspace Initiatives using flat scalar pagination (no nested projects/subInitiatives)
  * so queries stay far below Linear's 10,000 complexity limit.
  */
-export async function fetchInitiatives(apiKey: string): Promise<InitiativeNode[]> {
+export async function fetchInitiatives(): Promise<InitiativeNode[]> {
   const byId = new Map<string, InitiativeNode>();
   let after: string | null = null;
   for (let page = 0; page < DIRECTORY_MAX_PAGES; page++) {
@@ -452,7 +450,6 @@ export async function fetchInitiatives(apiKey: string): Promise<InitiativeNode[]
         pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
       };
     } = await gql(
-      apiKey,
       `query InitiativesDirectory($after: String) {
         initiatives(first: ${String(DIRECTORY_PAGE_SIZE)}, after: $after) {
           nodes {
@@ -537,7 +534,7 @@ interface RawProjectDirectoryNode {
  * Fetch workspace Projects with dates, status, lead, and linked initiative IDs using flat pagination
  * (milestones are loaded separately in 25-project batches via `fetchProjectMilestonesBatch`).
  */
-export async function fetchProjectDirectory(apiKey: string): Promise<ProjectNode[]> {
+export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
   const byId = new Map<string, ProjectNode>();
   let after: string | null = null;
   for (let page = 0; page < DIRECTORY_MAX_PAGES; page++) {
@@ -547,7 +544,6 @@ export async function fetchProjectDirectory(apiKey: string): Promise<ProjectNode
         pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
       };
     } = await gql(
-      apiKey,
       `query ProjectDirectory($after: String) {
         projects(first: ${String(DIRECTORY_PAGE_SIZE)}, after: $after) {
           nodes {
@@ -611,9 +607,8 @@ export async function fetchProjectDirectory(apiKey: string): Promise<ProjectNode
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function fetchProjectStatuses(apiKey: string): Promise<ProjectStatus[]> {
+export async function fetchProjectStatuses(): Promise<ProjectStatus[]> {
   const data = await gql<{ projectStatuses?: { nodes?: ProjectStatus[] } }>(
-    apiKey,
     `query ProjectStatuses {
       projectStatuses(first: 100) {
         nodes {
@@ -874,7 +869,6 @@ interface IssueScheduleSource {
 
 /** Fetch schedule comments in small batches so each request stays far below Linear's 10,000 complexity limit. */
 async function fetchScheduleSources(
-  apiKey: string,
   issueIds: string[],
   onFailure?: () => void,
 ): Promise<Map<string, IssueScheduleSource>> {
@@ -895,7 +889,7 @@ async function fetchScheduleSources(
               comments?: { nodes?: ScheduleCommentNode[] } | null;
             }>;
           };
-        }>(apiKey, SCHEDULE_COMMENTS_QUERY, { ids });
+        }>(SCHEDULE_COMMENTS_QUERY, { ids });
         const nodes = data.issues?.nodes ?? [];
         for (const node of nodes) {
           sources.set(node.id, {
@@ -970,7 +964,6 @@ function mapMilestones(nodes: MilestoneNode[] | null | undefined): Milestone[] {
 }
 
 async function fetchExternalProjectMilestones(
-  apiKey: string,
   projectIds: string[],
   options: { throwOnError?: boolean; onFailure?: () => void } = {},
 ): Promise<Map<string, { startDate: string | null; targetDate: string | null; milestones: Milestone[] }>> {
@@ -995,7 +988,7 @@ async function fetchExternalProjectMilestones(
               projectMilestones?: { nodes?: MilestoneNode[] } | null;
             } | null>;
           };
-        }>(apiKey, EXTERNAL_PROJECT_MILESTONES_QUERY, { ids });
+        }>(EXTERNAL_PROJECT_MILESTONES_QUERY, { ids });
         const nodes = data.projects?.nodes ?? [];
         for (const node of nodes) {
           if (!node?.id) continue;
@@ -1020,10 +1013,9 @@ async function fetchExternalProjectMilestones(
 
 /** Batch-fetch milestones for any list of project IDs (25 projects per request). */
 export function fetchProjectMilestonesBatch(
-  apiKey: string,
   projectIds: string[],
 ): Promise<Map<string, { startDate: string | null; targetDate: string | null; milestones: Milestone[] }>> {
-  return fetchExternalProjectMilestones(apiKey, projectIds, { throwOnError: true });
+  return fetchExternalProjectMilestones(projectIds, { throwOnError: true });
 }
 
 const PROJECT_ISSUE_FIELDS = `
@@ -1079,7 +1071,6 @@ const ISSUE_CHILD_FIELDS = `
 `;
 
 export async function fetchIssues(
-  apiKey: string,
   projectId: string,
   options?: { onWarning?: (message: string) => void },
 ): Promise<{
@@ -1095,7 +1086,6 @@ export async function fetchIssues(
   warnings: string[];
 }> {
   const data = await gql(
-    apiKey,
     `query($id: String!) {
       project(id: $id) {
         name
@@ -1173,7 +1163,6 @@ export async function fetchIssues(
     let after = initial?.pageInfo?.endCursor ?? null;
     for (let page = 1; hasNext && after && page < PROJECT_ISSUES_MAX_PAGES; page++) {
       const pageData = await gql<{ project?: { issues?: IssuePageConnection } | null }>(
-        apiKey,
         `query($id: String!, $after: String!) {
           project(id: $id) {
             issues(first: 250, after: $after, filter: { completedAt: { null: ${String(completedNull)} }, canceledAt: { null: true } }) {
@@ -1308,7 +1297,6 @@ export async function fetchIssues(
       let after = initial?.pageInfo?.endCursor ?? null;
       for (let page = 1; hasNext && after && page < ISSUE_DETAILS_MAX_PAGES; page++) {
         const pageData = await gql<{ issue?: { relations?: RelConnection } | null }>(
-          apiKey,
           `query IssueRelationsPage($id: String!, $after: String!) {
             issue(id: $id) {
               relations(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}, after: $after) {
@@ -1341,7 +1329,6 @@ export async function fetchIssues(
       let after = initial?.pageInfo?.endCursor ?? null;
       for (let page = 1; hasNext && after && page < ISSUE_DETAILS_MAX_PAGES; page++) {
         const pageData = await gql<{ issue?: { children?: ChildConnection } | null }>(
-          apiKey,
           `query IssueChildrenPage($id: String!, $after: String!) {
             issue(id: $id) {
               children(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}, after: $after) {
@@ -1375,7 +1362,6 @@ export async function fetchIssues(
             } | null>;
           };
         }>(
-          apiKey,
           `query($ids: [ID!]!) {
             issues(first: ${String(ISSUE_DETAILS_BATCH_SIZE)}, filter: { id: { in: $ids } }) {
               nodes {
@@ -1532,11 +1518,11 @@ export async function fetchIssues(
   ];
   const [scheduleSources, externalMilestonesByProject] = await Promise.all([
     scheduleIds.length > 0
-      ? fetchScheduleSources(apiKey, scheduleIds, () => {
+      ? fetchScheduleSources(scheduleIds, () => {
           addWarning('Some issue schedule start dates could not be loaded — showing fallback dates.');
         })
       : Promise.resolve(new Map<string, IssueScheduleSource>()),
-    fetchExternalProjectMilestones(apiKey, [...externalProjectMeta.keys()], {
+    fetchExternalProjectMilestones([...externalProjectMeta.keys()], {
       onFailure: () => {
         addWarning('Some external project milestones could not be loaded.');
       },
@@ -1776,7 +1762,6 @@ interface IssueByIdentifierNode {
 }
 
 export async function fetchIssueByIdentifier(
-  apiKey: string,
   identifier: string,
   currentProjectId: string | null,
 ): Promise<{ task: Task; projectSummary: ProjectSummary | null }> {
@@ -1784,7 +1769,7 @@ export async function fetchIssueByIdentifier(
 
   let data: { issue?: IssueByIdentifierNode | null };
   try {
-    data = await gql<{ issue?: IssueByIdentifierNode | null }>(apiKey, ISSUE_BY_IDENTIFIER_QUERY, {
+    data = await gql<{ issue?: IssueByIdentifierNode | null }>(ISSUE_BY_IDENTIFIER_QUERY, {
       identifier: normalizedId,
     });
   } catch (err) {
@@ -1890,7 +1875,6 @@ function enqueueScheduleWrite<T>(issueId: string, fn: () => Promise<T>): Promise
  * or legacy description tag. A new due date is also written to Linear's native `dueDate`.
  */
 function writeIssueSchedule(
-  apiKey: string,
   issueId: string,
   patch: { startDate?: string | null; dueDate?: string | null },
 ): Promise<void> {
@@ -1902,7 +1886,7 @@ function writeIssueSchedule(
         updatedAt?: string | null;
         comments?: { nodes?: ScheduleCommentNode[] } | null;
       } | null;
-    }>(apiKey, ISSUE_SCHEDULE_QUERY, { id: issueId });
+    }>(ISSUE_SCHEDULE_QUERY, { id: issueId });
     const issue = data.issue;
     if (!issue) throw new Error('Linear issue not found.');
 
@@ -1924,7 +1908,6 @@ function writeIssueSchedule(
     // Write the native dueDate before the comment so the comment is never older than the issue.
     if (patch.dueDate) {
       const res = await gql<{ issueUpdate?: { success?: boolean } }>(
-        apiKey,
         `mutation($id: String!, $dueDate: TimelessDate!) {
           issueUpdate(id: $id, input: { dueDate: $dueDate }) {
             success
@@ -1937,7 +1920,6 @@ function writeIssueSchedule(
       }
     } else if (patch.dueDate === null) {
       const res = await gql<{ issueUpdate?: { success?: boolean } }>(
-        apiKey,
         `mutation($id: String!) {
           issueUpdate(id: $id, input: { dueDate: null }) {
             success
@@ -1954,7 +1936,6 @@ function writeIssueSchedule(
     if (patch.startDate === null && issue.description && parseStartDate(issue.description)) {
       const description = stripStartDateFromDescription(issue.description);
       const res = await gql<{ issueUpdate?: { success?: boolean } }>(
-        apiKey,
         `mutation($id: String!, $description: String!) {
           issueUpdate(id: $id, input: { description: $description }) {
             success
@@ -1975,7 +1956,6 @@ function writeIssueSchedule(
         });
 
         const res = await gql<{ commentUpdate?: { success?: boolean } }>(
-          apiKey,
           `mutation($commentId: String!, $body: String!) {
             commentUpdate(id: $commentId, input: { body: $body }) {
               success
@@ -1988,7 +1968,6 @@ function writeIssueSchedule(
         }
       } else {
         const res = await gql<{ commentDelete?: { success?: boolean } }>(
-          apiKey,
           `mutation($id: String!) {
             commentDelete(id: $id) {
               success
@@ -2007,7 +1986,6 @@ function writeIssueSchedule(
       });
 
       const res = await gql<{ commentCreate?: { success?: boolean } }>(
-        apiKey,
         `mutation($issueId: String!, $body: String!) {
           commentCreate(input: { issueId: $issueId, body: $body }) {
             success
@@ -2023,31 +2001,25 @@ function writeIssueSchedule(
   });
 }
 
-export async function updateIssueDueDate(apiKey: string, issueId: string, dueDate: string | null): Promise<void> {
-  await debouncedApiCall(`due-${issueId}`, () => writeIssueSchedule(apiKey, issueId, { dueDate }));
+export async function updateIssueDueDate(issueId: string, dueDate: string | null): Promise<void> {
+  await debouncedApiCall(`due-${issueId}`, () => writeIssueSchedule(issueId, { dueDate }));
 }
 
-export async function updateIssueStartDate(apiKey: string, issueId: string, startDate: string | null): Promise<void> {
-  await debouncedApiCall(`start-${issueId}`, () => writeIssueSchedule(apiKey, issueId, { startDate }));
+export async function updateIssueStartDate(issueId: string, startDate: string | null): Promise<void> {
+  await debouncedApiCall(`start-${issueId}`, () => writeIssueSchedule(issueId, { startDate }));
 }
 
 export async function updateIssueSchedule(
-  apiKey: string,
   issueId: string,
   patch: { startDate?: string | null; dueDate?: string | null },
 ): Promise<void> {
-  await debouncedApiCall(`schedule-${issueId}`, () => writeIssueSchedule(apiKey, issueId, patch));
+  await debouncedApiCall(`schedule-${issueId}`, () => writeIssueSchedule(issueId, patch));
 }
 
 /** Move a project milestone's target date (or pass null to clear it). Debounced — driven by dragging on the chart. */
-export async function updateMilestoneTargetDate(
-  apiKey: string,
-  milestoneId: string,
-  targetDate: string | null,
-): Promise<void> {
+export async function updateMilestoneTargetDate(milestoneId: string, targetDate: string | null): Promise<void> {
   await debouncedApiCall(`milestone-${milestoneId}`, async () => {
     const data = await gql<{ projectMilestoneUpdate?: { success?: boolean } }>(
-      apiKey,
       `mutation($id: String!, $targetDate: TimelessDate) {
         projectMilestoneUpdate(id: $id, input: { targetDate: $targetDate }) {
           success
@@ -2061,9 +2033,8 @@ export async function updateMilestoneTargetDate(
   });
 }
 
-export async function updateIssueState(apiKey: string, issueId: string, stateId: string): Promise<void> {
+export async function updateIssueState(issueId: string, stateId: string): Promise<void> {
   const data = await gql<{ issueUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $stateId: String!) {
       issueUpdate(id: $id, input: { stateId: $stateId }) {
         success
@@ -2076,9 +2047,8 @@ export async function updateIssueState(apiKey: string, issueId: string, stateId:
   }
 }
 
-export async function updateIssueAssignee(apiKey: string, issueId: string, assigneeId: string | null): Promise<void> {
+export async function updateIssueAssignee(issueId: string, assigneeId: string | null): Promise<void> {
   const data = await gql<{ issueUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $assigneeId: String) {
       issueUpdate(id: $id, input: { assigneeId: $assigneeId }) {
         success
@@ -2091,11 +2061,10 @@ export async function updateIssueAssignee(apiKey: string, issueId: string, assig
   }
 }
 
-export async function updateIssueTitle(apiKey: string, issueId: string, title: string): Promise<void> {
+export async function updateIssueTitle(issueId: string, title: string): Promise<void> {
   const trimmed = title.trim();
   if (!trimmed) throw new Error('Issue title cannot be empty.');
   const data = await gql<{ issueUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $title: String!) {
       issueUpdate(id: $id, input: { title: $title }) {
         success
@@ -2108,12 +2077,11 @@ export async function updateIssueTitle(apiKey: string, issueId: string, title: s
   }
 }
 
-export async function updateIssuePriority(apiKey: string, issueId: string, priority: number): Promise<void> {
+export async function updateIssuePriority(issueId: string, priority: number): Promise<void> {
   if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
     throw new Error('Priority must be an integer between 0 and 4.');
   }
   const data = await gql<{ issueUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $priority: Int!) {
       issueUpdate(id: $id, input: { priority: $priority }) {
         success
@@ -2142,7 +2110,7 @@ export const PROJECT_SCHEDULE_QUERY = `query ProjectSchedule($id: String!) {
   }
 }`;
 
-function writeProjectSchedule(apiKey: string, projectId: string, patch: ProjectSchedulePatch): Promise<void> {
+function writeProjectSchedule(projectId: string, patch: ProjectSchedulePatch): Promise<void> {
   return enqueueScheduleWrite(`project:${projectId}`, async () => {
     if (patch.startDate && patch.targetDate && patch.startDate > patch.targetDate) {
       throw new Error('Start date cannot be after target date.');
@@ -2153,7 +2121,6 @@ function writeProjectSchedule(apiKey: string, projectId: string, patch: ProjectS
       Boolean(patch.startDate || patch.targetDate);
     if (needsExistingDates) {
       const currentData = await gql<{ project?: { startDate?: string | null; targetDate?: string | null } | null }>(
-        apiKey,
         PROJECT_SCHEDULE_QUERY,
         { id: projectId },
       );
@@ -2178,7 +2145,6 @@ function writeProjectSchedule(apiKey: string, projectId: string, patch: ProjectS
     }
     if (Object.keys(input).length === 0) return;
     const data = await gql<{ projectUpdate?: { success?: boolean } }>(
-      apiKey,
       `mutation($id: String!, $input: ProjectUpdateInput!) {
         projectUpdate(id: $id, input: $input) {
           success
@@ -2208,11 +2174,7 @@ function mergeProjectSchedulePatch(
   return merged;
 }
 
-export async function updateProjectSchedule(
-  apiKey: string,
-  projectId: string,
-  patch: ProjectSchedulePatch,
-): Promise<void> {
+export async function updateProjectSchedule(projectId: string, patch: ProjectSchedulePatch): Promise<void> {
   const key = `project:${projectId}`;
   const prev = debounceTimers.has(key) ? pendingProjectSchedulePatches.get(projectId) : undefined;
   const mergedPatch = mergeProjectSchedulePatch(prev, patch);
@@ -2220,15 +2182,14 @@ export async function updateProjectSchedule(
   await debouncedApiCall(key, () => {
     const toWrite = pendingProjectSchedulePatches.get(projectId) ?? mergedPatch;
     pendingProjectSchedulePatches.delete(projectId);
-    return writeProjectSchedule(apiKey, projectId, toWrite);
+    return writeProjectSchedule(projectId, toWrite);
   });
 }
 
-export async function updateProjectTitle(apiKey: string, projectId: string, name: string): Promise<void> {
+export async function updateProjectTitle(projectId: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Project name cannot be empty.');
   const data = await gql<{ projectUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $name: String!) {
       projectUpdate(id: $id, input: { name: $name }) {
         success
@@ -2241,9 +2202,8 @@ export async function updateProjectTitle(apiKey: string, projectId: string, name
   }
 }
 
-export async function updateProjectLead(apiKey: string, projectId: string, leadId: string | null): Promise<void> {
+export async function updateProjectLead(projectId: string, leadId: string | null): Promise<void> {
   const data = await gql<{ projectUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $leadId: String) {
       projectUpdate(id: $id, input: { leadId: $leadId }) {
         success
@@ -2256,11 +2216,10 @@ export async function updateProjectLead(apiKey: string, projectId: string, leadI
   }
 }
 
-export async function updateProjectStatus(apiKey: string, projectId: string, statusId: string): Promise<void> {
+export async function updateProjectStatus(projectId: string, statusId: string): Promise<void> {
   const trimmed = statusId.trim();
   if (!trimmed) throw new Error('Project status ID cannot be empty.');
   const data = await gql<{ projectUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $statusId: String!) {
       projectUpdate(id: $id, input: { statusId: $statusId }) {
         success
@@ -2273,12 +2232,11 @@ export async function updateProjectStatus(apiKey: string, projectId: string, sta
   }
 }
 
-export async function updateProjectPriority(apiKey: string, projectId: string, priority: number): Promise<void> {
+export async function updateProjectPriority(projectId: string, priority: number): Promise<void> {
   if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
     throw new Error('Priority must be an integer between 0 and 4.');
   }
   const data = await gql<{ projectUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $priority: Int!) {
       projectUpdate(id: $id, input: { priority: $priority }) {
         success
@@ -2305,7 +2263,7 @@ export const INITIATIVE_SCHEDULE_QUERY = `query InitiativeSchedule($id: String!)
   }
 }`;
 
-function writeInitiativeSchedule(apiKey: string, initiativeId: string, patch: InitiativeSchedulePatch): Promise<void> {
+function writeInitiativeSchedule(initiativeId: string, patch: InitiativeSchedulePatch): Promise<void> {
   return enqueueScheduleWrite(`initiative:${initiativeId}`, async () => {
     const currentData = await gql<{
       initiative?: {
@@ -2313,7 +2271,7 @@ function writeInitiativeSchedule(apiKey: string, initiativeId: string, patch: In
         description?: string | null;
         targetDate?: string | null;
       } | null;
-    }>(apiKey, INITIATIVE_SCHEDULE_QUERY, { id: initiativeId });
+    }>(INITIATIVE_SCHEDULE_QUERY, { id: initiativeId });
     const initiative = currentData.initiative;
     if (!initiative) throw new Error('Linear initiative not found.');
 
@@ -2345,7 +2303,6 @@ function writeInitiativeSchedule(apiKey: string, initiativeId: string, patch: In
     if (Object.keys(input).length === 0) return;
 
     const res = await gql<{ initiativeUpdate?: { success?: boolean } }>(
-      apiKey,
       `mutation($id: String!, $input: InitiativeUpdateInput!) {
         initiativeUpdate(id: $id, input: $input) {
           success
@@ -2372,11 +2329,7 @@ function mergeInitiativeSchedulePatch(
   return merged;
 }
 
-export async function updateInitiativeSchedule(
-  apiKey: string,
-  initiativeId: string,
-  patch: InitiativeSchedulePatch,
-): Promise<void> {
+export async function updateInitiativeSchedule(initiativeId: string, patch: InitiativeSchedulePatch): Promise<void> {
   const key = `initiative:${initiativeId}`;
   const prev = debounceTimers.has(key) ? pendingInitiativeSchedulePatches.get(initiativeId) : undefined;
   const mergedPatch = mergeInitiativeSchedulePatch(prev, patch);
@@ -2384,15 +2337,14 @@ export async function updateInitiativeSchedule(
   await debouncedApiCall(key, () => {
     const toWrite = pendingInitiativeSchedulePatches.get(initiativeId) ?? mergedPatch;
     pendingInitiativeSchedulePatches.delete(initiativeId);
-    return writeInitiativeSchedule(apiKey, initiativeId, toWrite);
+    return writeInitiativeSchedule(initiativeId, toWrite);
   });
 }
 
-export async function updateInitiativeTitle(apiKey: string, initiativeId: string, name: string): Promise<void> {
+export async function updateInitiativeTitle(initiativeId: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Initiative name cannot be empty.');
   const data = await gql<{ initiativeUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $name: String!) {
       initiativeUpdate(id: $id, input: { name: $name }) {
         success
@@ -2405,13 +2357,8 @@ export async function updateInitiativeTitle(apiKey: string, initiativeId: string
   }
 }
 
-export async function updateInitiativeOwner(
-  apiKey: string,
-  initiativeId: string,
-  ownerId: string | null,
-): Promise<void> {
+export async function updateInitiativeOwner(initiativeId: string, ownerId: string | null): Promise<void> {
   const data = await gql<{ initiativeUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $ownerId: String) {
       initiativeUpdate(id: $id, input: { ownerId: $ownerId }) {
         success
@@ -2424,13 +2371,8 @@ export async function updateInitiativeOwner(
   }
 }
 
-export async function updateInitiativeStatus(
-  apiKey: string,
-  initiativeId: string,
-  status: InitiativeStatus,
-): Promise<void> {
+export async function updateInitiativeStatus(initiativeId: string, status: InitiativeStatus): Promise<void> {
   const data = await gql<{ initiativeUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $status: InitiativeStatus!) {
       initiativeUpdate(id: $id, input: { status: $status }) {
         success
@@ -2443,12 +2385,11 @@ export async function updateInitiativeStatus(
   }
 }
 
-export async function updateInitiativePriority(apiKey: string, initiativeId: string, priority: number): Promise<void> {
+export async function updateInitiativePriority(initiativeId: string, priority: number): Promise<void> {
   if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
     throw new Error('Priority must be an integer between 0 and 4.');
   }
   const data = await gql<{ initiativeUpdate?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!, $priority: Int!) {
       initiativeUpdate(id: $id, input: { priority: $priority }) {
         success
@@ -2465,7 +2406,6 @@ const ASSIGNABLE_USERS_PAGE_SIZE = 100;
 const ASSIGNABLE_USERS_MAX_PAGES = 5;
 const WORKSPACE_USERS_KEY = '__workspace__';
 const assignableUsersCache = new Map<string, Promise<AssignableUser[]>>();
-let assignableUsersCacheToken: string | null = null;
 
 interface UserNode {
   id: string;
@@ -2492,14 +2432,13 @@ function toAssignableUsers(nodes: UserNode[]): AssignableUser[] {
   return users.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function fetchAssignableUsersUncached(apiKey: string, teamId: string): Promise<AssignableUser[]> {
+async function fetchAssignableUsersUncached(teamId: string): Promise<AssignableUser[]> {
   const nodes: UserNode[] = [];
   let after: string | null = null;
   for (let page = 0; page < ASSIGNABLE_USERS_MAX_PAGES; page++) {
     let connection: UserConnection | undefined;
     if (teamId) {
       const data: { team?: { members?: UserConnection } | null } = await gql(
-        apiKey,
         `query($teamId: String!, $after: String) {
           team(id: $teamId) {
             members(first: ${String(ASSIGNABLE_USERS_PAGE_SIZE)}, after: $after) {
@@ -2513,7 +2452,6 @@ async function fetchAssignableUsersUncached(apiKey: string, teamId: string): Pro
       connection = data.team?.members;
     } else {
       const data: { users?: UserConnection } = await gql(
-        apiKey,
         `query($after: String) {
           users(first: ${String(ASSIGNABLE_USERS_PAGE_SIZE)}, after: $after, filter: { active: { eq: true } }) {
             nodes { id name displayName active }
@@ -2535,17 +2473,12 @@ async function fetchAssignableUsersUncached(apiKey: string, teamId: string): Pro
 /**
  * Active users that can be assigned to an issue: the members of the issue's team, or all active
  * workspace users when the team is unknown. Cached per team for the session; failures are not cached.
- * The cache belongs to one token, so switching workspaces in the same tab never shows a stale list.
  */
-export function fetchAssignableUsers(apiKey: string, teamId: string): Promise<AssignableUser[]> {
-  if (assignableUsersCacheToken !== apiKey) {
-    assignableUsersCache.clear();
-    assignableUsersCacheToken = apiKey;
-  }
+export function fetchAssignableUsers(teamId: string): Promise<AssignableUser[]> {
   const key = teamId || WORKSPACE_USERS_KEY;
   const cached = assignableUsersCache.get(key);
   if (cached) return cached;
-  const request: Promise<AssignableUser[]> = fetchAssignableUsersUncached(apiKey, teamId).catch((e: unknown) => {
+  const request: Promise<AssignableUser[]> = fetchAssignableUsersUncached(teamId).catch((e: unknown) => {
     if (assignableUsersCache.get(key) === request) assignableUsersCache.delete(key);
     throw e;
   });
@@ -2555,12 +2488,10 @@ export function fetchAssignableUsers(apiKey: string, teamId: string): Promise<As
 
 export function clearAssignableUsersCache(): void {
   assignableUsersCache.clear();
-  assignableUsersCacheToken = null;
 }
 
-export async function createIssueRelation(apiKey: string, issueId: string, relatedIssueId: string): Promise<void> {
+export async function createIssueRelation(issueId: string, relatedIssueId: string): Promise<void> {
   const data = await gql<{ issueRelationCreate?: { success?: boolean } }>(
-    apiKey,
     `mutation($issueId: String!, $relatedIssueId: String!) {
       issueRelationCreate(input: { issueId: $issueId, relatedIssueId: $relatedIssueId, type: blocks }) {
         success
@@ -2577,7 +2508,7 @@ export async function createIssueRelation(apiKey: string, issueId: string, relat
 const REMOVE_RELATION_PAGE_SIZE = 50;
 const REMOVE_RELATION_MAX_PAGES = 20;
 
-export async function removeIssueRelation(apiKey: string, issueId: string, relatedIssueId: string): Promise<void> {
+export async function removeIssueRelation(issueId: string, relatedIssueId: string): Promise<void> {
   interface RelationRow {
     id?: string | null;
     type?: string | null;
@@ -2593,7 +2524,6 @@ export async function removeIssueRelation(apiKey: string, issueId: string, relat
 
   for (let page = 0; page < REMOVE_RELATION_MAX_PAGES; page++) {
     const data: { issue?: { relations?: RelationConn | null } | null } = await gql(
-      apiKey,
       `query($id: String!, $after: String) {
         issue(id: $id) {
           relations(first: ${String(REMOVE_RELATION_PAGE_SIZE)}, after: $after) {
@@ -2628,7 +2558,6 @@ export async function removeIssueRelation(apiKey: string, issueId: string, relat
   if (!relationId) return;
 
   const delData = await gql<{ issueRelationDelete?: { success?: boolean } }>(
-    apiKey,
     `mutation($id: String!) {
       issueRelationDelete(id: $id) { success }
     }`,
@@ -2639,9 +2568,8 @@ export async function removeIssueRelation(apiKey: string, issueId: string, relat
   }
 }
 
-export async function fetchWorkflowStates(apiKey: string, teamId: string): Promise<WorkflowState[]> {
+export async function fetchWorkflowStates(teamId: string): Promise<WorkflowState[]> {
   const data = await gql<{ workflowStates?: { nodes?: WorkflowState[] } }>(
-    apiKey,
     `query($teamId: ID!) {
       workflowStates(first: 100, filter: { team: { id: { eq: $teamId } } }) {
         nodes {
@@ -2785,13 +2713,13 @@ interface FeedbackProjectConnection {
   pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
 }
 
-export async function resolveFeedbackTarget(apiKey: string, env?: FeedbackEnv): Promise<FeedbackTarget> {
+export async function resolveFeedbackTarget(env?: FeedbackEnv): Promise<FeedbackTarget> {
   const config = getFeedbackConfig(env);
   const data = await gql<{
     projects?: FeedbackProjectConnection;
     teams?: { nodes?: FeedbackTeamNode[] };
     issueLabels?: { nodes?: FeedbackLabelNode[] };
-  }>(apiKey, FEEDBACK_TARGET_QUERY);
+  }>(FEEDBACK_TARGET_QUERY);
 
   const projectsById = new Map<string, FeedbackProjectNode>();
   const addProjects = (nodes: Array<FeedbackProjectNode | null> | undefined) => {
@@ -2805,7 +2733,7 @@ export async function resolveFeedbackTarget(apiKey: string, env?: FeedbackEnv): 
   let hasNext = Boolean(firstProjectsConn?.pageInfo?.hasNextPage);
   let after = firstProjectsConn?.pageInfo?.endCursor ?? null;
   for (let page = 1; hasNext && after && page < PROJECTS_MAX_PAGES; page++) {
-    const pageData = await gql<{ projects?: FeedbackProjectConnection }>(apiKey, FEEDBACK_PROJECTS_PAGE_QUERY, {
+    const pageData = await gql<{ projects?: FeedbackProjectConnection }>(FEEDBACK_PROJECTS_PAGE_QUERY, {
       after,
     });
     const conn = pageData.projects;
@@ -2885,13 +2813,11 @@ export async function resolveFeedbackTarget(apiKey: string, env?: FeedbackEnv): 
 }
 
 export async function createFeedbackIssue({
-  apiKey,
   type,
   title,
   description,
   env,
 }: {
-  apiKey: string;
   type: FeedbackType;
   title: string;
   description: string;
@@ -2902,7 +2828,7 @@ export async function createFeedbackIssue({
     throw new Error('Title is required');
   }
 
-  const target = await resolveFeedbackTarget(apiKey, env);
+  const target = await resolveFeedbackTarget(env);
   const labelId = target.labelIds[type];
 
   const input: {
@@ -2931,7 +2857,6 @@ export async function createFeedbackIssue({
       issue?: CreatedLinearIssue | null;
     };
   }>(
-    apiKey,
     `mutation CreateFeedbackIssue($input: IssueCreateInput!) {
       issueCreate(input: $input) {
         success
@@ -2991,10 +2916,10 @@ export function findActiveExternalLink(
 }
 
 /** Fetch a Linear project or initiative's URL and active external resource links. */
-export async function fetchEntityExternalLinks(
-  apiKey: string,
-  target: { kind: 'project' | 'initiative'; id: string },
-): Promise<ProjectLinearMetadata> {
+export async function fetchEntityExternalLinks(target: {
+  kind: 'project' | 'initiative';
+  id: string;
+}): Promise<ProjectLinearMetadata> {
   const field = target.kind === 'initiative' ? 'initiative' : 'project';
   const queryName = target.kind === 'initiative' ? 'InitiativeExternalLinks' : 'ProjectExternalLinks';
   interface ExternalLinksEntity {
@@ -3002,7 +2927,6 @@ export async function fetchEntityExternalLinks(
     externalLinks?: { nodes?: Array<ProjectExternalLink | null> } | null;
   }
   const data = await gql<Record<string, ExternalLinksEntity | null | undefined>>(
-    apiKey,
     `query ${queryName}($id: String!) {
       ${field}(id: $id) {
         url
@@ -3033,7 +2957,6 @@ export async function fetchEntityExternalLinks(
  * `${origin}/app?project=${id}` or `${origin}/app?initiative=${id}`.
  */
 export async function createEntityExternalLink(
-  apiKey: string,
   target: { kind: 'project' | 'initiative'; id: string },
   origin: string,
   options?: { label?: string; existingLinks?: ProjectExternalLink[]; projectUrl?: string | null },
@@ -3046,7 +2969,7 @@ export async function createEntityExternalLink(
   let linksToCheck = options?.existingLinks;
 
   if (!linksToCheck) {
-    const meta = await fetchEntityExternalLinks(apiKey, target);
+    const meta = await fetchEntityExternalLinks(target);
     projectUrl = meta.url;
     linksToCheck = meta.externalLinks;
   }
@@ -3067,7 +2990,6 @@ export async function createEntityExternalLink(
       entityExternalLink?: { id: string; label: string; url: string } | null;
     } | null;
   }>(
-    apiKey,
     `mutation($input: EntityExternalLinkCreateInput!) {
       entityExternalLinkCreate(input: $input) {
         success

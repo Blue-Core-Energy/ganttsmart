@@ -36,7 +36,7 @@ describe('useGcpAuth', () => {
 
     expect(result.current.loading).toBe(false);
     expect(result.current.user).toEqual({ id: 'alice@example.com', email: 'alice@example.com' });
-    expect(result.current.linearToken).toBe('server');
+    expect(result.current.linearConnected).toBe(true);
     expect(result.current.signedOutMessage).toBeNull();
 
     // Mid-use: an API request returns a 401 unauthorized (session expired)
@@ -46,9 +46,9 @@ describe('useGcpAuth', () => {
       await expect(apiFetch('/api/days-off')).rejects.toThrow();
     });
 
-    // The session-expired listener must have fired and cleared user and linearToken
+    // The session-expired listener must have fired and cleared user and linearConnected
     expect(result.current.user).toBeNull();
-    expect(result.current.linearToken).toBeNull();
+    expect(result.current.linearConnected).toBe(false);
     expect(result.current.signedOutMessage).toBeNull();
 
     await unmount();
@@ -144,21 +144,21 @@ describe('useGcpAuth', () => {
     expect(new URL(window.location.href).searchParams.has('linear_error')).toBe(false);
     expect(new URL(window.location.href).searchParams.get('project')).toBe('proj-1');
 
-    // refreshLinearToken re-fetches /api/me and updates linearToken
+    // refreshLinearConnection re-fetches /api/me and updates linearConnected
     fetchMock.mockResolvedValueOnce(json(200, { email: 'alice@example.com', linearConnected: true }));
-    let refreshed: string | null = null;
+    let refreshed = false;
     await act(async () => {
-      refreshed = await result.current.refreshLinearToken();
+      refreshed = await result.current.refreshLinearConnection();
     });
-    expect(refreshed).toBe('server');
-    expect(result.current.linearToken).toBe('server');
+    expect(refreshed).toBe(true);
+    expect(result.current.linearConnected).toBe(true);
 
-    // disconnectLinear clears linearToken on success
+    // disconnectLinear clears linearConnected on success
     fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
     await act(async () => {
       await result.current.disconnectLinear();
     });
-    expect(result.current.linearToken).toBeNull();
+    expect(result.current.linearConnected).toBe(false);
 
     // connectLinear clears linearError and navigates to /api/linear/connect
     let assignedHref = '';

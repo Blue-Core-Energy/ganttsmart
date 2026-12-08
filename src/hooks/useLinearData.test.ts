@@ -2,7 +2,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DebounceCancelled } from '@/api/linear';
-import { cleanupHooks, makeTask as buildTask, renderHook, renderHookWithProp } from '@/test/factories';
+import { cleanupHooks, makeTask as buildTask, renderHook } from '@/test/factories';
 import { useLinearData } from './useLinearData';
 import type { Task, WorkflowState } from '@/types';
 
@@ -262,7 +262,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('persists Ctrl+Z revert back to Linear and reports toastSuccess', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Reschedule Task 1
     let success = false;
@@ -271,7 +271,7 @@ describe('useLinearData unified mutations and undo', () => {
     });
     expect(success).toBe(true);
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-10');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-10');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-10');
 
     // Press Ctrl+Z via undo()
     let undone = false;
@@ -282,13 +282,13 @@ describe('useLinearData unified mutations and undo', () => {
     // Task 1 reverted locally
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
     // Linear revert was persisted
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
     // Toast success announced
     expect(toastMocks.toastSuccess).toHaveBeenCalledWith('Undone: ENG-1 due date');
   });
 
   it('handles Ctrl+Z persist failure cleanly with rollback to forward state and toastError', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Reschedule Task 1
     await act(async () => {
@@ -309,7 +309,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('coordinates toast Undo button with Ctrl+Z stack to avoid double-undo', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -327,7 +327,7 @@ describe('useLinearData unified mutations and undo', () => {
 
     // Locally reverted and persisted to Linear
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
     // Toast click does not show extra "Undone: ..." toast
     expect(toastMocks.toastSuccess).not.toHaveBeenCalledWith('Undone: ENG-1 due date');
 
@@ -342,7 +342,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('disables leftover toast Undo button if already undone via Ctrl+Z', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -356,7 +356,7 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.undo();
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
 
     // Now click the toast Undo button that was already on screen
     mockLinear.updateIssueDueDate.mockClear();
@@ -369,7 +369,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('triggers undo via keyboard Ctrl+Z event listener', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -390,11 +390,11 @@ describe('useLinearData unified mutations and undo', () => {
 
     expect(preventDefault).toHaveBeenCalled();
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
   });
 
   it('handles uppercase Z (Caps Lock) for Ctrl+Z and ignores defaultPrevented, SELECT, contentEditable, and open dialogs', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -472,11 +472,11 @@ describe('useLinearData unified mutations and undo', () => {
     });
     expect(preventDefaultZ).toHaveBeenCalled();
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
   });
 
   it('preserves concurrent edits on other rows during field-level failure rollback', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Make Task 1 update reject
     mockLinear.updateIssueDueDate.mockRejectedValueOnce(new Error('Network offline'));
@@ -505,7 +505,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('preserves concurrent edits on other rows during Ctrl+Z undo', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Reschedule Task 1
     await act(async () => {
@@ -536,13 +536,13 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('supports createRelation and persists removeIssueRelation on undo', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.createRelation('ENG-1', 'ENG-2');
     });
 
-    expect(mockLinear.createIssueRelation).toHaveBeenCalledWith('token-123', 'u-1', 'u-2');
+    expect(mockLinear.createIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toContain('ENG-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blockedBy).toContain('ENG-1');
 
@@ -551,7 +551,7 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.undo();
     });
 
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-1', 'u-2');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).not.toContain('ENG-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blockedBy).not.toContain('ENG-1');
   });
@@ -570,13 +570,13 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.removeRelation('ENG-1', 'ENG-2');
     });
 
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-1', 'u-2');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual([]);
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blockedBy).toEqual([]);
 
@@ -585,13 +585,13 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.undo();
     });
 
-    expect(mockLinear.createIssueRelation).toHaveBeenCalledWith('token-123', 'u-1', 'u-2');
+    expect(mockLinear.createIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toContain('ENG-2');
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blockedBy).toContain('ENG-1');
   });
 
   it('promotes unscheduled task and demotes it on undo or rollback', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     expect(result.current.unscheduledTasks.some((t) => t.uuid === 'u-3')).toBe(true);
     expect(result.current.tasks.some((t) => t.uuid === 'u-3')).toBe(false);
@@ -616,7 +616,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('handles DebounceCancelled without rolling back or showing toastError', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     mockLinear.updateIssueDueDate.mockRejectedValueOnce(new DebounceCancelled());
 
@@ -633,7 +633,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('validates date ordering and returns false on error', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Due date before start date
     let resDue = true;
@@ -661,14 +661,14 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('supports updateMilestoneDate and undo', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.updateMilestoneDate('m-1', '2026-03-25');
     });
 
     expect(result.current.milestones.find((m) => m.id === 'm-1')?.targetDate).toBe('2026-03-25');
-    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('token-123', 'm-1', '2026-03-25');
+    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('m-1', '2026-03-25');
 
     // Undo via Ctrl+Z
     await act(async () => {
@@ -676,43 +676,43 @@ describe('useLinearData unified mutations and undo', () => {
     });
 
     expect(result.current.milestones.find((m) => m.id === 'm-1')?.targetDate).toBe('2026-03-20');
-    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('token-123', 'm-1', '2026-03-20');
+    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('m-1', '2026-03-20');
   });
 
   it('persists null back to Linear when undoing scheduling of a previously undated milestone', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.updateMilestoneDate('m-undated', '2026-04-01');
     });
 
     expect(result.current.milestones.find((m) => m.id === 'm-undated')?.targetDate).toBe('2026-04-01');
-    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('token-123', 'm-undated', '2026-04-01');
+    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('m-undated', '2026-04-01');
 
     await act(async () => {
       await result.current.undo();
     });
 
     expect(result.current.milestones.find((m) => m.id === 'm-undated')?.targetDate).toBeNull();
-    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('token-123', 'm-undated', null);
+    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('m-undated', null);
   });
 
   it('supports rescheduleStart and rescheduleRange undo persistence to Linear', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Reschedule start
     await act(async () => {
       await result.current.rescheduleStart('u-1', '2026-03-03');
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.startDate).toBe('2026-03-03');
-    expect(mockLinear.updateIssueStartDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-03');
+    expect(mockLinear.updateIssueStartDate).toHaveBeenCalledWith('u-1', '2026-03-03');
 
     // Undo start
     await act(async () => {
       await result.current.undo();
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.startDate).toBe('2026-03-01');
-    expect(mockLinear.updateIssueStartDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-01');
+    expect(mockLinear.updateIssueStartDate).toHaveBeenCalledWith('u-1', '2026-03-01');
 
     // Reschedule range
     await act(async () => {
@@ -720,7 +720,7 @@ describe('useLinearData unified mutations and undo', () => {
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-12');
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.startDate).toBe('2026-03-04');
-    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('token-123', 'u-1', {
+    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('u-1', {
       dueDate: '2026-03-12',
       startDate: '2026-03-04',
     });
@@ -731,14 +731,14 @@ describe('useLinearData unified mutations and undo', () => {
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-05');
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.startDate).toBe('2026-03-01');
-    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('token-123', 'u-1', {
+    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('u-1', {
       dueDate: '2026-03-05',
       startDate: '2026-03-01',
     });
   });
 
   it('supports setTaskStatus and renameTask undo persistence to Linear', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Status change
     const doneState = mockWorkflowStates.find((s) => s.id === 'st-done');
@@ -748,28 +748,28 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.setTaskStatus('u-1', doneState);
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.status).toBe('Done');
-    expect(mockLinear.updateIssueState).toHaveBeenCalledWith('token-123', 'u-1', 'st-done');
+    expect(mockLinear.updateIssueState).toHaveBeenCalledWith('u-1', 'st-done');
 
     // Undo status
     await act(async () => {
       await result.current.undo();
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.status).toBe('Todo');
-    expect(mockLinear.updateIssueState).toHaveBeenCalledWith('token-123', 'u-1', 'st-todo');
+    expect(mockLinear.updateIssueState).toHaveBeenCalledWith('u-1', 'st-todo');
 
     // Rename task
     await act(async () => {
       await result.current.renameTask('u-1', 'Refactored Task 1');
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.title).toBe('Refactored Task 1');
-    expect(mockLinear.updateIssueTitle).toHaveBeenCalledWith('token-123', 'u-1', 'Refactored Task 1');
+    expect(mockLinear.updateIssueTitle).toHaveBeenCalledWith('u-1', 'Refactored Task 1');
 
     // Undo rename
     await act(async () => {
       await result.current.undo();
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.title).toBe('Task 1');
-    expect(mockLinear.updateIssueTitle).toHaveBeenCalledWith('token-123', 'u-1', 'Task 1');
+    expect(mockLinear.updateIssueTitle).toHaveBeenCalledWith('u-1', 'Task 1');
   });
 
   it('clears undo stack on project switch', async () => {
@@ -777,7 +777,7 @@ describe('useLinearData unified mutations and undo', () => {
       { id: 'proj-1', name: 'Project Alpha' },
       { id: 'proj-2', name: 'Project Beta' },
     ]);
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Perform mutation on proj-1
     await act(async () => {
@@ -801,7 +801,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('handles rapid Ctrl+Z DebounceCancelled inside undo without rolling back or error toast', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -832,7 +832,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     const holiday = {
       id: 'd-1',
@@ -851,14 +851,14 @@ describe('useLinearData unified mutations and undo', () => {
     });
 
     // Must call updateIssueSchedule with both startDate and dueDate together
-    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('token-123', 'u-1', {
+    expect(mockLinear.updateIssueSchedule).toHaveBeenCalledWith('u-1', {
       dueDate: '2026-03-02',
       startDate: '2026-03-02',
     });
   });
 
   it('preserves concurrent edits on other rows during true in-flight deferred-promise failure', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     let rejectTask1!: (e: Error) => void;
     mockLinear.updateIssueDueDate.mockImplementationOnce(
@@ -893,7 +893,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('preserves same-task concurrent different-field edit during in-flight undo', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -934,7 +934,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('does NOT promote unscheduled tasks in rescheduleStart', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     expect(result.current.unscheduledTasks.some((t) => t.uuid === 'u-3')).toBe(true);
     expect(result.current.tasks.some((t) => t.uuid === 'u-3')).toBe(false);
@@ -950,7 +950,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('clears dueDate: null on Linear when undoing unscheduled task promotion', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Promote Task 3
     await act(async () => {
@@ -967,11 +967,11 @@ describe('useLinearData unified mutations and undo', () => {
     expect(result.current.unscheduledTasks.some((t) => t.uuid === 'u-3')).toBe(true);
     expect(result.current.tasks.some((t) => t.uuid === 'u-3')).toBe(false);
     // Linear dueDate cleared via null
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-3', null);
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-3', null);
   });
 
   it('handles out-of-order toast Undo stack coordination by ignoring superseded edit', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Edit 1: change due date to 2026-03-10
     await act(async () => {
@@ -1000,12 +1000,12 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.undo();
     });
     expect(result.current.tasks.find((t) => t.uuid === 'u-1')?.due).toBe('2026-03-10');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-1', '2026-03-10');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-10');
   });
 
   it('forwards authentication expired error to onAuthError', async () => {
     const onAuthError = vi.fn();
-    const { result } = await renderHook(() => useLinearData('token-123', onAuthError));
+    const { result } = await renderHook(() => useLinearData(onAuthError));
 
     mockLinear.updateIssueDueDate.mockRejectedValueOnce(new Error('Linear authentication expired'));
 
@@ -1022,7 +1022,7 @@ describe('useLinearData unified mutations and undo', () => {
       { id: 'proj-1', name: 'Project Alpha' },
       { id: 'proj-2', name: 'Project Beta' },
     ]);
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     let resolveMutation!: () => void;
     mockLinear.updateIssueDueDate.mockImplementationOnce(
@@ -1058,7 +1058,7 @@ describe('useLinearData unified mutations and undo', () => {
   });
 
   it('skips silentRefresh state update when undo is in flight', async () => {
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -1143,7 +1143,7 @@ describe('useLinearData unified mutations and undo', () => {
       externalProjects: extProjectsInitial,
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     expect(result.current.projectStartDate).toBe('2026-02-01');
     expect(result.current.projectTargetDate).toBe('2026-04-01');
@@ -1221,7 +1221,7 @@ describe('useLinearData unified mutations and undo', () => {
       externalProjects: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Cross-project: local task -> external task
     act(() => {
@@ -1258,7 +1258,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.createRelation('ENG-3', 'ENG-1');
@@ -1289,7 +1289,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.createRelation('CTRL-1', 'ENG-1');
@@ -1302,7 +1302,7 @@ describe('useLinearData unified mutations and undo', () => {
       await result.current.undo();
     });
 
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-ext-1', 'u-1');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-ext-1', 'u-1');
     expect(result.current.externalTasks.some((t) => t.id === 'CTRL-1')).toBe(false);
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blockedBy).toEqual([]);
   });
@@ -1327,7 +1327,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     await act(async () => {
       await result.current.createRelation('CTRL-2', 'ENG-1');
@@ -1364,7 +1364,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     act(() => {
       result.current.setShowExternal(false);
@@ -1394,7 +1394,7 @@ describe('useLinearData unified mutations and undo', () => {
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
     const initialRemoveRelation = result.current.removeRelation;
 
     await act(async () => {
@@ -1439,7 +1439,7 @@ describe('useLinearData unified mutations and undo', () => {
       blockedBy: [],
     });
 
-    mockLinear.fetchIssueByIdentifier.mockImplementation((_token: string, id: string) => {
+    mockLinear.fetchIssueByIdentifier.mockImplementation((id: string) => {
       if (id === 'CTRL-1') {
         return Promise.resolve({
           task: extScheduled,
@@ -1461,14 +1461,14 @@ describe('useLinearData unified mutations and undo', () => {
       return Promise.reject(new Error(`Issue ${id} not found`));
     });
 
-    mockLinear.createIssueRelation.mockImplementation((_token: string, sourceUuid: string, targetUuid: string) => {
+    mockLinear.createIssueRelation.mockImplementation((sourceUuid: string, targetUuid: string) => {
       if (sourceUuid === 'u-ext-fail' || targetUuid === 'u-ext-fail') {
         return Promise.reject(new Error('Linear API 500'));
       }
       return Promise.resolve(undefined);
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // Hide external rows to verify toast suffix
     act(() => {
@@ -1491,8 +1491,8 @@ describe('useLinearData unified mutations and undo', () => {
 
     // Known ENG-2 skipped fetchIssueByIdentifier; self-link ENG-1 skipped fetchIssueByIdentifier
     expect(mockLinear.fetchIssueByIdentifier).toHaveBeenCalledTimes(4);
-    expect(mockLinear.fetchIssueByIdentifier).not.toHaveBeenCalledWith('token-123', 'ENG-2', expect.anything());
-    expect(mockLinear.fetchIssueByIdentifier).not.toHaveBeenCalledWith('token-123', 'ENG-1', expect.anything());
+    expect(mockLinear.fetchIssueByIdentifier).not.toHaveBeenCalledWith('ENG-2', expect.anything());
+    expect(mockLinear.fetchIssueByIdentifier).not.toHaveBeenCalledWith('ENG-1', expect.anything());
 
     expect(batchResult.added).toEqual(['ENG-2', 'CTRL-1', 'OPS-1']);
     expect(batchResult.failed).toEqual([
@@ -1521,9 +1521,9 @@ describe('useLinearData unified mutations and undo', () => {
     });
 
     expect(mockLinear.removeIssueRelation).toHaveBeenCalledTimes(3);
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-2', 'u-1');
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-ext-1', 'u-1');
-    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('token-123', 'u-ext-2', 'u-1');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-2', 'u-1');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-ext-1', 'u-1');
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-ext-2', 'u-1');
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blockedBy).toEqual([]);
     expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.blocks).toEqual([]);
     expect(result.current.externalTasks).toEqual([]);
@@ -1534,7 +1534,7 @@ describe('useLinearData unified mutations and undo', () => {
     const onAuthError = vi.fn();
     mockLinear.fetchIssueByIdentifier.mockRejectedValueOnce(new Error('Linear authentication expired'));
 
-    const { result } = await renderHook(() => useLinearData('token-123', onAuthError));
+    const { result } = await renderHook(() => useLinearData(onAuthError));
 
     await act(async () => {
       await result.current.createRelationsByIdentifiers('ENG-1', 'blocks', ['EXT-1']);
@@ -1583,14 +1583,14 @@ describe('useLinearData unified mutations and undo', () => {
       blockedBy: [],
     });
 
-    mockLinear.fetchIssueByIdentifier.mockImplementation((_token: string, id: string) => {
+    mockLinear.fetchIssueByIdentifier.mockImplementation((id: string) => {
       if (id === 'EXT-1') {
         return Promise.resolve({ task: extTask, projectSummary: null });
       }
       return Promise.reject(new Error(`Issue ${id} not found`));
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123'));
+    const { result } = await renderHook(() => useLinearData());
 
     // 25 identifiers: only first 20 processed; ENG-1 is a cycle when ENG-2 blocks ENG-1
     const manyIds = ['ENG-1', 'EXT-1', ...Array.from({ length: 23 }, (_, i) => `EXTRA-${String(i + 1)}`)];
@@ -1716,9 +1716,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   it('opens an initiative with collapsed children (zero upfront issue fetches) and lazy-loads issues on project expand', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     expect(result.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
     expect(mockLinear.fetchIssues).not.toHaveBeenCalled();
@@ -1732,14 +1730,12 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       result.current.toggleExpanded('proj:proj-ops');
     });
 
-    expect(mockLinear.fetchIssues).toHaveBeenCalledWith('token-123', 'proj-ops');
+    expect(mockLinear.fetchIssues).toHaveBeenCalledWith('proj-ops');
     expect(result.current.rows.map((r) => r.rowKey)).toEqual(['proj:proj-ops', 'proj:proj-ops/OPS-1']);
   });
 
   it('edits project and initiative schedules, clears date resolution, and restores prior resolution on Undo', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     const projRow = result.current.rows.find((r) => r.kind === 'project');
     expect(projRow).toBeDefined();
@@ -1748,7 +1744,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       await result.current.rescheduleNode(projRow, '2026-11-15');
     });
 
-    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('proj-ops', {
       targetDate: '2026-11-15',
       targetDateResolution: null,
     });
@@ -1759,7 +1755,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       await result.current.undo();
     });
 
-    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('proj-ops', {
       targetDate: '2026-09-30',
       targetDateResolution: 'quarter',
     });
@@ -1769,7 +1765,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await result.current.renameInitiative('init-sub', 'Ops Software v2');
     });
-    expect(mockLinear.updateInitiativeTitle).toHaveBeenCalledWith('token-123', 'init-sub', 'Ops Software v2');
+    expect(mockLinear.updateInitiativeTitle).toHaveBeenCalledWith('init-sub', 'Ops Software v2');
     expect(result.current.initiativesById.get('init-sub')?.name).toBe('Ops Software v2');
 
     await act(async () => {
@@ -1779,9 +1775,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   it('supports rescheduleNodeStart, rescheduleNodeRange, validation, and initiative rescheduleNode with Undo', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     const projRow = result.current.rows.find((r) => r.kind === 'project');
     expect(projRow).toBeDefined();
@@ -1800,7 +1794,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.rescheduleNodeStart(projRow, '2026-02-15');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('proj-ops', {
       startDate: '2026-02-15',
       startDateResolution: null,
     });
@@ -1814,7 +1808,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.rescheduleNodeRange(projRow, '2026-10-30', '2026-04-01');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('token-123', 'proj-ops', {
+    expect(mockLinear.updateProjectSchedule).toHaveBeenCalledWith('proj-ops', {
       startDate: '2026-04-01',
       startDateResolution: null,
       targetDate: '2026-10-30',
@@ -1831,14 +1825,14 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.rescheduleNode(initNode, '2029-06-30');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('token-123', 'init-root', {
+    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('init-root', {
       targetDate: '2029-06-30',
       targetDateResolution: null,
     });
     await act(async () => {
       await result.current.undo();
     });
-    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('token-123', 'init-root', {
+    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('init-root', {
       targetDate: '2028-12-31',
       targetDateResolution: 'year',
     });
@@ -1847,7 +1841,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.rescheduleNodeStart(initNode, '2026-01-01');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('token-123', 'init-root', {
+    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('init-root', {
       startDate: '2026-01-01',
     });
 
@@ -1855,7 +1849,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.rescheduleNodeRange(initNode, '2029-01-31', '2026-02-01');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('token-123', 'init-root', {
+    expect(mockLinear.updateInitiativeSchedule).toHaveBeenCalledWith('init-root', {
       startDate: '2026-02-01',
       targetDate: '2029-01-31',
       targetDateResolution: null,
@@ -1863,9 +1857,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   it('mutates project and initiative status, lead/owner, and name with Undo', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     // Project status
     await act(async () => {
@@ -1876,7 +1868,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
         position: 1,
       });
     });
-    expect(mockLinear.updateProjectStatus).toHaveBeenCalledWith('token-123', 'proj-ops', 'ps-2');
+    expect(mockLinear.updateProjectStatus).toHaveBeenCalledWith('proj-ops', 'ps-2');
     expect(result.current.projectsById.get('proj-ops')?.status).toBe('In Progress');
     await act(async () => {
       await result.current.undo();
@@ -1887,7 +1879,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await result.current.setProjectLead('proj-ops', { id: 'user-1', name: 'Alice', displayName: 'Alice' });
     });
-    expect(mockLinear.updateProjectLead).toHaveBeenCalledWith('token-123', 'proj-ops', 'user-1');
+    expect(mockLinear.updateProjectLead).toHaveBeenCalledWith('proj-ops', 'user-1');
     expect(result.current.projectsById.get('proj-ops')?.leadName).toBe('Alice');
     await act(async () => {
       await result.current.undo();
@@ -1898,7 +1890,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await result.current.renameProject('proj-ops', 'Ops MVP v2');
     });
-    expect(mockLinear.updateProjectTitle).toHaveBeenCalledWith('token-123', 'proj-ops', 'Ops MVP v2');
+    expect(mockLinear.updateProjectTitle).toHaveBeenCalledWith('proj-ops', 'Ops MVP v2');
     await act(async () => {
       await result.current.undo();
     });
@@ -1908,7 +1900,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await result.current.setInitiativeStatus('init-sub', 'Completed');
     });
-    expect(mockLinear.updateInitiativeStatus).toHaveBeenCalledWith('token-123', 'init-sub', 'Completed');
+    expect(mockLinear.updateInitiativeStatus).toHaveBeenCalledWith('init-sub', 'Completed');
     expect(result.current.initiativesById.get('init-sub')?.statusType).toBe('completed');
     await act(async () => {
       await result.current.undo();
@@ -1918,7 +1910,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     await act(async () => {
       await result.current.setInitiativeOwner('init-sub', { id: 'user-1', name: 'Alice', displayName: 'Alice' });
     });
-    expect(mockLinear.updateInitiativeOwner).toHaveBeenCalledWith('token-123', 'init-sub', 'user-1');
+    expect(mockLinear.updateInitiativeOwner).toHaveBeenCalledWith('init-sub', 'user-1');
     expect(result.current.initiativesById.get('init-sub')?.ownerName).toBe('Alice');
     await act(async () => {
       await result.current.undo();
@@ -1949,14 +1941,12 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     mockLinear.fetchProjectDirectory.mockResolvedValue(manyProjects);
 
     const onAuthError = vi.fn();
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', onAuthError, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(onAuthError, { kind: 'initiative', value: 'init-root' }));
     expect(result.current.unloadedProjectIds).toHaveLength(6);
 
     // Chunk 1 succeeds (4 projects), chunk 2 project fails with auth expired -> stops & calls onAuthError once
     let calls = 0;
-    mockLinear.fetchIssues.mockImplementation((_token: string, pid: string) => {
+    mockLinear.fetchIssues.mockImplementation((pid: string) => {
       calls++;
       if (calls === 5) return Promise.reject(new Error('Linear authentication expired'));
       return Promise.resolve({
@@ -2008,9 +1998,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   it('preserves directory on transient silentRefresh failure, refreshes expanded projects, and skips when pendingMutations > 0', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     // Expand proj-ops so it is in expandedRowKeys
     await act(async () => {
@@ -2069,9 +2057,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
   });
 
   it('reverts shared cache on failed mutation even after switching scopes mid-flight', async () => {
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     let rejectMutation!: (err: Error) => void;
     mockLinear.updateProjectTitle.mockImplementationOnce(
@@ -2184,9 +2170,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       },
     ]);
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
     await act(async () => {
       await Promise.resolve();
       result.current.toggleExpanded('init:init-sub');
@@ -2256,7 +2240,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       blockedBy: ['A-1'],
       isExternal: true,
     });
-    mockLinear.fetchIssues.mockImplementation((_token: string, pid: string) => {
+    mockLinear.fetchIssues.mockImplementation((pid: string) => {
       if (pid === 'proj-a') {
         return Promise.resolve({
           tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a', blocks: ['B-1'] })],
@@ -2279,7 +2263,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       });
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-a'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-a'));
     // Switch to proj-b (where B-1 is local)
     await act(async () => {
       await Promise.resolve();
@@ -2296,7 +2280,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.reschedule('u-b-1', '2026-03-15');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('token-123', 'u-b-1', '2026-03-15');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-b-1', '2026-03-15');
 
     // Switch back to proj-a (where B-1 is external) -> editing B-1 without unlock must be blocked
     await act(async () => {
@@ -2344,7 +2328,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-ops'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-ops'));
     expect(result.current.projectStartDate).toBe('2026-03-01');
     expect(result.current.projectTargetDate).toBe('2026-09-30');
 
@@ -2404,9 +2388,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
         }),
     );
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
     mockLinear.fetchWorkflowStates.mockClear();
 
     // User expands proj-ops -> starts fetch
@@ -2561,7 +2543,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, { kind: 'workspace', value: '' }));
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'workspace', value: '' }));
     await act(async () => {
       await Promise.resolve();
       result.current.toggleExpanded('init:init-alpha');
@@ -2626,7 +2608,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     mockLinear.fetchProjectDirectory.mockResolvedValue(nineProjects);
 
     let resolveP1!: () => void;
-    mockLinear.fetchIssues.mockImplementation((_t, pid: string) => {
+    mockLinear.fetchIssues.mockImplementation((pid: string) => {
       if (pid === 'p-1') {
         return new Promise((resolve) => {
           resolveP1 = () => {
@@ -2651,9 +2633,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       });
     });
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     let batchPromise!: Promise<void>;
     act(() => {
@@ -2689,9 +2669,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
         }),
     );
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     // Trigger a mutation while the initial milestone batch is in flight -> batch is discarded on resolve
     await act(async () => {
@@ -2766,7 +2744,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     ]);
 
     let resolveProjBFetch!: (v: unknown) => void;
-    mockLinear.fetchIssues.mockImplementation(async (_t, pid: string) => {
+    mockLinear.fetchIssues.mockImplementation(async (pid: string) => {
       if (pid === 'proj-a') {
         return {
           tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a' })],
@@ -2782,7 +2760,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       });
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-a'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-a'));
 
     // Start mutation in proj-a, switch to uncached proj-b while proj-a persist is still pending
     let resolveMutation!: () => void;
@@ -2949,7 +2927,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       isExternal: true,
     });
     let projUnrelatedCalls = 0;
-    mockLinear.fetchIssues.mockImplementation(async (_t, pid: string) => {
+    mockLinear.fetchIssues.mockImplementation(async (pid: string) => {
       if (pid === 'proj-a') {
         return {
           tasks: [makeTask({ id: 'A-1', uuid: 'u-a-1', due: '2026-03-05', projectId: 'proj-a', blocks: ['B-1'] })],
@@ -2975,7 +2953,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       return new Promise(() => {});
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-unrelated'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-unrelated'));
     // Switch to proj-a, remove A-1 -> B-1 relation, then undo -> proj-unrelated must NOT get B-1 in externalTasks
     await act(async () => {
       await Promise.resolve();
@@ -3029,7 +3007,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     mockLinear.fetchProjectDirectory.mockRejectedValueOnce(new Error('503 Down'));
     mockLinear.fetchProjects.mockRejectedValueOnce(new Error('503 Down'));
     const { result: recoveryResult } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
+      useLinearData(undefined, { kind: 'initiative', value: 'init-root' }),
     );
     expect(recoveryResult.current.error).toContain('503 Down');
     expect(recoveryResult.current.activeScope).toEqual({ kind: 'project', id: '' });
@@ -3042,101 +3020,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     expect(recoveryResult.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
   });
 
-  it('recovers unresolved initial load when linearToken rotates (capped at 3 retries) and guards resolved scope', async () => {
-    mockLinear.fetchInitiatives.mockRejectedValue(new Error('401 authentication expired'));
-    mockLinear.fetchProjectDirectory.mockRejectedValue(new Error('401 authentication expired'));
-
-    const { result, rerender } = await renderHookWithProp<string, ReturnType<typeof useLinearData>>(
-      (token: string) => useLinearData(token, undefined, { kind: 'initiative', value: 'init-root' }),
-      'tok-0',
-    );
-    expect(result.current.activeScope).toEqual({ kind: 'project', id: '' });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
-
-    // Retry 1 fails; retry 2 succeeds (leaving retry budget unused to verify isUnresolvedInitial guard)
-    await rerender('tok-1');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(2);
-
-    mockLinear.fetchInitiatives.mockResolvedValue([
-      {
-        id: 'init-root',
-        slugId: 'I-7',
-        name: 'Root Init',
-        description: '',
-        content: '',
-        url: '',
-        status: 'Active',
-        statusType: 'started',
-        health: null,
-        priorityVal: 1,
-        priority: 'Urgent',
-        ownerName: 'Alice',
-        ownerId: 'u-1',
-        startDate: null,
-        targetDate: '2027-01-01',
-        targetDateResolution: null,
-        parentInitiativeId: null,
-      },
-    ]);
-    mockLinear.fetchProjectDirectory.mockResolvedValue([
-      {
-        id: 'proj-a',
-        name: 'Project A',
-        description: '',
-        url: '',
-        startDate: '2026-03-01',
-        startDateResolution: null,
-        targetDate: '2026-06-30',
-        targetDateResolution: null,
-        status: 'Planned',
-        statusId: 'ps-1',
-        statusType: 'unstarted',
-        priorityVal: 0,
-        priority: 'None',
-        leadName: 'Bob',
-        leadId: 'u-2',
-        initiativeIds: ['init-root'],
-        milestones: [],
-      },
-    ]);
-
-    await rerender('tok-2');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(3);
-    expect(result.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
-    expect(result.current.error).toBe('');
-
-    // Once resolved, subsequent token rotations do not re-trigger initial load even with retry budget left
-    await rerender('tok-3');
-    await rerender('tok-4');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(3);
-
-    // Retry cap: when directory keeps failing, stop after 3 token-driven retries (1 initial + 3 retries = 4 calls)
-    mockLinear.fetchInitiatives.mockRejectedValue(new Error('503 Down'));
-    mockLinear.fetchProjectDirectory.mockRejectedValue(new Error('503 Down'));
-    mockLinear.fetchProjects.mockRejectedValue(new Error('503 Down'));
-    const { rerender: rerenderCapped } = await renderHookWithProp<string, ReturnType<typeof useLinearData>>(
-      (token: string) => useLinearData(token),
-      'cap-0',
-    );
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(4);
-    await rerenderCapped('cap-1');
-    await rerenderCapped('cap-2');
-    await rerenderCapped('cap-3');
-    await rerenderCapped('cap-4');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(7); // 4 + 3 retries max
-
+  it('guards resolved scope against late initial loadDirectory (first-wins)', async () => {
     // First-wins guard: user selectScope before slow initial loadDirectory resolves is NOT overwritten
     let resolveSlowInits!: (v: unknown) => void;
     mockLinear.fetchInitiatives.mockImplementationOnce(
@@ -3167,7 +3051,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       },
     ]);
     const { result: raceResult } = await renderHook(() =>
-      useLinearData('tok-race', undefined, { kind: 'project', value: 'proj-a' }),
+      useLinearData(undefined, { kind: 'project', value: 'proj-a' }),
     );
     act(() => {
       raceResult.current.selectScope({ kind: 'workspace', id: '' });
@@ -3250,7 +3134,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     ]);
 
     const { result: concurrentResult } = await renderHook(() =>
-      useLinearData('tok-concurrent', undefined, { kind: 'initiative', value: 'init-first' }),
+      useLinearData(undefined, { kind: 'initiative', value: 'init-first' }),
     );
     act(() => {
       concurrentResult.current.refresh();
@@ -3373,7 +3257,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       milestones: [],
     });
 
-    const { result } = await renderHook(() => useLinearData('tok-main', undefined, 'proj-1'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-1'));
 
     // 1. dayWidth per scope kind
     act(() => {
@@ -3569,7 +3453,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     });
     mockLinear.updateMilestoneTargetDate.mockResolvedValue(undefined);
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-local'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-local'));
 
     // Locked external milestone: returns false without calling API
     let ok = true;
@@ -3588,7 +3472,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
       ok = await result.current.updateMilestoneDate('ms-ext', '2026-05-20');
     });
     expect(ok).toBe(true);
-    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('token-123', 'ms-ext', '2026-05-20');
+    expect(mockLinear.updateMilestoneTargetDate).toHaveBeenCalledWith('ms-ext', '2026-05-20');
     expect(result.current.externalProjects[0]?.milestones[0]?.targetDate).toBe('2026-05-20');
 
     // API rejection -> returns false and rolls back local milestone date
@@ -3637,7 +3521,7 @@ describe('IT-196 useLinearData hardening', () => {
       warnings: ['Some issue dependencies and sub-issue progress could not be loaded.'],
     });
 
-    await renderHook(() => useLinearData('token-123'));
+    await renderHook(() => useLinearData());
     expect(toastMocks.toast).toHaveBeenCalledWith(
       'Some issue dependencies and sub-issue progress could not be loaded.',
       'info',
@@ -3713,7 +3597,7 @@ describe('IT-196 useLinearData hardening', () => {
       milestones: [{ id: 'm-1', name: 'M1', targetDate: '2026-04-15' }],
     });
 
-    const { result } = await renderHook(() => useLinearData('token-123', undefined, 'proj-1'));
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-1'));
 
     // 1. Issue reschedule: Call 1 cancelled with DebounceCancelled, Call 2 succeeds -> Undo restores original '2026-03-05'
     let rejectFirstDue!: (e: unknown) => void;
@@ -3747,7 +3631,7 @@ describe('IT-196 useLinearData hardening', () => {
       expect(await result.current.undo()).toBe(true);
     });
     expect(result.current.tasks[0]?.due).toBe('2026-03-05');
-    expect(mockLinear.updateIssueDueDate).toHaveBeenLastCalledWith('token-123', 'u-1', '2026-03-05');
+    expect(mockLinear.updateIssueDueDate).toHaveBeenLastCalledWith('u-1', '2026-03-05');
 
     // 2. Issue reschedule: Call 1 cancelled, Call 2 FAILS -> rollback restores original '2026-03-05', NOT '2026-03-08'
     let rejectFirstFail!: (e: unknown) => void;
@@ -3888,9 +3772,7 @@ describe('IT-196 useLinearData hardening', () => {
       },
     ]);
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
 
     expect(result.current.assignees).toEqual(['Bob', 'Charlie']);
     expect(result.current.statuses).toEqual(['In Progress', 'Planned']);
@@ -3968,9 +3850,7 @@ describe('IT-196 useLinearData hardening', () => {
       ]),
     );
 
-    const { result } = await renderHook(() =>
-      useLinearData('token-123', undefined, { kind: 'initiative', value: 'init-root' }),
-    );
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
     expect(result.current.projectsById.get('proj-direct')?.milestones.map((m) => m.name)).toEqual(['Initial MS']);
 
     // Silent refresh updates milestone even though proj-direct is NOT expanded
@@ -3992,106 +3872,6 @@ describe('IT-196 useLinearData hardening', () => {
     });
     expect(mockLinear.fetchProjectMilestonesBatch).toHaveBeenCalledTimes(2);
     expect(result.current.projectsById.get('proj-direct')?.milestones.map((m) => m.name)).toEqual(['Updated MS']);
-  });
-
-  it('guards concurrent initial loadDirectory runs when token rotates mid-flight and ignores stale directory overwrites', async () => {
-    let resolveInits!: (v: unknown) => void;
-    let rejectInits!: (e: Error) => void;
-    mockLinear.fetchInitiatives.mockImplementationOnce(
-      () =>
-        new Promise((res, rej) => {
-          resolveInits = res;
-          rejectInits = rej;
-        }),
-    );
-    mockLinear.fetchProjectDirectory.mockResolvedValue([]);
-
-    const { rerender } = await renderHookWithProp<string, ReturnType<typeof useLinearData>>(
-      (tok) => useLinearData(tok, undefined, { kind: 'initiative', value: 'init-root' }),
-      'tok-0',
-    );
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
-
-    // Token rotates while initial loadDirectory is STILL in flight -> must NOT launch a concurrent loadDirectory
-    await rerender('tok-1');
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
-
-    // Resolve initial load -> succeeds, no retry needed
-    await act(async () => {
-      resolveInits([
-        {
-          id: 'init-root',
-          slugId: 'I-1',
-          name: 'Root Init',
-          description: '',
-          content: '',
-          url: '',
-          status: 'Active',
-          statusType: 'started',
-          health: null,
-          priorityVal: 1,
-          priority: 'Urgent',
-          ownerName: 'Alice',
-          ownerId: 'u-1',
-          startDate: null,
-          targetDate: '2027-01-01',
-          targetDateResolution: null,
-          parentInitiativeId: null,
-        },
-      ]);
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
-
-    // If initial load fails after token rotated mid-flight, it triggers one recovery refresh on settle
-    mockLinear.fetchInitiatives.mockReset();
-    mockLinear.fetchProjectDirectory.mockReset();
-    mockLinear.fetchProjects.mockReset();
-    mockLinear.fetchProjects.mockResolvedValue([]);
-    mockLinear.fetchInitiatives.mockImplementationOnce(
-      () =>
-        new Promise((res, rej) => {
-          resolveInits = res;
-          rejectInits = rej;
-        }),
-    );
-    mockLinear.fetchProjectDirectory.mockRejectedValueOnce(new Error('401 authentication expired'));
-
-    const { result: retryRes, rerender: rerenderRetry } = await renderHookWithProp<
-      string,
-      ReturnType<typeof useLinearData>
-    >((tok) => useLinearData(tok, undefined, { kind: 'initiative', value: 'init-root' }), 'bad-tok');
-    await rerenderRetry('good-tok');
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(1);
-
-    mockLinear.fetchInitiatives.mockResolvedValueOnce([
-      {
-        id: 'init-root',
-        slugId: 'I-1',
-        name: 'Recovered Init',
-        description: '',
-        content: '',
-        url: '',
-        status: 'Active',
-        statusType: 'started',
-        health: null,
-        priorityVal: 1,
-        priority: 'Urgent',
-        ownerName: 'Alice',
-        ownerId: 'u-1',
-        startDate: null,
-        targetDate: '2027-01-01',
-        targetDateResolution: null,
-        parentInitiativeId: null,
-      },
-    ]);
-    mockLinear.fetchProjectDirectory.mockResolvedValueOnce([]);
-    await act(async () => {
-      rejectInits(new Error('401 authentication expired'));
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockLinear.fetchInitiatives).toHaveBeenCalledTimes(2);
-    expect(retryRes.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
   });
 
   it('auto-refreshes on visibility change while in None scope', async () => {
@@ -4138,7 +3918,7 @@ describe('IT-196 useLinearData hardening', () => {
       },
     ]);
 
-    const { result } = await renderHook(() => useLinearData('tok-none', undefined, { kind: 'none', value: '' }));
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'none', value: '' }));
     expect(result.current.activeScope).toEqual({ kind: 'none', id: '' });
 
     const callsBefore = mockLinear.fetchProjectDirectory.mock.calls.length;

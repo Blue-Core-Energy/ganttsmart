@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { createFeedbackIssue, FeedbackTargetNotFoundError, type CreatedLinearIssue } from '@/api/linear';
-import { backend } from '@/backend';
 import {
   buildLinearNewIssueUrl,
   collectSafeAppContext,
@@ -15,7 +14,6 @@ import { toastSuccess } from './toastStore';
 
 interface Props {
   initialType: FeedbackType;
-  linearToken: string;
   projectName?: string;
   onClose: () => void;
 }
@@ -25,7 +23,7 @@ const inputCls =
 
 const textareaCls = `${inputCls} resize-y leading-relaxed`;
 
-export default function FeedbackDialog({ initialType, linearToken, projectName, onClose }: Props) {
+export default function FeedbackDialog({ initialType, projectName, onClose }: Props) {
   const [type, setType] = useState<FeedbackType>(initialType);
   const [title, setTitle] = useState('');
   const [tryingToDo, setTryingToDo] = useState('');
@@ -123,7 +121,7 @@ export default function FeedbackDialog({ initialType, linearToken, projectName, 
       ...(includeContext
         ? {
             appContext: collectSafeAppContext({
-              backendMode: backend.kind,
+              backendMode: 'gcp',
               ...(projectName !== undefined ? { projectName } : {}),
             }),
           }
@@ -175,19 +173,10 @@ export default function FeedbackDialog({ initialType, linearToken, projectName, 
     setSubmitError(null);
     setConfirmingDiscard(false);
 
-    if (!linearToken) {
-      setSubmitError({
-        message: 'Linear is not connected. Open Linear below to submit your feedback directly.',
-        targetMissing: true,
-      });
-      return;
-    }
-
     setSubmitting(true);
     try {
       const description = buildDescription();
       const issue = await createFeedbackIssue({
-        apiKey: linearToken,
         type,
         title: trimmedTitle,
         description,

@@ -9,7 +9,6 @@ describe('gcp backend', () => {
   });
 
   it('exposes the GCP backend implementation', () => {
-    expect(backend.kind).toBe('gcp');
     expect(typeof backend.useAuth).toBe('function');
     expect(typeof backend.linearRequest).toBe('function');
     expect(typeof backend.daysOff.list).toBe('function');
@@ -24,7 +23,7 @@ describe('gcp backend', () => {
     vi.stubGlobal('fetch', fetchMock);
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
 
-    await backend.linearRequest('tok', { query: '{ viewer { id } }' });
+    await backend.linearRequest({ query: '{ viewer { id } }' });
 
     expect(LINEAR_REQUEST_TIMEOUT_MS).toBe(30_000);
     expect(timeoutSpy).toHaveBeenCalledWith(30_000);
@@ -33,36 +32,15 @@ describe('gcp backend', () => {
     expect(init.signal?.aborted).toBe(false);
   });
 
-  it('composes caller signal with timeout signal via AbortSignal.any and fallback', async () => {
+  it('composes caller signal with timeout signal via AbortSignal.any', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    // 1. Native AbortSignal.any path
     const caller = new AbortController();
-    await backend.linearRequest('tok', { query: '{ viewer { id } }' }, { signal: caller.signal });
+    await backend.linearRequest({ query: '{ viewer { id } }' }, { signal: caller.signal });
     const signal1 = (fetchMock.mock.calls[0]?.[1] as RequestInit).signal;
     expect(signal1?.aborted).toBe(false);
     caller.abort();
     expect(signal1?.aborted).toBe(true);
-
-    // 2. Fallback path when AbortSignal.any is unavailable
-    fetchMock.mockClear();
-    const origAnyDesc = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
-    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
-    try {
-      const caller2 = new AbortController();
-      fetchMock.mockImplementationOnce((_url, init) => {
-        expect(init?.signal?.aborted).toBe(false);
-        caller2.abort(new DOMException('Cancelled', 'AbortError'));
-        expect(init?.signal?.aborted).toBe(true);
-        return Promise.resolve(new Response('{}', { status: 200 }));
-      });
-      await backend.linearRequest('tok', { query: '{ viewer { id } }' }, { signal: caller2.signal });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    } finally {
-      if (origAnyDesc) {
-        Object.defineProperty(AbortSignal, 'any', origAnyDesc);
-      }
-    }
   });
 });

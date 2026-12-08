@@ -129,7 +129,7 @@ describe('Directory & milestone batch queries', () => {
         }),
       );
 
-    const res = await fetchInitiatives('token');
+    const res = await fetchInitiatives();
     expect(res).toHaveLength(2);
     expect(res.map((i) => i.name)).toEqual(['Alpha Ops', 'BC15 Gen 1']);
     const root = res.find((i) => i.id === 'init-1');
@@ -178,8 +178,8 @@ describe('Directory & milestone batch queries', () => {
       }),
     );
 
-    const projects = await fetchProjectDirectory('token');
-    expect((linearRequestMock.mock.calls[0]?.[1] as { query: string }).query).toContain('slugId');
+    const projects = await fetchProjectDirectory();
+    expect((linearRequestMock.mock.calls[0]?.[0] as { query: string }).query).toContain('slugId');
     expect(projects).toHaveLength(2);
     const reactor = projects.find((p) => p.id === 'p-1');
     expect(reactor).toMatchObject({
@@ -224,14 +224,14 @@ describe('Directory & milestone batch queries', () => {
         }),
       );
 
-    const statuses = await fetchProjectStatuses('token');
+    const statuses = await fetchProjectStatuses();
     expect(statuses.map((s) => s.id)).toEqual(['s1', 's2']);
 
-    const milestones = await fetchProjectMilestonesBatch('token', ['p-1']);
+    const milestones = await fetchProjectMilestonesBatch(['p-1']);
     expect(milestones.get('p-1')?.milestones[0]?.name).toBe('PDR');
 
     linearRequestMock.mockRejectedValueOnce(new Error('503 Service Unavailable'));
-    await expect(fetchProjectMilestonesBatch('token', ['p-1'])).rejects.toThrow('503 Service Unavailable');
+    await expect(fetchProjectMilestonesBatch(['p-1'])).rejects.toThrow('503 Service Unavailable');
   });
 });
 
@@ -246,18 +246,18 @@ describe('Project & Initiative mutations + external links', () => {
   });
 
   it('updates project schedule clearing resolutions by default and preserving explicit resolution on undo', async () => {
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query === PROJECT_SCHEDULE_QUERY) {
         return Promise.resolve(jsonResponse({ project: { startDate: '2026-04-01', targetDate: '2026-08-01' } }));
       }
       return Promise.resolve(jsonResponse({ projectUpdate: { success: true } }));
     });
 
-    const p1 = updateProjectSchedule('token', 'p-1', { startDate: '2026-04-01', targetDate: '2026-08-01' });
+    const p1 = updateProjectSchedule('p-1', { startDate: '2026-04-01', targetDate: '2026-08-01' });
     await vi.advanceTimersByTimeAsync(500);
     await p1;
 
-    const firstBody = linearRequestMock.mock.calls[0]?.[1] as { variables: { input: Record<string, unknown> } };
+    const firstBody = linearRequestMock.mock.calls[0]?.[0] as { variables: { input: Record<string, unknown> } };
     expect(firstBody.variables.input).toEqual({
       startDate: '2026-04-01',
       startDateResolution: null,
@@ -265,7 +265,7 @@ describe('Project & Initiative mutations + external links', () => {
       targetDateResolution: null,
     });
 
-    const p2 = updateProjectSchedule('token', 'p-1', {
+    const p2 = updateProjectSchedule('p-1', {
       targetDate: '2026-09-30',
       targetDateResolution: 'quarter',
     });
@@ -273,9 +273,9 @@ describe('Project & Initiative mutations + external links', () => {
     await p2;
 
     const updateCalls = linearRequestMock.mock.calls.filter((c) =>
-      (c[1] as { query: string }).query.includes('projectUpdate'),
+      (c[0] as { query: string }).query.includes('projectUpdate'),
     );
-    const secondBody = updateCalls[1]?.[1] as { variables: { input: Record<string, unknown> } };
+    const secondBody = updateCalls[1]?.[0] as { variables: { input: Record<string, unknown> } };
     expect(secondBody.variables.input).toEqual({
       targetDate: '2026-09-30',
       targetDateResolution: 'quarter',
@@ -283,14 +283,14 @@ describe('Project & Initiative mutations + external links', () => {
   });
 
   it('rejects project schedule where startDate > targetDate (full and partial patches)', async () => {
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query === PROJECT_SCHEDULE_QUERY) {
         return Promise.resolve(jsonResponse({ project: { startDate: '2026-04-01', targetDate: '2026-08-01' } }));
       }
       return Promise.resolve(jsonResponse({ projectUpdate: { success: true } }));
     });
 
-    const p = updateProjectSchedule('token', 'p-1', { startDate: '2026-09-01', targetDate: '2026-08-01' });
+    const p = updateProjectSchedule('p-1', { startDate: '2026-09-01', targetDate: '2026-08-01' });
     const caught = p.then(
       () => null,
       (e: unknown) => e,
@@ -300,7 +300,7 @@ describe('Project & Initiative mutations + external links', () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('Start date cannot be after target date');
 
-    const pPartial = updateProjectSchedule('token', 'p-1', { startDate: '2026-10-01' });
+    const pPartial = updateProjectSchedule('p-1', { startDate: '2026-10-01' });
     const caughtPartial = pPartial.then(
       () => null,
       (e: unknown) => e,
@@ -314,16 +314,16 @@ describe('Project & Initiative mutations + external links', () => {
   it('updates project title, lead, status, and priority', async () => {
     linearRequestMock.mockImplementation(() => Promise.resolve(jsonResponse({ projectUpdate: { success: true } })));
 
-    await updateProjectTitle('token', 'p-1', 'New Name');
-    await updateProjectLead('token', 'p-1', 'u-9');
-    await updateProjectStatus('token', 'p-1', 'ps-2');
-    await updateProjectPriority('token', 'p-1', 1);
+    await updateProjectTitle('p-1', 'New Name');
+    await updateProjectLead('p-1', 'u-9');
+    await updateProjectStatus('p-1', 'ps-2');
+    await updateProjectPriority('p-1', 1);
 
     expect(linearRequestMock).toHaveBeenCalledTimes(4);
   });
 
   it('updates initiative schedule via INITIATIVE_SCHEDULE_QUERY and initiativeUpdate', async () => {
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query === INITIATIVE_SCHEDULE_QUERY) {
         return Promise.resolve(
           jsonResponse({
@@ -338,7 +338,7 @@ describe('Project & Initiative mutations + external links', () => {
       return Promise.resolve(jsonResponse({ initiativeUpdate: { success: true } }));
     });
 
-    const p = updateInitiativeSchedule('token', 'init-1', {
+    const p = updateInitiativeSchedule('init-1', {
       startDate: '2026-02-01',
       targetDate: '2027-09-30',
     });
@@ -346,10 +346,10 @@ describe('Project & Initiative mutations + external links', () => {
     await p;
 
     const updateCall = linearRequestMock.mock.calls.find((c) =>
-      (c[1] as { query: string }).query.includes('initiativeUpdate'),
+      (c[0] as { query: string }).query.includes('initiativeUpdate'),
     );
     expect(updateCall).toBeDefined();
-    const vars = (updateCall?.[1] as { variables: { input: Record<string, unknown> } }).variables;
+    const vars = (updateCall?.[0] as { variables: { input: Record<string, unknown> } }).variables;
     expect(vars.input).toEqual({
       targetDate: '2027-09-30',
       targetDateResolution: null,
@@ -358,7 +358,7 @@ describe('Project & Initiative mutations + external links', () => {
   });
 
   it('clears initiative start date with single space and strips legacy description tag', async () => {
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query === INITIATIVE_SCHEDULE_QUERY) {
         return Promise.resolve(
           jsonResponse({
@@ -373,15 +373,15 @@ describe('Project & Initiative mutations + external links', () => {
       return Promise.resolve(jsonResponse({ initiativeUpdate: { success: true } }));
     });
 
-    const p = updateInitiativeSchedule('token', 'init-1', { startDate: null });
+    const p = updateInitiativeSchedule('init-1', { startDate: null });
     await vi.advanceTimersByTimeAsync(500);
     await p;
 
     const updateCall = linearRequestMock.mock.calls.find((c) =>
-      (c[1] as { query: string }).query.includes('initiativeUpdate'),
+      (c[0] as { query: string }).query.includes('initiativeUpdate'),
     );
     expect(updateCall).toBeDefined();
-    const vars = (updateCall?.[1] as { variables: { input: Record<string, unknown> } }).variables;
+    const vars = (updateCall?.[0] as { variables: { input: Record<string, unknown> } }).variables;
     expect(vars.input).toEqual({
       content: ' ',
       description: 'Legacy summary',
@@ -391,10 +391,10 @@ describe('Project & Initiative mutations + external links', () => {
   it('updates initiative title, owner, status, and priority', async () => {
     linearRequestMock.mockImplementation(() => Promise.resolve(jsonResponse({ initiativeUpdate: { success: true } })));
 
-    await updateInitiativeTitle('token', 'init-1', 'Updated Init');
-    await updateInitiativeOwner('token', 'init-1', 'u-3');
-    await updateInitiativeStatus('token', 'init-1', 'Completed');
-    await updateInitiativePriority('token', 'init-1', 3);
+    await updateInitiativeTitle('init-1', 'Updated Init');
+    await updateInitiativeOwner('init-1', 'u-3');
+    await updateInitiativeStatus('init-1', 'Completed');
+    await updateInitiativePriority('init-1', 3);
 
     expect(linearRequestMock).toHaveBeenCalledTimes(4);
   });
@@ -422,24 +422,20 @@ describe('Project & Initiative mutations + external links', () => {
         }),
       );
 
-    const meta = await fetchEntityExternalLinks('token', { kind: 'initiative', id: 'init-1' });
+    const meta = await fetchEntityExternalLinks({ kind: 'initiative', id: 'init-1' });
     expect(meta.url).toBe('https://linear.app/test/initiative/I-7');
 
-    const created = await createEntityExternalLink(
-      'token',
-      { kind: 'initiative', id: 'init-1' },
-      'https://ganttsmart.example',
-      { existingLinks: meta.externalLinks, projectUrl: meta.url },
-    );
+    const created = await createEntityExternalLink({ kind: 'initiative', id: 'init-1' }, 'https://ganttsmart.example', {
+      existingLinks: meta.externalLinks,
+      projectUrl: meta.url,
+    });
     expect(created.created).toBe(true);
     expect(created.link.url).toBe('https://ganttsmart.example/app?initiative=init-1');
 
-    const dedup = await createEntityExternalLink(
-      'token',
-      { kind: 'initiative', id: 'init-1' },
-      'https://ganttsmart.example',
-      { existingLinks: [created.link], projectUrl: meta.url },
-    );
+    const dedup = await createEntityExternalLink({ kind: 'initiative', id: 'init-1' }, 'https://ganttsmart.example', {
+      existingLinks: [created.link],
+      projectUrl: meta.url,
+    });
     expect(dedup.created).toBe(false);
   });
 });

@@ -179,7 +179,7 @@ export async function cleanupHooks(): Promise<void> {
   activeHookCleanups.clear();
 }
 
-export async function renderHookWithProp<P, T>(
+async function renderHookWithProp<P, T>(
   hook: (prop: P) => T,
   initialProp: P,
 ): Promise<{

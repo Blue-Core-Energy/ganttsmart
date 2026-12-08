@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { linearRequestMock } = vi.hoisted(() => ({
-  linearRequestMock:
-    vi.fn<(_apiKey: string, _body: { query: string; variables?: Record<string, unknown> }) => Promise<Response>>(),
+  linearRequestMock: vi.fn<(_body: { query: string; variables?: Record<string, unknown> }) => Promise<Response>>(),
 }));
 
 vi.mock('@/backend', () => ({
@@ -95,149 +94,147 @@ describe('fetchIssues', () => {
   it('requests canceledAt: { null: true } in GraphQL filters, ignores duplicate/canceled issues, and unifies completed issues', async () => {
     const capturedQueries: Array<{ query: string; variables?: Record<string, unknown> }> = [];
 
-    linearRequestMock.mockImplementation(
-      (_apiKey: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        capturedQueries.push(body);
-        if (body.query.includes('project(id:')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                name: 'GanttSmart',
-                startDate: null,
-                targetDate: null,
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [
-                    makeIssueNode({ id: 'uuid-1', identifier: 'ENG-1', title: 'Keep active' }),
-                    makeIssueNode({
-                      id: 'uuid-2',
-                      identifier: 'ENG-2',
-                      title: 'Duplicate by type',
-                      state: { name: 'Duplicate', type: 'duplicate' },
-                      canceledAt: '2026-11-02T00:00:00Z',
-                    }),
-                    makeIssueNode({
-                      id: 'uuid-3',
-                      identifier: 'ENG-3',
-                      title: 'Canceled by type',
-                      state: { name: 'Rejected', type: 'canceled' },
-                      canceledAt: '2026-11-02T00:00:00Z',
-                    }),
-                    makeIssueNode({
-                      id: 'uuid-4',
-                      identifier: 'ENG-4',
-                      title: 'Duplicate custom state without canceledAt',
-                      dueDate: null,
-                      state: { name: 'Duplicate', type: 'backlog' },
-                      canceledAt: null,
-                    }),
-                    makeIssueNode({
-                      id: 'uuid-5',
-                      identifier: 'ENG-5',
-                      title: 'Unscheduled active',
-                      dueDate: null,
-                      state: { name: 'Backlog', type: 'backlog' },
-                    }),
-                  ],
-                },
-                doneIssues: {
-                  nodes: [
-                    makeIssueNode({
-                      id: 'uuid-6',
-                      identifier: 'ENG-6',
-                      title: 'Completed task',
-                      state: { name: 'Done', type: 'completed' },
-                      completedAt: '2026-11-05T00:00:00Z',
-                    }),
-                    makeIssueNode({
-                      id: 'uuid-7',
-                      identifier: 'ENG-7',
-                      title: 'Done query leaked duplicate',
-                      state: { name: 'Duplicate', type: 'duplicate' },
-                      completedAt: '2026-11-05T00:00:00Z',
-                    }),
-                  ],
-                },
-              },
-            }),
-          );
-        }
-
-        if (body.query.includes('relations')) {
-          return Promise.resolve(
-            jsonResponse({
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      capturedQueries.push(body);
+      if (body.query.includes('project(id:')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              name: 'GanttSmart',
+              startDate: null,
+              targetDate: null,
+              projectMilestones: { nodes: [] },
               issues: {
                 nodes: [
-                  {
-                    id: 'uuid-1',
-                    identifier: 'ENG-1',
-                    relations: {
-                      nodes: [
-                        {
-                          type: 'blocks',
-                          relatedIssue: { identifier: 'ENG-2', state: { name: 'Duplicate', type: 'duplicate' } },
-                        },
-                        { type: 'blocks', relatedIssue: { identifier: 'ENG-3' } },
-                        { type: 'blocks', relatedIssue: { identifier: 'ENG-5' } },
-                        {
-                          type: 'blocked_by',
-                          relatedIssue: {
-                            identifier: 'EXT-9',
-                            canceledAt: '2026-11-01T00:00:00Z',
-                            state: { name: 'Duplicate', type: 'duplicate' },
-                          },
-                        },
-                      ],
-                    },
-                    children: {
-                      nodes: [
-                        {
-                          id: 'c1',
-                          completedAt: '2026-11-03T00:00:00Z',
-                          canceledAt: null,
-                          state: { name: 'Done', type: 'completed' },
-                        },
-                        { id: 'c2', completedAt: null, canceledAt: null, state: { name: 'Todo', type: 'unstarted' } },
-                        {
-                          id: 'c3',
-                          completedAt: null,
-                          canceledAt: '2026-11-03T00:00:00Z',
-                          state: { name: 'Duplicate', type: 'duplicate' },
-                        },
-                        {
-                          id: 'c4',
-                          completedAt: null,
-                          canceledAt: '2026-11-03T00:00:00Z',
-                          state: { name: 'Canceled', type: 'canceled' },
-                        },
-                      ],
-                    },
-                  },
-                  {
+                  makeIssueNode({ id: 'uuid-1', identifier: 'ENG-1', title: 'Keep active' }),
+                  makeIssueNode({
+                    id: 'uuid-2',
+                    identifier: 'ENG-2',
+                    title: 'Duplicate by type',
+                    state: { name: 'Duplicate', type: 'duplicate' },
+                    canceledAt: '2026-11-02T00:00:00Z',
+                  }),
+                  makeIssueNode({
+                    id: 'uuid-3',
+                    identifier: 'ENG-3',
+                    title: 'Canceled by type',
+                    state: { name: 'Rejected', type: 'canceled' },
+                    canceledAt: '2026-11-02T00:00:00Z',
+                  }),
+                  makeIssueNode({
+                    id: 'uuid-4',
+                    identifier: 'ENG-4',
+                    title: 'Duplicate custom state without canceledAt',
+                    dueDate: null,
+                    state: { name: 'Duplicate', type: 'backlog' },
+                    canceledAt: null,
+                  }),
+                  makeIssueNode({
                     id: 'uuid-5',
                     identifier: 'ENG-5',
-                    relations: {
-                      nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'ENG-1' } }],
-                    },
-                    children: { nodes: [] },
-                  },
-                  {
-                    id: 'uuid-6',
-                    identifier: 'ENG-6',
-                    relations: { nodes: [] },
-                    children: { nodes: [] },
-                  },
+                    title: 'Unscheduled active',
+                    dueDate: null,
+                    state: { name: 'Backlog', type: 'backlog' },
+                  }),
                 ],
               },
-            }),
-          );
-        }
+              doneIssues: {
+                nodes: [
+                  makeIssueNode({
+                    id: 'uuid-6',
+                    identifier: 'ENG-6',
+                    title: 'Completed task',
+                    state: { name: 'Done', type: 'completed' },
+                    completedAt: '2026-11-05T00:00:00Z',
+                  }),
+                  makeIssueNode({
+                    id: 'uuid-7',
+                    identifier: 'ENG-7',
+                    title: 'Done query leaked duplicate',
+                    state: { name: 'Duplicate', type: 'duplicate' },
+                    completedAt: '2026-11-05T00:00:00Z',
+                  }),
+                ],
+              },
+            },
+          }),
+        );
+      }
 
-        throw new Error(`Unexpected query: ${body.query}`);
-      },
-    );
+      if (body.query.includes('relations')) {
+        return Promise.resolve(
+          jsonResponse({
+            issues: {
+              nodes: [
+                {
+                  id: 'uuid-1',
+                  identifier: 'ENG-1',
+                  relations: {
+                    nodes: [
+                      {
+                        type: 'blocks',
+                        relatedIssue: { identifier: 'ENG-2', state: { name: 'Duplicate', type: 'duplicate' } },
+                      },
+                      { type: 'blocks', relatedIssue: { identifier: 'ENG-3' } },
+                      { type: 'blocks', relatedIssue: { identifier: 'ENG-5' } },
+                      {
+                        type: 'blocked_by',
+                        relatedIssue: {
+                          identifier: 'EXT-9',
+                          canceledAt: '2026-11-01T00:00:00Z',
+                          state: { name: 'Duplicate', type: 'duplicate' },
+                        },
+                      },
+                    ],
+                  },
+                  children: {
+                    nodes: [
+                      {
+                        id: 'c1',
+                        completedAt: '2026-11-03T00:00:00Z',
+                        canceledAt: null,
+                        state: { name: 'Done', type: 'completed' },
+                      },
+                      { id: 'c2', completedAt: null, canceledAt: null, state: { name: 'Todo', type: 'unstarted' } },
+                      {
+                        id: 'c3',
+                        completedAt: null,
+                        canceledAt: '2026-11-03T00:00:00Z',
+                        state: { name: 'Duplicate', type: 'duplicate' },
+                      },
+                      {
+                        id: 'c4',
+                        completedAt: null,
+                        canceledAt: '2026-11-03T00:00:00Z',
+                        state: { name: 'Canceled', type: 'canceled' },
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: 'uuid-5',
+                  identifier: 'ENG-5',
+                  relations: {
+                    nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'ENG-1' } }],
+                  },
+                  children: { nodes: [] },
+                },
+                {
+                  id: 'uuid-6',
+                  identifier: 'ENG-6',
+                  relations: { nodes: [] },
+                  children: { nodes: [] },
+                },
+              ],
+            },
+          }),
+        );
+      }
 
-    const result = await fetchIssues('token', 'proj-1');
+      throw new Error(`Unexpected query: ${body.query}`);
+    });
+
+    const result = await fetchIssues('proj-1');
 
     expect(capturedQueries[0]?.query).toContain('canceledAt: { null: true }');
     // Only non-ignored issue IDs (active + completed) should be fetched in Query 2
@@ -261,7 +258,7 @@ describe('fetchIssues', () => {
   });
 
   it('ignores issues marked with an outgoing duplicate relation even if state is still unstarted', async () => {
-    linearRequestMock.mockImplementation((_apiKey: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
           jsonResponse({
@@ -313,7 +310,7 @@ describe('fetchIssues', () => {
       );
     });
 
-    const result = await fetchIssues('token', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(result.tasks.map((t) => t.id)).toEqual(['ENG-1']);
     expect(result.tasks[0]?.blocks).toEqual([]);
     expect(result.unscheduledTasks).toEqual([]);
@@ -348,98 +345,96 @@ describe('fetchIssues', () => {
       }),
     );
 
-    const result = await fetchIssues('token', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
     expect(result.tasks).toEqual([]);
     expect(result.unscheduledTasks).toEqual([]);
   });
 
   it('unifies scheduled completed tasks into tasks and fetches relations/children for them', async () => {
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        if (body.query.includes('project(id:')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                name: 'Unified Project',
-                startDate: '2026-05-01',
-                targetDate: '2026-05-30',
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [
-                    makeIssueNode({
-                      id: 'uuid-active',
-                      identifier: 'ENG-2',
-                      title: 'Active work',
-                      description: 'start: 05-05-26',
-                      dueDate: '2026-05-12',
-                      url: 'https://linear.app/test/ENG-2',
-                      priority: 2,
-                      state: { name: 'In Progress', type: 'started' },
-                      createdAt: '2026-05-01T00:00:00Z',
-                    }),
-                  ],
-                },
-                doneIssues: {
-                  nodes: [
-                    makeIssueNode({
-                      id: 'uuid-done',
-                      identifier: 'ENG-1',
-                      title: 'Done work',
-                      description: 'start: 01-05-26',
-                      dueDate: '2026-05-04',
-                      url: 'https://linear.app/test/ENG-1',
-                      priority: 1,
-                      state: { name: 'Done', type: 'completed' },
-                      createdAt: '2026-04-28T00:00:00Z',
-                      completedAt: '2026-05-04T12:00:00Z',
-                      assignee: { name: 'Bob' },
-                    }),
-                  ],
-                },
-              },
-            }),
-          );
-        }
-
-        if (body.query.includes('relations')) {
-          expect(body.variables?.['ids']).toEqual(['uuid-active', 'uuid-done']);
-          return Promise.resolve(
-            jsonResponse({
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      if (body.query.includes('project(id:')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              name: 'Unified Project',
+              startDate: '2026-05-01',
+              targetDate: '2026-05-30',
+              projectMilestones: { nodes: [] },
               issues: {
                 nodes: [
-                  {
-                    id: 'uuid-done',
-                    identifier: 'ENG-1',
-                    relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-2' } }] },
-                    children: {
-                      nodes: [
-                        {
-                          id: 'c1',
-                          completedAt: '2026-05-03T00:00:00Z',
-                          canceledAt: null,
-                          state: { name: 'Done', type: 'completed' },
-                        },
-                      ],
-                    },
-                  },
-                  {
+                  makeIssueNode({
                     id: 'uuid-active',
                     identifier: 'ENG-2',
-                    relations: { nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'ENG-1' } }] },
-                    children: { nodes: [] },
-                  },
+                    title: 'Active work',
+                    description: 'start: 05-05-26',
+                    dueDate: '2026-05-12',
+                    url: 'https://linear.app/test/ENG-2',
+                    priority: 2,
+                    state: { name: 'In Progress', type: 'started' },
+                    createdAt: '2026-05-01T00:00:00Z',
+                  }),
                 ],
               },
-            }),
-          );
-        }
+              doneIssues: {
+                nodes: [
+                  makeIssueNode({
+                    id: 'uuid-done',
+                    identifier: 'ENG-1',
+                    title: 'Done work',
+                    description: 'start: 01-05-26',
+                    dueDate: '2026-05-04',
+                    url: 'https://linear.app/test/ENG-1',
+                    priority: 1,
+                    state: { name: 'Done', type: 'completed' },
+                    createdAt: '2026-04-28T00:00:00Z',
+                    completedAt: '2026-05-04T12:00:00Z',
+                    assignee: { name: 'Bob' },
+                  }),
+                ],
+              },
+            },
+          }),
+        );
+      }
 
-        throw new Error(`Unexpected query: ${body.query}`);
-      },
-    );
+      if (body.query.includes('relations')) {
+        expect(body.variables?.['ids']).toEqual(['uuid-active', 'uuid-done']);
+        return Promise.resolve(
+          jsonResponse({
+            issues: {
+              nodes: [
+                {
+                  id: 'uuid-done',
+                  identifier: 'ENG-1',
+                  relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-2' } }] },
+                  children: {
+                    nodes: [
+                      {
+                        id: 'c1',
+                        completedAt: '2026-05-03T00:00:00Z',
+                        canceledAt: null,
+                        state: { name: 'Done', type: 'completed' },
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: 'uuid-active',
+                  identifier: 'ENG-2',
+                  relations: { nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'ENG-1' } }] },
+                  children: { nodes: [] },
+                },
+              ],
+            },
+          }),
+        );
+      }
 
-    const result = await fetchIssues('tok', 'proj-1');
+      throw new Error(`Unexpected query: ${body.query}`);
+    });
+
+    const result = await fetchIssues('proj-1');
     expect(result.projectName).toBe('Unified Project');
     expect(result.unscheduledTasks).toEqual([]);
     expect(result.tasks.map((t) => t.id)).toEqual(['ENG-1', 'ENG-2']);
@@ -459,7 +454,7 @@ describe('fetchIssues', () => {
   });
 
   it('omits completed tasks that have neither dueDate nor project targetDate', async () => {
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
           jsonResponse({
@@ -493,14 +488,14 @@ describe('fetchIssues', () => {
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
 
-    const result = await fetchIssues('tok', 'proj-2');
+    const result = await fetchIssues('proj-2');
     expect(result.tasks).toEqual([]);
     expect(result.unscheduledTasks).toEqual([]);
   });
 
   it('extracts cross-project dependencies from Query 2 without extra requests and deduplicates shared blockers', async () => {
     const queries: string[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       queries.push(body.query);
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
@@ -713,7 +708,7 @@ describe('fetchIssues', () => {
       );
     });
 
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     // project query, relations/children query, then ScheduleComments + ExternalProjectMilestones in parallel
     expect(linearRequestMock).toHaveBeenCalledTimes(4);
     expect(queries[1]).toContain('project {');
@@ -812,7 +807,7 @@ describe('fetchIssues', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const milestoneBatches: string[][] = [];
 
-    linearRequestMock.mockImplementation((_token: string, body: { query: string; variables?: { ids?: string[] } }) => {
+    linearRequestMock.mockImplementation((body: { query: string; variables?: { ids?: string[] } }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
           jsonResponse({
@@ -869,7 +864,7 @@ describe('fetchIssues', () => {
       );
     });
 
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(milestoneBatches).toHaveLength(2);
     expect(milestoneBatches[0]).toHaveLength(25);
     expect(milestoneBatches[1]).toHaveLength(2);
@@ -999,7 +994,7 @@ describe('fetchIssues sub-issue parents', () => {
 
   async function fetchWithParents() {
     const queries: string[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       queries.push(body.query);
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
@@ -1040,7 +1035,7 @@ describe('fetchIssues sub-issue parents', () => {
       }
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
-    const result = await fetchIssues('token', 'proj-1');
+    const result = await fetchIssues('proj-1');
     return { result, queries };
   }
 
@@ -1131,7 +1126,7 @@ describe('resolveFeedbackTarget', () => {
       }),
     );
 
-    const target = await resolveFeedbackTarget('tok');
+    const target = await resolveFeedbackTarget();
     expect(target).toEqual({
       teamId: '2e7232fc-d509-4471-9922-e5f8c89459d3',
       teamKey: 'IT',
@@ -1178,7 +1173,7 @@ describe('resolveFeedbackTarget', () => {
       }),
     );
 
-    const target = await resolveFeedbackTarget('tok');
+    const target = await resolveFeedbackTarget();
     expect(target.teamId).toBe('team-it');
     expect(target.projectId).toBe('proj-gs');
     expect(target.labelIds).toEqual({
@@ -1216,7 +1211,7 @@ describe('resolveFeedbackTarget', () => {
       }),
     );
 
-    const target = await resolveFeedbackTarget('tok', {
+    const target = await resolveFeedbackTarget({
       VITE_FEEDBACK_PROJECT_URL: 'https://linear.app/acme/project/custom-tracker-abc999',
       VITE_FEEDBACK_TEAM_KEY: 'OPS',
     });
@@ -1240,7 +1235,7 @@ describe('resolveFeedbackTarget', () => {
       }),
     );
 
-    await expect(resolveFeedbackTarget('tok')).rejects.toBeInstanceOf(FeedbackTargetNotFoundError);
+    await expect(resolveFeedbackTarget()).rejects.toBeInstanceOf(FeedbackTargetNotFoundError);
   });
 });
 
@@ -1252,64 +1247,61 @@ describe('createFeedbackIssue', () => {
   it('creates a Feature Request issue with resolved team, project, and Feature label', async () => {
     const capturedCalls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
 
-    linearRequestMock.mockImplementation(
-      (_apiKey: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        capturedCalls.push(body);
-        if (body.query.includes('FeedbackTarget')) {
-          return Promise.resolve(
-            jsonResponse({
-              projects: {
-                nodes: [
-                  {
-                    id: 'proj-gs',
-                    name: 'GanttSmart',
-                    url: 'https://linear.app/bluecoreenergy/project/ganttsmart-5114378da6de',
-                    slugId: '5114378da6de',
-                    teams: {
-                      nodes: [
-                        {
-                          id: 'team-it',
-                          key: 'IT',
-                          name: 'IT',
-                        },
-                      ],
-                    },
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      capturedCalls.push(body);
+      if (body.query.includes('FeedbackTarget')) {
+        return Promise.resolve(
+          jsonResponse({
+            projects: {
+              nodes: [
+                {
+                  id: 'proj-gs',
+                  name: 'GanttSmart',
+                  url: 'https://linear.app/bluecoreenergy/project/ganttsmart-5114378da6de',
+                  slugId: '5114378da6de',
+                  teams: {
+                    nodes: [
+                      {
+                        id: 'team-it',
+                        key: 'IT',
+                        name: 'IT',
+                      },
+                    ],
                   },
-                ],
-              },
-              teams: { nodes: [] },
-              issueLabels: {
-                nodes: [
-                  { id: 'lbl-feature', name: 'Feature', isGroup: false, team: { id: 'team-it' } },
-                  { id: 'lbl-bug', name: 'Bug', isGroup: false, team: { id: 'team-it' } },
-                ],
-              },
-            }),
-          );
-        }
-
-        if (body.query.includes('issueCreate')) {
-          return Promise.resolve(
-            jsonResponse({
-              issueCreate: {
-                success: true,
-                issue: {
-                  id: 'issue-uuid-1',
-                  identifier: 'IT-99',
-                  title: 'Add CSV export',
-                  url: 'https://linear.app/bluecoreenergy/issue/IT-99',
                 },
-              },
-            }),
-          );
-        }
+              ],
+            },
+            teams: { nodes: [] },
+            issueLabels: {
+              nodes: [
+                { id: 'lbl-feature', name: 'Feature', isGroup: false, team: { id: 'team-it' } },
+                { id: 'lbl-bug', name: 'Bug', isGroup: false, team: { id: 'team-it' } },
+              ],
+            },
+          }),
+        );
+      }
 
-        throw new Error(`Unexpected query: ${body.query}`);
-      },
-    );
+      if (body.query.includes('issueCreate')) {
+        return Promise.resolve(
+          jsonResponse({
+            issueCreate: {
+              success: true,
+              issue: {
+                id: 'issue-uuid-1',
+                identifier: 'IT-99',
+                title: 'Add CSV export',
+                url: 'https://linear.app/bluecoreenergy/issue/IT-99',
+              },
+            },
+          }),
+        );
+      }
+
+      throw new Error(`Unexpected query: ${body.query}`);
+    });
 
     const created = await createFeedbackIssue({
-      apiKey: 'tok',
       type: 'feature',
       title: '  Add CSV export  ',
       description: '### What would help?\nExport milestones to CSV.',
@@ -1337,46 +1329,43 @@ describe('createFeedbackIssue', () => {
   it('creates a Bug Report issue without optional labelIds or description when omitted', async () => {
     const capturedCalls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
 
-    linearRequestMock.mockImplementation(
-      (_apiKey: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        capturedCalls.push(body);
-        if (body.query.includes('FeedbackTarget')) {
-          return Promise.resolve(
-            jsonResponse({
-              projects: {
-                nodes: [
-                  {
-                    id: 'proj-gs',
-                    name: 'GanttSmart',
-                    teams: {
-                      nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }],
-                    },
-                  },
-                ],
-              },
-              teams: { nodes: [] },
-              issueLabels: { nodes: [] },
-            }),
-          );
-        }
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      capturedCalls.push(body);
+      if (body.query.includes('FeedbackTarget')) {
         return Promise.resolve(
           jsonResponse({
-            issueCreate: {
-              success: true,
-              issue: {
-                id: 'issue-uuid-2',
-                identifier: 'IT-100',
-                title: 'Drag glitch',
-                url: 'https://linear.app/bluecoreenergy/issue/IT-100',
-              },
+            projects: {
+              nodes: [
+                {
+                  id: 'proj-gs',
+                  name: 'GanttSmart',
+                  teams: {
+                    nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }],
+                  },
+                },
+              ],
             },
+            teams: { nodes: [] },
+            issueLabels: { nodes: [] },
           }),
         );
-      },
-    );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          issueCreate: {
+            success: true,
+            issue: {
+              id: 'issue-uuid-2',
+              identifier: 'IT-100',
+              title: 'Drag glitch',
+              url: 'https://linear.app/bluecoreenergy/issue/IT-100',
+            },
+          },
+        }),
+      );
+    });
 
     const created = await createFeedbackIssue({
-      apiKey: 'tok',
       type: 'bug',
       title: 'Drag glitch',
       description: '   ',
@@ -1395,7 +1384,6 @@ describe('createFeedbackIssue', () => {
   it('rejects empty titles and unconfirmed Linear mutations', async () => {
     await expect(
       createFeedbackIssue({
-        apiKey: 'tok',
         type: 'feature',
         title: '   ',
         description: '',
@@ -1425,7 +1413,6 @@ describe('createFeedbackIssue', () => {
 
     await expect(
       createFeedbackIssue({
-        apiKey: 'tok',
         type: 'bug',
         title: 'Broken bar',
         description: 'Details',
@@ -1464,7 +1451,7 @@ describe('Linear project external links', () => {
       }),
     );
 
-    const result = await fetchEntityExternalLinks('tok', { kind: 'project', id: 'proj-2' });
+    const result = await fetchEntityExternalLinks({ kind: 'project', id: 'proj-2' });
     expect(result).toEqual({
       url: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
       externalLinks: [
@@ -1480,55 +1467,53 @@ describe('Linear project external links', () => {
 
   it('createEntityExternalLink creates a new link when none exists for the target URL', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        if (body.query.includes('externalLinks')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                url: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
-                externalLinks: {
-                  nodes: [
-                    // Archived link with same URL should not block creating an active link
-                    {
-                      id: 'archived-1',
-                      label: GANTT_LINK_LABEL,
-                      url: 'https://gantt.example.com/app?project=proj-2',
-                      archivedAt: '2026-01-01T00:00:00Z',
-                    },
-                    // Active link for a different origin should not block creating one for this origin
-                    {
-                      id: 'other-origin',
-                      label: GANTT_LINK_LABEL,
-                      url: 'http://localhost:5173/app?project=proj-2',
-                      archivedAt: null,
-                    },
-                  ],
-                },
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      if (body.query.includes('externalLinks')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              url: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
+              externalLinks: {
+                nodes: [
+                  // Archived link with same URL should not block creating an active link
+                  {
+                    id: 'archived-1',
+                    label: GANTT_LINK_LABEL,
+                    url: 'https://gantt.example.com/app?project=proj-2',
+                    archivedAt: '2026-01-01T00:00:00Z',
+                  },
+                  // Active link for a different origin should not block creating one for this origin
+                  {
+                    id: 'other-origin',
+                    label: GANTT_LINK_LABEL,
+                    url: 'http://localhost:5173/app?project=proj-2',
+                    archivedAt: null,
+                  },
+                ],
               },
-            }),
-          );
-        }
-        if (body.query.includes('entityExternalLinkCreate')) {
-          return Promise.resolve(
-            jsonResponse({
-              entityExternalLinkCreate: {
-                success: true,
-                entityExternalLink: {
-                  id: 'new-link-1',
-                  label: GANTT_LINK_LABEL,
-                  url: 'https://gantt.example.com/app?project=proj-2',
-                },
+            },
+          }),
+        );
+      }
+      if (body.query.includes('entityExternalLinkCreate')) {
+        return Promise.resolve(
+          jsonResponse({
+            entityExternalLinkCreate: {
+              success: true,
+              entityExternalLink: {
+                id: 'new-link-1',
+                label: GANTT_LINK_LABEL,
+                url: 'https://gantt.example.com/app?project=proj-2',
               },
-            }),
-          );
-        }
-        throw new Error(`Unexpected query: ${body.query}`);
-      },
-    );
+            },
+          }),
+        );
+      }
+      throw new Error(`Unexpected query: ${body.query}`);
+    });
 
-    const res = await createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
+    const res = await createEntityExternalLink({ kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
     expect(res).toEqual({
       created: true,
       projectUrl: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
@@ -1568,7 +1553,7 @@ describe('Linear project external links', () => {
       }),
     );
 
-    const res = await createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
+    const res = await createEntityExternalLink({ kind: 'project', id: 'proj-2' }, 'https://gantt.example.com');
     expect(res).toEqual({
       created: false,
       projectUrl: 'https://linear.app/bluecoreenergy/project/beta-mobile-proj-2',
@@ -1596,7 +1581,7 @@ describe('Linear project external links', () => {
       );
 
     await expect(
-      createEntityExternalLink('tok', { kind: 'project', id: 'proj-2' }, 'https://gantt.example.com'),
+      createEntityExternalLink({ kind: 'project', id: 'proj-2' }, 'https://gantt.example.com'),
     ).rejects.toThrow('Could not create external link on Linear project');
   });
 
@@ -1630,24 +1615,22 @@ describe('workflowStates & updateIssueState', () => {
 
   it('fetchWorkflowStates declares $teamId as ID! and sorts nodes by position', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        return Promise.resolve(
-          jsonResponse({
-            workflowStates: {
-              nodes: [
-                { id: 'st-3', name: 'Done', type: 'completed', position: 2 },
-                { id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 },
-                { id: 'st-2', name: 'In Progress', type: 'started', position: 1 },
-              ],
-            },
-          }),
-        );
-      },
-    );
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      return Promise.resolve(
+        jsonResponse({
+          workflowStates: {
+            nodes: [
+              { id: 'st-3', name: 'Done', type: 'completed', position: 2 },
+              { id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 },
+              { id: 'st-2', name: 'In Progress', type: 'started', position: 1 },
+            ],
+          },
+        }),
+      );
+    });
 
-    const states = await fetchWorkflowStates('tok', 'team-1');
+    const states = await fetchWorkflowStates('team-1');
     expect(calls[0]?.query).toContain('$teamId: ID!');
     expect(calls[0]?.query).toContain('first: 100');
     expect(calls[0]?.variables).toEqual({ teamId: 'team-1' });
@@ -1656,21 +1639,17 @@ describe('workflowStates & updateIssueState', () => {
 
   it('updateIssueState sends issueUpdate mutation and throws when success is false', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        return Promise.resolve(jsonResponse({ issueUpdate: { success: true } }));
-      },
-    );
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      return Promise.resolve(jsonResponse({ issueUpdate: { success: true } }));
+    });
 
-    await updateIssueState('tok', 'uuid-1', 'st-2');
+    await updateIssueState('uuid-1', 'st-2');
     expect(calls[0]?.query).toContain('issueUpdate');
     expect(calls[0]?.variables).toEqual({ id: 'uuid-1', stateId: 'st-2' });
 
     linearRequestMock.mockResolvedValueOnce(jsonResponse({ issueUpdate: { success: false } }));
-    await expect(updateIssueState('tok', 'uuid-1', 'st-3')).rejects.toThrow(
-      'Linear did not confirm issue status update.',
-    );
+    await expect(updateIssueState('uuid-1', 'st-3')).rejects.toThrow('Linear did not confirm issue status update.');
   });
 });
 
@@ -1683,7 +1662,7 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
   });
 
   it('fetchIssues exposes the assignee UUID and null when unassigned', async () => {
-    linearRequestMock.mockImplementation((_apiKey: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('project(id:')) {
         expect(body.query).toContain('assignee { id name }');
         return Promise.resolve(
@@ -1707,7 +1686,7 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
 
-    const result = await fetchIssues('token', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(result.tasks.map((t) => [t.id, t.assignee, t.assigneeId])).toEqual([
       ['ENG-1', 'Alice', 'user-1'],
       ['ENG-2', 'Unassigned', null],
@@ -1716,47 +1695,45 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
 
   it('updateIssueAssignee sends the user id, null to unassign, and throws when success is false', async () => {
     const calls: Call[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: Call) => {
+    linearRequestMock.mockImplementation((body: Call) => {
       calls.push(body);
       return Promise.resolve(jsonResponse({ issueUpdate: { success: true } }));
     });
 
-    await updateIssueAssignee('tok', 'uuid-1', 'user-2');
-    await updateIssueAssignee('tok', 'uuid-1', null);
+    await updateIssueAssignee('uuid-1', 'user-2');
+    await updateIssueAssignee('uuid-1', null);
     expect(calls[0]?.query).toContain('$assigneeId: String');
     expect(calls[0]?.query).not.toContain('$assigneeId: String!');
     expect(calls[0]?.variables).toEqual({ id: 'uuid-1', assigneeId: 'user-2' });
     expect(calls[1]?.variables).toEqual({ id: 'uuid-1', assigneeId: null });
 
     linearRequestMock.mockResolvedValueOnce(jsonResponse({ issueUpdate: { success: false } }));
-    await expect(updateIssueAssignee('tok', 'uuid-1', 'user-3')).rejects.toThrow(
+    await expect(updateIssueAssignee('uuid-1', 'user-3')).rejects.toThrow(
       'Linear did not confirm issue assignee update.',
     );
   });
 
   it('updateIssueTitle trims the title, rejects empty titles, and throws when success is false', async () => {
     const calls: Call[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: Call) => {
+    linearRequestMock.mockImplementation((body: Call) => {
       calls.push(body);
       return Promise.resolve(jsonResponse({ issueUpdate: { success: true } }));
     });
 
-    await updateIssueTitle('tok', 'uuid-1', '  Better title  ');
+    await updateIssueTitle('uuid-1', '  Better title  ');
     expect(calls[0]?.query).toContain('$title: String!');
     expect(calls[0]?.variables).toEqual({ id: 'uuid-1', title: 'Better title' });
 
-    await expect(updateIssueTitle('tok', 'uuid-1', '   ')).rejects.toThrow('Issue title cannot be empty.');
+    await expect(updateIssueTitle('uuid-1', '   ')).rejects.toThrow('Issue title cannot be empty.');
     expect(calls).toHaveLength(1);
 
     linearRequestMock.mockResolvedValueOnce(jsonResponse({ issueUpdate: { success: false } }));
-    await expect(updateIssueTitle('tok', 'uuid-1', 'Other')).rejects.toThrow(
-      'Linear did not confirm issue title update.',
-    );
+    await expect(updateIssueTitle('uuid-1', 'Other')).rejects.toThrow('Linear did not confirm issue title update.');
   });
 
   it('fetchAssignableUsers queries team members with scalar fields only, drops inactive users, sorts, and caches per team', async () => {
     const calls: Call[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: Call) => {
+    linearRequestMock.mockImplementation((body: Call) => {
       calls.push(body);
       return Promise.resolve(
         jsonResponse({
@@ -1774,7 +1751,7 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
       );
     });
 
-    const users = await fetchAssignableUsers('tok', 'team-1');
+    const users = await fetchAssignableUsers('team-1');
     expect(users).toEqual([
       { id: 'u-1', name: 'Amy Adams', displayName: 'amy' },
       { id: 'u-2', name: 'Zed Zane', displayName: 'zed' },
@@ -1784,21 +1761,21 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
     expect(calls[0]?.query).toContain('nodes { id name displayName active }');
     expect(calls[0]?.variables).toEqual({ teamId: 'team-1', after: null });
 
-    await fetchAssignableUsers('tok', 'team-1');
+    await fetchAssignableUsers('team-1');
     expect(calls).toHaveLength(1);
-    await fetchAssignableUsers('tok', 'team-2');
+    await fetchAssignableUsers('team-2');
     expect(calls).toHaveLength(2);
   });
 
-  it('fetchAssignableUsers does not reuse a cached team list across tokens', async () => {
-    const tokens: string[] = [];
-    linearRequestMock.mockImplementation((token: string) => {
-      tokens.push(token);
+  it('clearAssignableUsersCache resets cached team lists', async () => {
+    let callCount = 0;
+    linearRequestMock.mockImplementation(() => {
+      callCount++;
       return Promise.resolve(
         jsonResponse({
           team: {
             members: {
-              nodes: [{ id: `user-of-${token}`, name: token, displayName: token, active: true }],
+              nodes: [{ id: `user-${String(callCount)}`, name: `User ${String(callCount)}`, active: true }],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           },
@@ -1806,14 +1783,15 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
       );
     });
 
-    expect((await fetchAssignableUsers('tok-a', 'team-1'))[0]?.id).toBe('user-of-tok-a');
-    expect((await fetchAssignableUsers('tok-b', 'team-1'))[0]?.id).toBe('user-of-tok-b');
-    expect(tokens).toEqual(['tok-a', 'tok-b']);
+    expect((await fetchAssignableUsers('team-1'))[0]?.id).toBe('user-1');
+    clearAssignableUsersCache();
+    expect((await fetchAssignableUsers('team-1'))[0]?.id).toBe('user-2');
+    expect(callCount).toBe(2);
   });
 
   it('fetchAssignableUsers follows pagination and falls back to active workspace users without a team', async () => {
     const calls: Call[] = [];
-    linearRequestMock.mockImplementation((_token: string, body: Call) => {
+    linearRequestMock.mockImplementation((body: Call) => {
       calls.push(body);
       if (body.query.includes('users(')) {
         return Promise.resolve(
@@ -1840,25 +1818,25 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
       );
     });
 
-    const paged = await fetchAssignableUsers('tok', 'team-9');
+    const paged = await fetchAssignableUsers('team-9');
     expect(paged.map((u) => u.id)).toEqual(['u-1', 'u-2']);
     expect(calls[1]?.variables).toEqual({ teamId: 'team-9', after: 'cursor-1' });
 
-    const workspace = await fetchAssignableUsers('tok', '');
+    const workspace = await fetchAssignableUsers('');
     expect(workspace.map((u) => u.id)).toEqual(['w-1']);
     expect(calls[2]?.query).toContain('filter: { active: { eq: true } }');
   });
 
   it('fetchAssignableUsers does not cache failures', async () => {
     linearRequestMock.mockResolvedValueOnce(new Response('boom', { status: 400 }));
-    await expect(fetchAssignableUsers('tok', 'team-1')).rejects.toThrow('Linear API error (400)');
+    await expect(fetchAssignableUsers('team-1')).rejects.toThrow('Linear API error (400)');
 
     linearRequestMock.mockResolvedValueOnce(
       jsonResponse({
         team: { members: { nodes: [{ id: 'u-1', name: 'Amy', active: true }], pageInfo: { hasNextPage: false } } },
       }),
     );
-    await expect(fetchAssignableUsers('tok', 'team-1')).resolves.toHaveLength(1);
+    await expect(fetchAssignableUsers('team-1')).resolves.toHaveLength(1);
   });
 });
 
@@ -1900,7 +1878,7 @@ describe('gql retry behavior', () => {
       .mockRejectedValueOnce(new TypeError('Load failed'))
       .mockResolvedValueOnce(jsonResponse({ viewer: { id: 'user-1', name: 'Alice' } }));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).resolves.toEqual({ id: 'user-1', name: 'Alice' });
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -1913,7 +1891,7 @@ describe('gql retry behavior', () => {
       .mockRejectedValueOnce(new TypeError('Load failed'))
       .mockResolvedValueOnce(jsonResponse({ issueUpdate: { success: true } }));
 
-    const promise = updateIssueState('tok', 'issue-1', 'state-2');
+    const promise = updateIssueState('issue-1', 'state-2');
     const assertion = expect(promise).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -1924,7 +1902,7 @@ describe('gql retry behavior', () => {
   it('fails after one retry if Safari TypeError("Load failed") persists', async () => {
     linearRequestMock.mockRejectedValue(new TypeError('Load failed'));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).rejects.toThrow('Load failed');
     await vi.advanceTimersByTimeAsync(5000);
     await assertion;
@@ -1937,7 +1915,7 @@ describe('gql retry behavior', () => {
       .mockResolvedValueOnce(new Response('Too Many Requests', { status: 429, headers: { 'retry-after': '1' } }))
       .mockRejectedValue(new TypeError('Failed to fetch'));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).rejects.toThrow('Failed to fetch');
     await vi.advanceTimersByTimeAsync(10000);
     await assertion;
@@ -1953,7 +1931,7 @@ describe('gql retry behavior', () => {
       .mockRejectedValueOnce(new TypeError(message))
       .mockResolvedValueOnce(jsonResponse({ viewer: { id: 'user-1', name: 'Alice' } }));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).resolves.toEqual({ id: 'user-1', name: 'Alice' });
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -1974,7 +1952,7 @@ describe('gql retry behavior', () => {
       .mockResolvedValueOnce(brokenBodyResponse)
       .mockResolvedValueOnce(jsonResponse({ viewer: { id: 'user-1', name: 'Alice' } }));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).resolves.toEqual({ id: 'user-1', name: 'Alice' });
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -1985,24 +1963,24 @@ describe('gql retry behavior', () => {
   it('does not retry on DOMException AbortError or Error with name AbortError', async () => {
     const domAbort = new DOMException('The user aborted a request.', 'AbortError');
     linearRequestMock.mockRejectedValueOnce(domAbort);
-    await expect(testAuth('tok')).rejects.toBe(domAbort);
+    await expect(testAuth()).rejects.toBe(domAbort);
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
     const errAbort = Object.assign(new Error('Aborted'), { name: 'AbortError' });
     linearRequestMock.mockRejectedValueOnce(errAbort);
-    await expect(testAuth('tok')).rejects.toBe(errAbort);
+    await expect(testAuth()).rejects.toBe(errAbort);
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry on 401 auth expiry, HTTP 4xx, GraphQL errors, or invalid JSON SyntaxError', async () => {
     linearRequestMock.mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
-    await expect(testAuth('tok')).rejects.toThrow('Linear authentication expired. Please reconnect.');
+    await expect(testAuth()).rejects.toThrow('Linear authentication expired. Please reconnect.');
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
     linearRequestMock.mockResolvedValueOnce(new Response('Bad Request', { status: 400, statusText: 'Bad Request' }));
-    await expect(testAuth('tok')).rejects.toThrow('Linear API error (400): Bad Request');
+    await expect(testAuth()).rejects.toThrow('Linear API error (400): Bad Request');
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
@@ -2012,12 +1990,12 @@ describe('gql retry behavior', () => {
         headers: { 'content-type': 'application/json' },
       }),
     );
-    await expect(testAuth('tok')).rejects.toThrow('Entity not found');
+    await expect(testAuth()).rejects.toThrow('Entity not found');
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
     linearRequestMock.mockResolvedValueOnce(new Response('<html>502</html>', { status: 200 }));
-    await expect(testAuth('tok')).rejects.toThrow();
+    await expect(testAuth()).rejects.toThrow();
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
   });
 
@@ -2027,7 +2005,7 @@ describe('gql retry behavior', () => {
       .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
       .mockResolvedValueOnce(jsonResponse({ viewer: { id: 'user-1', name: 'Alice' } }));
 
-    const promise = testAuth('tok');
+    const promise = testAuth();
     const assertion = expect(promise).resolves.toEqual({ id: 'user-1', name: 'Alice' });
     await vi.advanceTimersByTimeAsync(2000);
     await assertion;
@@ -2036,7 +2014,7 @@ describe('gql retry behavior', () => {
 
     linearRequestMock.mockReset();
     linearRequestMock.mockImplementation(() => Promise.resolve(new Response('Server Error', { status: 500 })));
-    const failingPromise = testAuth('tok');
+    const failingPromise = testAuth();
     const failingAssertion = expect(failingPromise).rejects.toThrow('Linear API error (500): Server Error');
     await vi.advanceTimersByTimeAsync(5000);
     await failingAssertion;
@@ -2223,7 +2201,7 @@ describe('fetchIssues schedule comments', () => {
   }
 
   it('prefers schedule comment dates, falling back to legacy description tags and native dueDate', async () => {
-    linearRequestMock.mockImplementation((_t: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
           projectResponse([
@@ -2289,7 +2267,7 @@ describe('fetchIssues schedule comments', () => {
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
 
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     const byId = Object.fromEntries([...result.tasks, ...result.unscheduledTasks].map((t) => [t.id, t]));
 
     expect(byId['S-1']).toMatchObject({ startDate: '2026-05-04', due: '2026-05-08' });
@@ -2303,7 +2281,7 @@ describe('fetchIssues schedule comments', () => {
   });
 
   it('applies schedule comments to cross-project external issues', async () => {
-    linearRequestMock.mockImplementation((_t: string, body: { query: string; variables?: { ids?: string[] } }) => {
+    linearRequestMock.mockImplementation((body: { query: string; variables?: { ids?: string[] } }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(projectResponse([makeIssueNode({ id: 'u1', identifier: 'S-1' })]));
       }
@@ -2355,15 +2333,15 @@ describe('fetchIssues schedule comments', () => {
       );
     });
 
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(result.externalUnscheduledTasks).toEqual([]);
     expect(result.externalTasks[0]).toMatchObject({
       id: 'X-1',
       startDate: '2026-05-04',
       due: '2026-05-09',
     });
-    const commentCall = linearRequestMock.mock.calls.find((c) => c[1].query.includes('ScheduleComments'));
-    expect(commentCall?.[1].variables?.['ids']).toEqual(['u1', 'ext-1']);
+    const commentCall = linearRequestMock.mock.calls.find((c) => c[0].query.includes('ScheduleComments'));
+    expect(commentCall?.[0].variables?.['ids']).toEqual(['u1', 'ext-1']);
   });
 
   it('fetches comments in batches that keep every request far below the 10,000 complexity limit', async () => {
@@ -2371,7 +2349,7 @@ describe('fetchIssues schedule comments', () => {
       makeIssueNode({ id: `u${String(i)}`, identifier: `S-${String(i)}`, title: `Task ${String(i)}` }),
     );
     const commentBatches: string[][] = [];
-    linearRequestMock.mockImplementation((_t: string, body: { query: string; variables?: { ids?: string[] } }) => {
+    linearRequestMock.mockImplementation((body: { query: string; variables?: { ids?: string[] } }) => {
       if (body.query.includes('project(id:')) return Promise.resolve(projectResponse(nodes));
       if (body.query.includes('ScheduleComments')) {
         const ids = body.variables?.ids ?? [];
@@ -2387,7 +2365,7 @@ describe('fetchIssues schedule comments', () => {
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
 
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(result.tasks).toHaveLength(260);
     expect(commentBatches).toHaveLength(Math.ceil(260 / SCHEDULE_COMMENT_BATCH_SIZE));
     for (const batch of commentBatches) expect(batch.length).toBeLessThanOrEqual(SCHEDULE_COMMENT_BATCH_SIZE);
@@ -2402,9 +2380,9 @@ describe('fetchIssues schedule comments', () => {
     // Regression guard: nesting comments in the 250-issue project query would have blown the limit
     const naive = `query { project(id: "p") { issues(first: 250) { nodes { id comments(first: 50) { nodes { id body createdAt updatedAt } } } } } }`;
     expect(estimateLinearQueryComplexity(naive)).toBeGreaterThan(10_000);
-    const issuesQueryCall = linearRequestMock.mock.calls.find((c) => c[1].query.includes('project(id:'));
+    const issuesQueryCall = linearRequestMock.mock.calls.find((c) => c[0].query.includes('project(id:'));
     expect(issuesQueryCall).toBeDefined();
-    expect(issuesQueryCall?.[1].query).not.toContain('comments');
+    expect(issuesQueryCall?.[0].query).not.toContain('comments');
   });
 
   it('requests the newest-updated schedule comments with a server-side body filter', () => {
@@ -2417,7 +2395,7 @@ describe('fetchIssues schedule comments', () => {
 
   it('keeps legacy and native dates when the schedule comments request fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    linearRequestMock.mockImplementation((_t: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('project(id:')) {
         return Promise.resolve(
           projectResponse([makeIssueNode({ id: 'u1', identifier: 'S-1', description: 'start: 01-05-26' })]),
@@ -2426,7 +2404,7 @@ describe('fetchIssues schedule comments', () => {
       if (body.query.includes('ScheduleComments')) return Promise.reject(new Error('boom'));
       return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
     });
-    const result = await fetchIssues('tok', 'proj-1');
+    const result = await fetchIssues('proj-1');
     expect(result.tasks[0]).toMatchObject({ startDate: '2026-05-01', due: '2026-11-20' });
     warn.mockRestore();
   });
@@ -2451,7 +2429,7 @@ describe('schedule mutations', () => {
   let calls: Array<{ kind: string; variables: Record<string, unknown> }>;
 
   function installBackend() {
-    linearRequestMock.mockImplementation((_t: string, body: { query: string; variables?: Record<string, unknown> }) => {
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
       const variables = body.variables ?? {};
       if (body.query.includes('IssueSchedule')) {
         calls.push({ kind: 'read', variables });
@@ -2514,7 +2492,7 @@ describe('schedule mutations', () => {
     issue.dueDate = '2026-12-10';
     issue.description = 'Plan\nstart: 01-12-26';
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-03'));
+    await runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-03'));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'commentCreate']);
     expect(calls[1]?.variables).toEqual({
@@ -2527,12 +2505,12 @@ describe('schedule mutations', () => {
   });
 
   it('creates a start-only comment when no dates exist, and preserves a legacy description start on due updates', async () => {
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-03'));
+    await runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-03'));
     expect(issue.comments[0]?.body).toBe('**GanttSmart Schedule**\nstart: 2026-12-03');
 
     calls = [];
     issue = { description: 'start: 01-12-26', dueDate: null, updatedAt: '2026-11-01T00:00:00Z', comments: [] };
-    await runDebounced(() => updateIssueDueDate('tok', 'uuid-2', '2026-12-09'));
+    await runDebounced(() => updateIssueDueDate('uuid-2', '2026-12-09'));
     expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentCreate']);
     expect(issue.comments[0]?.body).toBe('**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-09');
   });
@@ -2550,7 +2528,7 @@ describe('schedule mutations', () => {
     ];
     issue.updatedAt = '2026-11-03T00:00:00Z';
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-02'));
+    await runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-02'));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'commentUpdate']);
     expect(calls[1]?.variables).toEqual({
@@ -2571,7 +2549,7 @@ describe('schedule mutations', () => {
       },
     ];
 
-    await runDebounced(() => updateIssueDueDate('tok', 'uuid-1', '2026-12-15'));
+    await runDebounced(() => updateIssueDueDate('uuid-1', '2026-12-15'));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentUpdate']);
     expect(calls[1]?.variables).toEqual({ id: 'uuid-1', dueDate: '2026-12-15' });
@@ -2591,7 +2569,7 @@ describe('schedule mutations', () => {
       },
     ];
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-02'));
+    await runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-02'));
     expect(issue.comments[0]?.body).toBe('**GanttSmart Schedule**\nstart: 2026-12-02\nend: 2026-12-20');
   });
 
@@ -2600,10 +2578,7 @@ describe('schedule mutations', () => {
     issue.description = 'start: 01-12-26';
 
     await runDebounced(() =>
-      Promise.all([
-        updateIssueStartDate('tok', 'uuid-1', '2026-12-03'),
-        updateIssueDueDate('tok', 'uuid-1', '2026-12-12'),
-      ]),
+      Promise.all([updateIssueStartDate('uuid-1', '2026-12-03'), updateIssueDueDate('uuid-1', '2026-12-12')]),
     );
 
     expect(calls.filter((c) => c.kind === 'commentCreate')).toHaveLength(1);
@@ -2618,22 +2593,18 @@ describe('schedule mutations', () => {
 
   it('keeps writing after a failed update for the same issue', async () => {
     linearRequestMock.mockImplementationOnce(() => Promise.reject(new Error('Linear down')));
-    await expect(runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-03'))).rejects.toThrow(
-      'Linear down',
-    );
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-04'));
+    await expect(runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-03'))).rejects.toThrow('Linear down');
+    await runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-04'));
     expect(issue.comments[0]?.body).toBe('**GanttSmart Schedule**\nstart: 2026-12-04');
   });
 
   it('throws when Linear does not confirm the comment write', async () => {
-    linearRequestMock.mockImplementation((_t: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('IssueSchedule'))
         return Promise.resolve(jsonResponse({ issue: { comments: { nodes: [] } } }));
       return Promise.resolve(jsonResponse({ commentCreate: { success: false } }));
     });
-    await expect(runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-03'))).rejects.toThrow(
-      /schedule comment/,
-    );
+    await expect(runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-03'))).rejects.toThrow(/schedule comment/);
   });
 
   it('clearing start date strips legacy description tag and updates comment in place when end remains', async () => {
@@ -2648,7 +2619,7 @@ describe('schedule mutations', () => {
       },
     ];
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', null));
+    await runDebounced(() => updateIssueStartDate('uuid-1', null));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentUpdate']);
     expect(calls[1]?.variables).toEqual({ id: 'uuid-1', description: 'Plan notes' });
@@ -2672,7 +2643,7 @@ describe('schedule mutations', () => {
       },
     ];
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', null));
+    await runDebounced(() => updateIssueStartDate('uuid-1', null));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'commentDelete']);
     expect(calls[1]?.variables).toEqual({ id: 'sched-1' });
@@ -2681,7 +2652,7 @@ describe('schedule mutations', () => {
 
   it('rejects setting a start date after the issue due date', async () => {
     issue.dueDate = '2026-12-10';
-    await expect(runDebounced(() => updateIssueStartDate('tok', 'uuid-1', '2026-12-15'))).rejects.toThrow(
+    await expect(runDebounced(() => updateIssueStartDate('uuid-1', '2026-12-15'))).rejects.toThrow(
       'Start date cannot be after due date.',
     );
   });
@@ -2696,7 +2667,7 @@ describe('schedule mutations', () => {
         updatedAt: '2026-11-03T00:00:00Z',
       },
     ];
-    linearRequestMock.mockImplementation((_t: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('IssueSchedule')) {
         return Promise.resolve(jsonResponse({ issue: { ...issue, comments: { nodes: issue.comments } } }));
       }
@@ -2705,14 +2676,12 @@ describe('schedule mutations', () => {
       }
       throw new Error(`Unexpected query: ${body.query}`);
     });
-    await expect(runDebounced(() => updateIssueStartDate('tok', 'uuid-1', null))).rejects.toThrow(
-      /schedule comment deletion/,
-    );
+    await expect(runDebounced(() => updateIssueStartDate('uuid-1', null))).rejects.toThrow(/schedule comment deletion/);
   });
 
   it('throws when Linear does not confirm description update', async () => {
     issue.description = 'start: 01-12-26';
-    linearRequestMock.mockImplementation((_t: string, body: { query: string }) => {
+    linearRequestMock.mockImplementation((body: { query: string }) => {
       if (body.query.includes('IssueSchedule')) {
         return Promise.resolve(jsonResponse({ issue: { ...issue, comments: { nodes: issue.comments } } }));
       }
@@ -2721,7 +2690,7 @@ describe('schedule mutations', () => {
       }
       throw new Error(`Unexpected query: ${body.query}`);
     });
-    await expect(runDebounced(() => updateIssueStartDate('tok', 'uuid-1', null))).rejects.toThrow(/description update/);
+    await expect(runDebounced(() => updateIssueStartDate('uuid-1', null))).rejects.toThrow(/description update/);
   });
 
   it('clearing legacy-only start tag with no existing comment strips tag without creating a schedule comment', async () => {
@@ -2729,7 +2698,7 @@ describe('schedule mutations', () => {
     issue.description = 'Plan\nstart: 01-12-26';
     issue.comments = [];
 
-    await runDebounced(() => updateIssueStartDate('tok', 'uuid-1', null));
+    await runDebounced(() => updateIssueStartDate('uuid-1', null));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate']);
     expect(calls[1]?.variables).toEqual({ id: 'uuid-1', description: 'Plan' });
@@ -2749,7 +2718,7 @@ describe('schedule mutations', () => {
       },
     ];
 
-    await runDebounced(() => updateIssueSchedule('tok', 'uuid-1', { startDate: '2026-12-05', dueDate: '2026-12-15' }));
+    await runDebounced(() => updateIssueSchedule('uuid-1', { startDate: '2026-12-05', dueDate: '2026-12-15' }));
 
     expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentUpdate']);
     expect(calls[1]?.variables).toEqual({ id: 'uuid-1', dueDate: '2026-12-15' });
@@ -2788,39 +2757,37 @@ describe('pagination for projects, project issues, and feedback target', () => {
 
   it('fetchProjects paginates through all pages, deduplicates, and sorts alphabetically', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        if (!body.variables?.['after']) {
-          return Promise.resolve(
-            jsonResponse({
-              projects: {
-                nodes: [
-                  { id: 'p-1', name: 'Alpha' },
-                  { id: 'p-2', name: 'Operations software' },
-                ],
-                pageInfo: { hasNextPage: true, endCursor: 'cursor-p1' },
-              },
-            }),
-          );
-        }
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      if (!body.variables?.['after']) {
         return Promise.resolve(
           jsonResponse({
             projects: {
               nodes: [
-                // Duplicate across pages due to concurrent update should be deduplicated
+                { id: 'p-1', name: 'Alpha' },
                 { id: 'p-2', name: 'Operations software' },
-                { id: 'p-3', name: 'ZPPT - Neutronics' },
-                { id: 'p-4', name: 'ZPPT - DOE Authorization' },
               ],
-              pageInfo: { hasNextPage: false, endCursor: null },
+              pageInfo: { hasNextPage: true, endCursor: 'cursor-p1' },
             },
           }),
         );
-      },
-    );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          projects: {
+            nodes: [
+              // Duplicate across pages due to concurrent update should be deduplicated
+              { id: 'p-2', name: 'Operations software' },
+              { id: 'p-3', name: 'ZPPT - Neutronics' },
+              { id: 'p-4', name: 'ZPPT - DOE Authorization' },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }),
+      );
+    });
 
-    const projects = await fetchProjects('tok');
+    const projects = await fetchProjects();
     expect(calls).toHaveLength(2);
     expect(calls[0]?.query).toContain('first: 250');
     expect(calls[0]?.variables).toEqual({ after: null });
@@ -2845,84 +2812,82 @@ describe('pagination for projects, project issues, and feedback target', () => {
       }),
     );
 
-    const projects = await fetchProjects('tok');
+    const projects = await fetchProjects();
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
     expect(projects.map((p) => p.name)).toEqual(['Beta', 'Zeta']);
   });
 
   it('fetchIssues paginates active and completed project issues when hasNextPage is true', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        if (body.query.includes('doneIssues:')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                name: 'Big Project',
-                startDate: null,
-                targetDate: '2026-12-31',
-                projectMilestones: { nodes: [] },
-                issues: {
-                  nodes: [makeIssueNode({ id: 'a-1', identifier: 'BIG-1', title: 'Active 1' })],
-                  pageInfo: { hasNextPage: true, endCursor: 'act-cursor-1' },
-                },
-                doneIssues: {
-                  nodes: [
-                    makeIssueNode({
-                      id: 'd-1',
-                      identifier: 'BIG-10',
-                      title: 'Done 1',
-                      state: { name: 'Done', type: 'completed' },
-                      completedAt: '2026-11-01T00:00:00Z',
-                    }),
-                  ],
-                  pageInfo: { hasNextPage: true, endCursor: 'done-cursor-1' },
-                },
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      if (body.query.includes('doneIssues:')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              name: 'Big Project',
+              startDate: null,
+              targetDate: '2026-12-31',
+              projectMilestones: { nodes: [] },
+              issues: {
+                nodes: [makeIssueNode({ id: 'a-1', identifier: 'BIG-1', title: 'Active 1' })],
+                pageInfo: { hasNextPage: true, endCursor: 'act-cursor-1' },
               },
-            }),
-          );
-        }
-        if (body.query.includes('completedAt: { null: true }')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                issues: {
-                  nodes: [
-                    makeIssueNode({ id: 'a-1', identifier: 'BIG-1', title: 'Active 1' }),
-                    makeIssueNode({ id: 'a-2', identifier: 'BIG-2', title: 'Active 2' }),
-                  ],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
+              doneIssues: {
+                nodes: [
+                  makeIssueNode({
+                    id: 'd-1',
+                    identifier: 'BIG-10',
+                    title: 'Done 1',
+                    state: { name: 'Done', type: 'completed' },
+                    completedAt: '2026-11-01T00:00:00Z',
+                  }),
+                ],
+                pageInfo: { hasNextPage: true, endCursor: 'done-cursor-1' },
               },
-            }),
-          );
-        }
-        if (body.query.includes('completedAt: { null: false }')) {
-          return Promise.resolve(
-            jsonResponse({
-              project: {
-                issues: {
-                  nodes: [
-                    makeIssueNode({
-                      id: 'd-2',
-                      identifier: 'BIG-11',
-                      title: 'Done 2',
-                      state: { name: 'Done', type: 'completed' },
-                      completedAt: '2026-11-02T00:00:00Z',
-                    }),
-                  ],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
+            },
+          }),
+        );
+      }
+      if (body.query.includes('completedAt: { null: true }')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              issues: {
+                nodes: [
+                  makeIssueNode({ id: 'a-1', identifier: 'BIG-1', title: 'Active 1' }),
+                  makeIssueNode({ id: 'a-2', identifier: 'BIG-2', title: 'Active 2' }),
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
               },
-            }),
-          );
-        }
-        return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
-      },
-    );
+            },
+          }),
+        );
+      }
+      if (body.query.includes('completedAt: { null: false }')) {
+        return Promise.resolve(
+          jsonResponse({
+            project: {
+              issues: {
+                nodes: [
+                  makeIssueNode({
+                    id: 'd-2',
+                    identifier: 'BIG-11',
+                    title: 'Done 2',
+                    state: { name: 'Done', type: 'completed' },
+                    completedAt: '2026-11-02T00:00:00Z',
+                  }),
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
+    });
 
-    const result = await fetchIssues('tok', 'proj-big');
+    const result = await fetchIssues('proj-big');
     expect(result.tasks.map((t) => t.id)).toEqual(['BIG-1', 'BIG-10', 'BIG-11', 'BIG-2']);
     expect(calls.some((c) => c.variables?.['after'] === 'act-cursor-1')).toBe(true);
     expect(calls.some((c) => c.variables?.['after'] === 'done-cursor-1')).toBe(true);
@@ -2930,43 +2895,41 @@ describe('pagination for projects, project issues, and feedback target', () => {
 
   it('resolveFeedbackTarget paginates projects when GanttSmart is beyond the first page', async () => {
     const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
-    linearRequestMock.mockImplementation(
-      (_token: string, body: { query: string; variables?: Record<string, unknown> }) => {
-        calls.push(body);
-        if (body.query.includes('FeedbackTarget')) {
-          return Promise.resolve(
-            jsonResponse({
-              projects: {
-                nodes: [{ id: 'proj-other', name: 'Other', url: null, slugId: 'other', teams: { nodes: [] } }],
-                pageInfo: { hasNextPage: true, endCursor: 'fb-cursor-1' },
-              },
-              teams: { nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }] },
-              issueLabels: {
-                nodes: [{ id: 'lbl-feat', name: 'Feature', isGroup: false, team: { id: 'team-it' } }],
-              },
-            }),
-          );
-        }
+    linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+      calls.push(body);
+      if (body.query.includes('FeedbackTarget')) {
         return Promise.resolve(
           jsonResponse({
             projects: {
-              nodes: [
-                {
-                  id: 'proj-gs',
-                  name: 'GanttSmart',
-                  url: 'https://linear.app/bluecoreenergy/project/ganttsmart-5114378da6de',
-                  slugId: '5114378da6de',
-                  teams: { nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }] },
-                },
-              ],
-              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ id: 'proj-other', name: 'Other', url: null, slugId: 'other', teams: { nodes: [] } }],
+              pageInfo: { hasNextPage: true, endCursor: 'fb-cursor-1' },
+            },
+            teams: { nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }] },
+            issueLabels: {
+              nodes: [{ id: 'lbl-feat', name: 'Feature', isGroup: false, team: { id: 'team-it' } }],
             },
           }),
         );
-      },
-    );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          projects: {
+            nodes: [
+              {
+                id: 'proj-gs',
+                name: 'GanttSmart',
+                url: 'https://linear.app/bluecoreenergy/project/ganttsmart-5114378da6de',
+                slugId: '5114378da6de',
+                teams: { nodes: [{ id: 'team-it', key: 'IT', name: 'IT' }] },
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }),
+      );
+    });
 
-    const target = await resolveFeedbackTarget('tok');
+    const target = await resolveFeedbackTarget();
     expect(calls).toHaveLength(2);
     expect(calls[1]?.query).toContain('FeedbackProjectsPage');
     expect(calls[1]?.variables).toEqual({ after: 'fb-cursor-1' });
@@ -3050,10 +3013,10 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    const result = await fetchIssueByIdentifier('tok', ' ext-42 ', 'proj-local');
+    const result = await fetchIssueByIdentifier(' ext-42 ', 'proj-local');
 
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
-    expect(linearRequestMock.mock.calls[0]?.[1].variables).toEqual({ identifier: 'EXT-42' });
+    expect(linearRequestMock.mock.calls[0]?.[0].variables).toEqual({ identifier: 'EXT-42' });
     expect(result.task).toEqual({
       id: 'EXT-42',
       uuid: 'ext-uuid-1',
@@ -3130,7 +3093,7 @@ describe('fetchIssueByIdentifier', () => {
     const today = new Date();
     const todayStr = `${String(today.getFullYear())}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-    const result = await fetchIssueByIdentifier('tok', 'EXT-42', 'proj-local');
+    const result = await fetchIssueByIdentifier('EXT-42', 'proj-local');
     expect(result.task.due).toBe(todayStr);
     expect(result.task.isExternal).toBe(true);
     expect(result.task.isDueImplicit).toBe(true);
@@ -3161,7 +3124,7 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    const result = await fetchIssueByIdentifier('tok', 'loc-7', 'proj-local');
+    const result = await fetchIssueByIdentifier('loc-7', 'proj-local');
     expect(result.task.isExternal).toBeUndefined();
     expect(result.task.isUnscheduledExternal).toBeUndefined();
     expect(result.task.projectId).toBe('proj-local');
@@ -3177,7 +3140,7 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    await expect(fetchIssueByIdentifier('tok', 'eng-999', 'proj-local')).rejects.toThrow('Issue ENG-999 not found');
+    await expect(fetchIssueByIdentifier('eng-999', 'proj-local')).rejects.toThrow('Issue ENG-999 not found');
   });
 
   it('throws a friendly error when the issue is in a canceled or duplicate state', async () => {
@@ -3191,7 +3154,7 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    await expect(fetchIssueByIdentifier('tok', 'EXT-88', 'proj-local')).rejects.toThrow(
+    await expect(fetchIssueByIdentifier('EXT-88', 'proj-local')).rejects.toThrow(
       'Issue EXT-88 is canceled or duplicate',
     );
   });
@@ -3204,7 +3167,7 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    await expect(fetchIssueByIdentifier('tok', 'ENG-1', 'proj-local')).rejects.toThrow(
+    await expect(fetchIssueByIdentifier('ENG-1', 'proj-local')).rejects.toThrow(
       'Linear authentication expired. Please reconnect.',
     );
   });
@@ -3226,7 +3189,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
 
   describe('Query 2 null safety, batching, pagination, and warning surfacing', () => {
     it('skips null rel.relatedIssue without discarding remaining relations or children', async () => {
-      linearRequestMock.mockImplementation((_tok: string, body: { query: string }) => {
+      linearRequestMock.mockImplementation((body: { query: string }) => {
         if (body.query.includes('project(id:')) {
           return Promise.resolve(
             jsonResponse({
@@ -3276,7 +3239,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
         );
       });
 
-      const res = await fetchIssues('tok', 'proj-1');
+      const res = await fetchIssues('proj-1');
       expect(res.warnings).toEqual([]);
       expect(res.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual(['ENG-2']);
       expect(res.tasks.find((t) => t.id === 'ENG-1')?.totalChildren).toBe(1);
@@ -3289,102 +3252,100 @@ describe('IT-196 Linear GraphQL hardening', () => {
       const query2Batches: string[][] = [];
       let query2Text = '';
 
-      linearRequestMock.mockImplementation(
-        (_tok: string, body: { query: string; variables?: Record<string, unknown> }) => {
-          if (body.query.includes('project(id:')) {
-            return Promise.resolve(
-              jsonResponse({
-                project: {
-                  name: 'Large Proj',
-                  startDate: null,
-                  targetDate: '2026-12-31',
-                  projectMilestones: { nodes: [] },
-                  issues: { nodes },
-                  doneIssues: { nodes: [] },
-                },
-              }),
-            );
-          }
-          if (body.query.includes('ScheduleComments')) {
-            return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
-          }
-          if (body.query.includes('IssueRelationsPage')) {
-            expect(body.variables).toEqual({ id: 'u-0', after: 'rel-cur-1' });
-            return Promise.resolve(
-              jsonResponse({
-                issue: {
-                  relations: {
-                    nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-3' } }],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                  },
-                },
-              }),
-            );
-          }
-          if (body.query.includes('IssueChildrenPage')) {
-            expect(body.variables).toEqual({ id: 'u-0', after: 'ch-cur-1' });
-            return Promise.resolve(
-              jsonResponse({
-                issue: {
-                  children: {
-                    nodes: [
-                      // Duplicate c-1 across page boundary should deduplicate
-                      { id: 'c-1', completedAt: null, canceledAt: null, state: { name: 'Todo', type: 'unstarted' } },
-                      {
-                        id: 'c-2',
-                        completedAt: '2026-11-01T00:00:00Z',
-                        canceledAt: null,
-                        state: { name: 'Done', type: 'completed' },
-                      },
-                    ],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                  },
-                },
-              }),
-            );
-          }
-          query2Text = body.query;
-          const ids = (body.variables?.['ids'] as string[] | undefined) ?? [];
-          query2Batches.push(ids);
+      linearRequestMock.mockImplementation((body: { query: string; variables?: Record<string, unknown> }) => {
+        if (body.query.includes('project(id:')) {
           return Promise.resolve(
             jsonResponse({
-              issues: {
-                nodes: ids.map((id) => {
-                  const num = Number(id.slice(2)) + 1;
-                  return id === 'u-0'
-                    ? {
-                        id,
-                        identifier: 'ENG-1',
-                        relations: {
-                          nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-2' } }],
-                          pageInfo: { hasNextPage: true, endCursor: 'rel-cur-1' },
-                        },
-                        children: {
-                          nodes: [
-                            {
-                              id: 'c-1',
-                              completedAt: null,
-                              canceledAt: null,
-                              state: { name: 'Todo', type: 'unstarted' },
-                            },
-                          ],
-                          pageInfo: { hasNextPage: true, endCursor: 'ch-cur-1' },
-                        },
-                      }
-                    : {
-                        id,
-                        identifier: `ENG-${String(num)}`,
-                        relations: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-                        children: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-                      };
-                }),
+              project: {
+                name: 'Large Proj',
+                startDate: null,
+                targetDate: '2026-12-31',
+                projectMilestones: { nodes: [] },
+                issues: { nodes },
+                doneIssues: { nodes: [] },
               },
             }),
           );
-        },
-      );
+        }
+        if (body.query.includes('ScheduleComments')) {
+          return Promise.resolve(jsonResponse({ issues: { nodes: [] } }));
+        }
+        if (body.query.includes('IssueRelationsPage')) {
+          expect(body.variables).toEqual({ id: 'u-0', after: 'rel-cur-1' });
+          return Promise.resolve(
+            jsonResponse({
+              issue: {
+                relations: {
+                  nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-3' } }],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            }),
+          );
+        }
+        if (body.query.includes('IssueChildrenPage')) {
+          expect(body.variables).toEqual({ id: 'u-0', after: 'ch-cur-1' });
+          return Promise.resolve(
+            jsonResponse({
+              issue: {
+                children: {
+                  nodes: [
+                    // Duplicate c-1 across page boundary should deduplicate
+                    { id: 'c-1', completedAt: null, canceledAt: null, state: { name: 'Todo', type: 'unstarted' } },
+                    {
+                      id: 'c-2',
+                      completedAt: '2026-11-01T00:00:00Z',
+                      canceledAt: null,
+                      state: { name: 'Done', type: 'completed' },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            }),
+          );
+        }
+        query2Text = body.query;
+        const ids = (body.variables?.['ids'] as string[] | undefined) ?? [];
+        query2Batches.push(ids);
+        return Promise.resolve(
+          jsonResponse({
+            issues: {
+              nodes: ids.map((id) => {
+                const num = Number(id.slice(2)) + 1;
+                return id === 'u-0'
+                  ? {
+                      id,
+                      identifier: 'ENG-1',
+                      relations: {
+                        nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ENG-2' } }],
+                        pageInfo: { hasNextPage: true, endCursor: 'rel-cur-1' },
+                      },
+                      children: {
+                        nodes: [
+                          {
+                            id: 'c-1',
+                            completedAt: null,
+                            canceledAt: null,
+                            state: { name: 'Todo', type: 'unstarted' },
+                          },
+                        ],
+                        pageInfo: { hasNextPage: true, endCursor: 'ch-cur-1' },
+                      },
+                    }
+                  : {
+                      id,
+                      identifier: `ENG-${String(num)}`,
+                      relations: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+                      children: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+                    };
+              }),
+            },
+          }),
+        );
+      });
 
-      const res = await fetchIssues('tok', 'proj-1');
+      const res = await fetchIssues('proj-1');
       expect(ISSUE_DETAILS_BATCH_SIZE).toBe(25);
       expect(query2Batches).toHaveLength(2);
       expect(query2Batches[0]).toHaveLength(25);
@@ -3406,7 +3367,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
       const onWarning = vi.fn();
 
       // Case 1: Query 2 and ScheduleComments fail
-      linearRequestMock.mockImplementation((_tok: string, body: { query: string }) => {
+      linearRequestMock.mockImplementation((body: { query: string }) => {
         if (body.query.includes('project(id:')) {
           return Promise.resolve(
             jsonResponse({
@@ -3424,7 +3385,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
         return Promise.reject(new Error('HTTP 400'));
       });
 
-      const res1 = await fetchIssues('tok', 'proj-1', { onWarning });
+      const res1 = await fetchIssues('proj-1', { onWarning });
       expect(res1.tasks).toHaveLength(1);
       expect(res1.warnings).toHaveLength(2);
       expect(res1.warnings[0]).toMatch(/dependencies and sub-issue progress/i);
@@ -3433,7 +3394,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
 
       // Case 2: ExternalProjectMilestones fails
       linearRequestMock.mockReset();
-      linearRequestMock.mockImplementation((_tok: string, body: { query: string }) => {
+      linearRequestMock.mockImplementation((body: { query: string }) => {
         if (body.query.includes('project(id:')) {
           return Promise.resolve(
             jsonResponse({
@@ -3484,7 +3445,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
         );
       });
 
-      const res2 = await fetchIssues('tok', 'proj-1');
+      const res2 = await fetchIssues('proj-1');
       expect(res2.warnings).toHaveLength(1);
       expect(res2.warnings[0]).toMatch(/external project milestones/i);
       warnSpy.mockRestore();
@@ -3499,7 +3460,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      await expect(testAuth('tok')).resolves.toEqual({ id: 'u-1', name: 'Alice' });
+      await expect(testAuth()).resolves.toEqual({ id: 'u-1', name: 'Alice' });
 
       linearRequestMock.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: null }), {
@@ -3507,7 +3468,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      await expect(testAuth('tok')).rejects.toThrow('Invalid GraphQL response');
+      await expect(testAuth()).rejects.toThrow('Invalid GraphQL response');
 
       linearRequestMock.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'not-an-object' }), {
@@ -3515,7 +3476,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      await expect(testAuth('tok')).rejects.toThrow('Invalid GraphQL response');
+      await expect(testAuth()).rejects.toThrow('Invalid GraphQL response');
     });
 
     it('parses integer and HTTP-date Retry-After headers clamped to [1s, 30s] with jitter', () => {
@@ -3547,7 +3508,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
         .mockResolvedValueOnce(new Response('Too Many Requests', { status: 429, headers: { 'retry-after': '999' } }))
         .mockResolvedValueOnce(jsonResponse({ viewer: { id: 'u-1', name: 'Alice' } }));
 
-      const promise = testAuth('tok');
+      const promise = testAuth();
       await vi.advanceTimersByTimeAsync(1_000);
       await vi.advanceTimersByTimeAsync(30_000);
       await expect(promise).resolves.toEqual({ id: 'u-1', name: 'Alice' });
@@ -3557,7 +3518,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
     it('disables retries on non-idempotent create* mutations (commentCreate, issueRelationCreate, issueCreate, entityExternalLinkCreate)', async () => {
       // 1. issueRelationCreate
       linearRequestMock.mockRejectedValueOnce(new TypeError('Load failed'));
-      await expect(createIssueRelation('tok', 'i-1', 'i-2')).rejects.toThrow('Load failed');
+      await expect(createIssueRelation('i-1', 'i-2')).rejects.toThrow('Load failed');
       expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
       // 2. issueCreate (createFeedbackIssue)
@@ -3582,16 +3543,16 @@ describe('IT-196 Linear GraphQL hardening', () => {
           }),
         )
         .mockResolvedValueOnce(new Response('Server Error', { status: 503 }));
-      await expect(
-        createFeedbackIssue({ apiKey: 'tok', type: 'bug', title: 'Bug', description: 'Details' }),
-      ).rejects.toThrow('Linear API error (503)');
+      await expect(createFeedbackIssue({ type: 'bug', title: 'Bug', description: 'Details' })).rejects.toThrow(
+        'Linear API error (503)',
+      );
       expect(linearRequestMock).toHaveBeenCalledTimes(2); // 1 resolveFeedbackTarget + 1 non-retried issueCreate
 
       // 3. entityExternalLinkCreate
       linearRequestMock.mockReset();
       linearRequestMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await expect(
-        createEntityExternalLink('tok', { kind: 'project', id: 'p-1' }, 'https://example.com', {
+        createEntityExternalLink({ kind: 'project', id: 'p-1' }, 'https://example.com', {
           existingLinks: [],
           projectUrl: 'https://linear.app/p-1',
         }),
@@ -3606,7 +3567,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           jsonResponse({ issue: { description: null, dueDate: null, updatedAt: null, comments: { nodes: [] } } }),
         )
         .mockResolvedValueOnce(new Response('Server Error', { status: 502 }));
-      const pComment = updateIssueStartDate('tok', 'i-1', '2026-12-01');
+      const pComment = updateIssueStartDate('i-1', '2026-12-01');
       const caught = pComment.then(
         () => null,
         (e: unknown) => e,
@@ -3622,7 +3583,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
   describe('Mutation success checks and removeIssueRelation hardening', () => {
     it('throws when success === false on writeIssueSchedule dueDate updates and updateMilestoneTargetDate', async () => {
       vi.useFakeTimers();
-      linearRequestMock.mockImplementation((_tok: string, body: { query: string }) => {
+      linearRequestMock.mockImplementation((body: { query: string }) => {
         if (body.query.includes('IssueSchedule')) {
           return Promise.resolve(
             jsonResponse({ issue: { description: null, dueDate: '2026-12-10', comments: { nodes: [] } } }),
@@ -3637,7 +3598,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
         return Promise.resolve(jsonResponse({}));
       });
 
-      const pDue = updateIssueDueDate('tok', 'i-1', '2026-12-20');
+      const pDue = updateIssueDueDate('i-1', '2026-12-20');
       const pDueErr = pDue.then(
         () => null,
         (e: unknown) => e,
@@ -3645,7 +3606,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
       await vi.advanceTimersByTimeAsync(350);
       expect(((await pDueErr) as Error).message).toContain('due date update');
 
-      const pClearDue = updateIssueDueDate('tok', 'i-1', null);
+      const pClearDue = updateIssueDueDate('i-1', null);
       const pClearErr = pClearDue.then(
         () => null,
         (e: unknown) => e,
@@ -3653,7 +3614,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
       await vi.advanceTimersByTimeAsync(350);
       expect(((await pClearErr) as Error).message).toContain('due date update');
 
-      const pMs = updateMilestoneTargetDate('tok', 'ms-1', '2026-12-20');
+      const pMs = updateMilestoneTargetDate('ms-1', '2026-12-20');
       const pMsErr = pMs.then(
         () => null,
         (e: unknown) => e,
@@ -3664,11 +3625,11 @@ describe('IT-196 Linear GraphQL hardening', () => {
 
     it('throws when success === false on createIssueRelation and removeIssueRelation, guards null issue/relatedIssue, and paginates relations', async () => {
       linearRequestMock.mockResolvedValueOnce(jsonResponse({ issueRelationCreate: { success: false } }));
-      await expect(createIssueRelation('tok', 'i-1', 'i-2')).rejects.toThrow('issue relation creation');
+      await expect(createIssueRelation('i-1', 'i-2')).rejects.toThrow('issue relation creation');
 
       // Null data.issue returns cleanly
       linearRequestMock.mockResolvedValueOnce(jsonResponse({ issue: null }));
-      await expect(removeIssueRelation('tok', 'i-1', 'i-2')).resolves.toBeUndefined();
+      await expect(removeIssueRelation('i-1', 'i-2')).resolves.toBeUndefined();
       expect(linearRequestMock).toHaveBeenCalledTimes(2);
 
       // Paginates relations, skips null relatedIssue, deletes match on page 2, and checks success === false
@@ -3696,17 +3657,17 @@ describe('IT-196 Linear GraphQL hardening', () => {
         )
         .mockResolvedValueOnce(jsonResponse({ issueRelationDelete: { success: false } }));
 
-      await expect(removeIssueRelation('tok', 'i-1', 'i-2')).rejects.toThrow('issue relation deletion');
+      await expect(removeIssueRelation('i-1', 'i-2')).rejects.toThrow('issue relation deletion');
       expect(linearRequestMock).toHaveBeenCalledTimes(3);
-      expect(linearRequestMock.mock.calls[1]?.[1].variables).toEqual({ id: 'i-1', after: 'cur-1' });
-      expect(linearRequestMock.mock.calls[2]?.[1].variables).toEqual({ id: 'rel-match' });
+      expect(linearRequestMock.mock.calls[1]?.[0].variables).toEqual({ id: 'i-1', after: 'cur-1' });
+      expect(linearRequestMock.mock.calls[2]?.[0].variables).toEqual({ id: 'rel-match' });
     });
   });
 
   describe('Unified debouncing, schedule block blank lines, fenced code blocks, and calendar date validation', () => {
     it('unifies project:${id} and initiative:${id} debounce keys and merges pending partial patches', async () => {
       vi.useFakeTimers();
-      linearRequestMock.mockImplementation((_tok: string, body: { query: string }) => {
+      linearRequestMock.mockImplementation((body: { query: string }) => {
         if (body.query.includes('ProjectSchedule')) {
           return Promise.resolve(jsonResponse({ project: { startDate: '2026-01-01', targetDate: '2026-12-31' } }));
         }
@@ -3718,16 +3679,16 @@ describe('IT-196 Linear GraphQL hardening', () => {
         return Promise.resolve(jsonResponse({ projectUpdate: { success: true }, initiativeUpdate: { success: true } }));
       });
 
-      const p1 = updateProjectSchedule('tok', 'p-1', { startDate: '2026-04-01' });
+      const p1 = updateProjectSchedule('p-1', { startDate: '2026-04-01' });
       const p1Assertion = expect(p1).rejects.toBeInstanceOf(DebounceCancelled);
       await vi.advanceTimersByTimeAsync(100);
-      const p2 = updateProjectSchedule('tok', 'p-1', { targetDate: '2026-09-01' });
+      const p2 = updateProjectSchedule('p-1', { targetDate: '2026-09-01' });
       await p1Assertion;
       await vi.advanceTimersByTimeAsync(350);
       await p2;
 
-      const projUpdateCall = linearRequestMock.mock.calls.find((c) => c[1].query.includes('projectUpdate'));
-      expect(projUpdateCall?.[1].variables?.['input']).toEqual({
+      const projUpdateCall = linearRequestMock.mock.calls.find((c) => c[0].query.includes('projectUpdate'));
+      expect(projUpdateCall?.[0].variables?.['input']).toEqual({
         startDate: '2026-04-01',
         startDateResolution: null,
         targetDate: '2026-09-01',
@@ -3735,16 +3696,16 @@ describe('IT-196 Linear GraphQL hardening', () => {
       });
 
       linearRequestMock.mockClear();
-      const i1 = updateInitiativeSchedule('tok', 'init-1', { startDate: '2026-02-01' });
+      const i1 = updateInitiativeSchedule('init-1', { startDate: '2026-02-01' });
       const i1Assertion = expect(i1).rejects.toBeInstanceOf(DebounceCancelled);
       await vi.advanceTimersByTimeAsync(100);
-      const i2 = updateInitiativeSchedule('tok', 'init-1', { targetDate: '2027-06-30' });
+      const i2 = updateInitiativeSchedule('init-1', { targetDate: '2027-06-30' });
       await i1Assertion;
       await vi.advanceTimersByTimeAsync(350);
       await i2;
 
-      const initUpdateCall = linearRequestMock.mock.calls.find((c) => c[1].query.includes('initiativeUpdate'));
-      expect(initUpdateCall?.[1].variables?.['input']).toMatchObject({
+      const initUpdateCall = linearRequestMock.mock.calls.find((c) => c[0].query.includes('initiativeUpdate'));
+      expect(initUpdateCall?.[0].variables?.['input']).toMatchObject({
         targetDate: '2027-06-30',
         targetDateResolution: null,
         content: 'Notes\n\n**GanttSmart Schedule**\nstart: 2026-02-01',

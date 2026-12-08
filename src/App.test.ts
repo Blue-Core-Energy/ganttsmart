@@ -8,20 +8,22 @@ const { authState } = vi.hoisted(() => {
   const authState = {
     user: null,
     loading: false,
-    linearToken: null,
+    linearConnected: false,
     linearError: null,
     signedOutMessage: null as string | null,
     connectLinear: vi.fn(),
     signOut: vi.fn(),
-    refreshLinearToken: vi.fn(),
+    refreshLinearConnection: vi.fn(),
     disconnectLinear: vi.fn(),
   };
 
   return { authState };
 });
 
-vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => authState,
+vi.mock('@/backend', () => ({
+  backend: {
+    useAuth: () => authState,
+  },
 }));
 
 describe('App', () => {
