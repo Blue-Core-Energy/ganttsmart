@@ -140,7 +140,7 @@ export function gqlIssue(issue: GqlIssueInput) {
     id: issue.id,
     identifier: issue.identifier,
     title: issue.title,
-    description: issue.description ?? '',
+    description: issue.description !== undefined ? issue.description : '',
     dueDate: issue.dueDate ?? null,
     url: issue.url ?? `https://linear.app/bluecoreenergy/issue/${issue.identifier}`,
     priority: issue.priority ?? 2,
