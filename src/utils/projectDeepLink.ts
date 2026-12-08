@@ -14,9 +14,7 @@ export function readProjectParam(search: string): string | null {
 
 /** Build a full deep-link URL `${origin}/app?project=<id>`. */
 export function buildProjectDeepLink(origin: string, projectId: string): string {
-  const url = new URL('/app', origin);
-  url.searchParams.set(PROJECT_QUERY_PARAM, projectId);
-  return url.toString();
+  return buildEntityDeepLink(origin, { kind: 'project', id: projectId });
 }
 
 /** Build a full deep-link URL `${origin}/app?initiative=<id>` or `${origin}/app?project=<id>`. */

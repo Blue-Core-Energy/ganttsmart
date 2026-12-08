@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv } from '../app.js';
-import { LinearReauthRequired, type LinearOAuth } from '../linear/oauth.js';
+import { LinearReauthRequired, OAUTH_ERROR_CODE_RE, type LinearOAuth } from '../linear/oauth.js';
 import { createRateLimiter, type RateLimitOptions } from '../linear/rateLimit.js';
 import type { TokenService } from '../linear/tokens.js';
 import { describeError, log } from '../log.js';
@@ -57,7 +57,7 @@ function safeEqual(a: string, b: string): boolean {
 
 /** Linear's OAuth error code if it looks like one, so arbitrary text is never put in a redirect. */
 function oauthErrorCode(error: string): string {
-  return /^[a-z_]{1,64}$/.test(error) ? error : 'oauth_error';
+  return OAUTH_ERROR_CODE_RE.test(error) ? error : 'oauth_error';
 }
 
 /**
