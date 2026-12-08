@@ -347,7 +347,7 @@ Given `(activeScope, initiativesById, projectsById, tasksByProjectId, expandedRo
     - `'initiative'`: fixed `InitiativeStatus` options (`Proposed`, `Planned`, `Active`, `Completed`, `Canceled`) → `updateInitiativeStatus`.
   - **Inline Priority (`priority` cell):** Enabled across all three row kinds via `CellMenu` (`updateIssuePriority` / `updateProjectPriority` / `updateInitiativePriority`).
   - **Inline Start / Due / Duration:** Reuses `SingleDatePicker`, `DueDatePicker`, and numeric `Nd` editor, routing saves to the node's schedule mutator. `'issue'` rows compute and edit `Nd` in workdays (`addWorkdaysInclusive`); `'project'` and `'initiative'` rows compute and edit `Nd` in **calendar days** (`addDays(start, n - 1)`).
-  - **Dependency cells (`blockedBy` / `blocks`) & bar connection dots:** Enabled for `'issue'` rows only (`kind === 'issue' && !isExternalReadOnly && !row.isExternal`); hidden / `—` on `'project'` and `'initiative'` rows since Linear relations exist only between issues (`data-non-issue-bar="true"` excludes non-issue bars from arrow drop targets).
+  - **Dependency cells (`blockedBy` / `blocks`) & bar connection dots:** Enabled for `'issue'` rows only (`kind === 'issue' && !isExternalReadOnly && !row.isExternal`); hidden / `—` on `'project'` and `'initiative'` rows because GanttSmart does not yet model Linear's project dependencies (`projectRelations`) — tracked in `IT-225`–`IT-231`. Initiatives have no relation API at all (`data-non-issue-bar="true"` excludes non-issue bars from arrow drop targets).
 - **Undo (`Ctrl+Z`):** `mutateNodeField` mirrors `mutateTaskField` with optimistic apply, rollback, and `UndoCommand` support across all three kinds.
 
 ### 6.2 `DetailPanel.tsx` & `detailPanelStore.ts`
