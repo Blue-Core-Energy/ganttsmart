@@ -16,7 +16,7 @@ import {
   reconcileFiltersWithVisibleColumns,
   type ColumnKey,
 } from './scheduleColumns';
-import type { Filters } from '@/types';
+import { makeFilters } from '@/test/factories';
 
 describe('column definitions', () => {
   it('gives every column a minimum no larger than its default', () => {
@@ -527,14 +527,14 @@ describe('computeStickyColumnOffsets', () => {
 });
 
 describe('reconcileFiltersWithVisibleColumns', () => {
-  const baseFilters: Filters = {
+  const baseFilters = makeFilters({
     search: 'manifold',
     assignee: 'Alice',
     status: 'In Progress',
     dateFrom: '2026-05-01',
     dateTo: '2026-05-15',
     showCompleted: false,
-  };
+  });
 
   it('keeps all filters when all filterable columns are visible', () => {
     const visible: ColumnKey[] = ['id', 'task', 'assignee', 'status', 'start', 'due'];

@@ -1,30 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Task } from '@/types';
+import { makeTask } from '@/test/factories';
 import { filterActiveTasks, isIgnoredIssueState, isIgnoredTask } from './issues';
-
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample task',
-    description: '',
-    due: '2026-11-20',
-    startDate: null,
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
 
 describe('isIgnoredIssueState', () => {
   it('ignores issues with canceledAt timestamp set', () => {

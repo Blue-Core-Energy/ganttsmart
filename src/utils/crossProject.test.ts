@@ -1,41 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Filters, Task } from '@/types';
+import { makeFilters, makeTask as buildTask } from '@/test/factories';
+import type { Task } from '@/types';
 import { filterExternalTasks, mergeTasksWithExternalOrder, pruneUnlinkedExternalTasks } from './crossProject';
 
-function makeTask(overrides: Partial<Task> & { id: string }): Task {
-  return {
-    uuid: overrides.uuid ?? `uuid-${overrides.id}`,
-    title: `Task ${overrides.id}`,
-    description: '',
-    due: '2026-05-10',
-    startDate: null,
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: `https://linear.app/test/issue/${overrides.id}`,
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
+const makeTask = (overrides: Partial<Task> & { id: string }): Task =>
+  buildTask({ due: '2026-05-10', startDate: null, ...overrides });
 
-function defaultFilters(overrides: Partial<Filters> = {}): Filters {
-  return {
-    assignee: '',
-    status: '',
-    search: '',
-    dateFrom: '',
-    dateTo: '',
-    showCompleted: true,
-    ...overrides,
-  };
-}
+const defaultFilters = makeFilters;
 
 describe('mergeTasksWithExternalOrder', () => {
   it('keeps primary project tasks first and groups external tasks by project sorted alphabetically', () => {

@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeInitiative, makeProject } from '@/test/factories';
 import type { InitiativeNode, ProjectNode } from '@/types';
 import Header from './Header';
 import { exportAsPng, exportAsPdf } from '@/utils/export';
@@ -34,46 +35,25 @@ vi.mock('./FeedbackDialog', () => ({
 }));
 
 const sampleInitiatives: InitiativeNode[] = [
-  {
+  makeInitiative({
     id: 'init-1',
     name: 'Platform Modernization',
-    description: '',
-    content: '',
     url: 'https://linear.app/acme/initiative/init-1',
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
     priorityVal: 1,
     priority: 'Urgent',
-    ownerName: 'Alice',
     ownerId: null,
-    startDate: null,
-    targetDate: null,
-    targetDateResolution: null,
-    parentInitiativeId: null,
-  },
+  }),
 ];
 
 const sampleProjectNodes: ProjectNode[] = [
-  {
+  makeProject({
     id: 'proj-2',
     name: 'Beta Mobile',
-    description: '',
     url: 'https://linear.app/acme/project/proj-2',
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
-    status: 'In Progress',
     statusId: 'stat-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: 'Bob',
     leadId: null,
     initiativeIds: ['init-1'],
-    milestones: [],
-  },
+  }),
 ];
 
 const headerProps = {

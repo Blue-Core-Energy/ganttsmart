@@ -1,31 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Task, WorkflowState } from '@/types';
+import { makeTask } from '@/test/factories';
+import type { WorkflowState } from '@/types';
 import { isTaskDone } from './tasks';
 import { applyWorkflowStateToTask, findWorkflowStateForTask, sortWorkflowStatesForMenu } from './workflowStates';
-
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'IT-86',
-    uuid: 'uuid-86',
-    title: 'Update status dropdown',
-    description: '',
-    due: '2026-11-20',
-    startDate: '2026-11-10',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Andrew Phillips',
-    url: 'https://linear.app/bluecoreenergy/issue/IT-86',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
 
 const fullTeamStates: WorkflowState[] = [
   // Deliberately unsorted with position: 0 across types (as Linear often returns)

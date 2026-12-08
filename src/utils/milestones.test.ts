@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Milestone, Task } from '@/types';
+import { makeMilestone as buildMilestone, makeTask } from '@/test/factories';
+import type { Milestone } from '@/types';
 import {
   assignMilestoneLanes,
   classifyMilestones,
@@ -8,39 +9,8 @@ import {
   MILESTONE_ROW_HEIGHT,
 } from './milestones';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample task',
-    description: '',
-    due: '2026-05-15',
-    startDate: '2026-05-01',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
-
-function makeMilestone(overrides: Partial<Milestone> = {}): Milestone {
-  return {
-    id: 'ms-1',
-    name: 'Beta',
-    targetDate: null,
-    sortOrder: 1,
-    ...overrides,
-  };
-}
+const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
+  buildMilestone({ name: 'Beta', targetDate: null, sortOrder: 1, ...overrides });
 
 describe('milestones layout utilities', () => {
   it('defines MILESTONE_ROW_HEIGHT as a compact height', () => {

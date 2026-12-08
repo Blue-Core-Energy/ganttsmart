@@ -2,42 +2,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeRow as buildRow } from '@/test/factories';
 import type { GanttRowItem, InlineEditHandlers } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
 import GanttRow from './GanttRow';
 
-function makeRow(overrides: Partial<GanttRowItem> = {}): GanttRowItem {
-  return {
-    rowKey: 'ENG-1',
-    kind: 'issue',
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample Task',
-    description: '',
-    startDate: '2026-05-05',
-    due: '2026-05-15',
-    status: 'Todo',
-    statusType: 'unstarted',
-    priorityVal: 2,
-    priority: 'High',
-    assignee: 'Alice',
-    assigneeId: 'user-1',
-    url: 'https://linear.app/test/issue/ENG-1',
-    depth: 0,
-    childCount: 0,
-    isExpandable: false,
-    isExpanded: false,
-    teamId: 'team-1',
-    projectId: 'proj-1',
-    projectName: 'Alpha',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
+const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem =>
+  buildRow({ projectName: 'Alpha', ...overrides });
 
 describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
   let table: HTMLTableElement | null = null;

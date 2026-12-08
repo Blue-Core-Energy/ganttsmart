@@ -1,50 +1,15 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { makeFilters, makeProject } from '@/test/factories';
 import type { ProjectNode } from '@/types';
 import { Avatar } from '@/utils/avatar';
 import FilterBar from './FilterBar';
 import Header from './Header';
 
 const projectNodes: ProjectNode[] = [
-  {
-    id: 'proj-1',
-    name: 'Alpha Platform',
-    description: '',
-    url: '',
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
-    status: 'In Progress',
-    statusId: 's-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: '',
-    leadId: null,
-    initiativeIds: [],
-    milestones: [],
-  },
-  {
-    id: 'proj-2',
-    name: 'Beta Mobile',
-    description: '',
-    url: '',
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
-    status: 'In Progress',
-    statusId: 's-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: '',
-    leadId: null,
-    initiativeIds: [],
-    milestones: [],
-  },
+  makeProject({ id: 'proj-1', name: 'Alpha Platform', url: '', statusId: 's-1', leadName: '', leadId: null }),
+  makeProject({ id: 'proj-2', name: 'Beta Mobile', url: '', statusId: 's-1', leadName: '', leadId: null }),
 ];
 
 const headerProps = {
@@ -83,7 +48,7 @@ describe('FilterBar', () => {
   it('has no project selector', () => {
     const html = renderToStaticMarkup(
       createElement(FilterBar, {
-        filters: { search: '', assignee: '', status: '', dateFrom: '', dateTo: '', showCompleted: true },
+        filters: makeFilters(),
         onFiltersChange: vi.fn(),
       }),
     );

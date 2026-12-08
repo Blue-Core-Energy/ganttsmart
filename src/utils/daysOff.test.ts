@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { makeTask as buildTask } from '@/test/factories';
 import type { DayOff, Task } from '@/types';
 import {
   buildNonWorkSpans,
@@ -11,29 +12,15 @@ import {
   sortDaysOff,
 } from './daysOff';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample task',
-    description: '',
+const makeTask = (overrides: Partial<Task> = {}): Task =>
+  buildTask({
     due: '2026-11-27',
     startDate: '2026-11-23',
-    priorityVal: 2,
-    priority: 'High',
     status: 'In Progress',
     statusType: 'started',
     assignee: 'Sam',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     ...overrides,
-  };
-}
+  });
 
 function entry(overrides: Partial<DayOff> = {}): DayOff {
   return {

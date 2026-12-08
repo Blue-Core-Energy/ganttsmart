@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Filters, InitiativeNode, ProjectNode, Task } from '@/types';
+import { makeFilters, makeInitiative, makeProject, makeTask as buildTask } from '@/test/factories';
+import type { InitiativeNode, Task } from '@/types';
 import {
   buildBreadcrumbSegments,
   buildWorkspaceTreeRows,
@@ -10,80 +11,22 @@ import {
   type LoadedProjectTasks,
 } from './workspaceTree';
 
-const defaultFilters: Filters = {
-  assignee: '',
-  status: '',
-  search: '',
-  dateFrom: '',
-  dateTo: '',
-  showCompleted: true,
-};
+const defaultFilters = makeFilters();
 
-function makeInit(overrides: Partial<InitiativeNode> & { id: string; name: string }): InitiativeNode {
-  return {
-    slugId: overrides.id,
-    description: '',
-    content: '',
-    url: `https://linear.app/test/initiative/${overrides.id}`,
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
-    priorityVal: 2,
-    priority: 'High',
-    ownerName: 'Alice',
-    ownerId: 'user-1',
-    startDate: null,
-    targetDate: null,
-    targetDateResolution: null,
-    parentInitiativeId: null,
-    ...overrides,
-  };
-}
+const makeInit = (overrides: Partial<InitiativeNode> & { id: string; name: string }): InitiativeNode =>
+  makeInitiative(overrides);
 
-function makeProject(overrides: Partial<ProjectNode> & { id: string; name: string }): ProjectNode {
-  return {
-    description: '',
-    url: `https://linear.app/test/project/${overrides.id}`,
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
-    status: 'In Progress',
-    statusId: 'ps-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: 'Bob',
-    leadId: 'user-2',
-    initiativeIds: [],
-    milestones: [],
-    ...overrides,
-  };
-}
-
-function makeTask(overrides: Partial<Task> & { id: string; uuid: string; title: string }): Task {
-  return {
-    description: '',
+const makeTask = (overrides: Partial<Task> & { id: string; uuid: string; title: string }): Task =>
+  buildTask({
     due: '2026-06-15',
     startDate: '2026-06-01',
-    priorityVal: 2,
-    priority: 'High',
     status: 'In Progress',
     statusType: 'started',
-    assignee: 'Alice',
     assigneeId: 'user-1',
-    url: `https://linear.app/test/issue/${overrides.id}`,
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
     projectId: 'proj-1',
     projectName: 'Ops MVP',
     ...overrides,
-  };
-}
+  });
 
 function makeLoaded(tasks: Task[], unscheduledTasks: Task[] = []): LoadedProjectTasks {
   return {

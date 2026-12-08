@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Milestone, ProjectSummary, Task } from '@/types';
+import { makeMilestone as buildMilestone, makeTask } from '@/test/factories';
+import type { Milestone, ProjectSummary } from '@/types';
 import type { ClassifiedMilestone } from './milestones';
 import {
   buildCollapsedProjectHiddenInto,
@@ -8,38 +9,8 @@ import {
   projectBarId,
 } from './projectGroups';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'ENG-1',
-    uuid: 'uuid-1',
-    title: 'Sample Task',
-    description: '',
-    due: '2026-05-15',
-    startDate: '2026-05-05',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'Todo',
-    statusType: 'unstarted',
-    assignee: 'Alice',
-    url: 'https://linear.app/test/issue/ENG-1',
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-    ...overrides,
-  };
-}
-
-function makeMilestone(overrides: Partial<Milestone> = {}): Milestone {
-  return {
-    id: 'ms-1',
-    name: 'Beta Cut',
-    targetDate: '2026-05-20',
-    ...overrides,
-  };
-}
+const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
+  buildMilestone({ name: 'Beta Cut', targetDate: '2026-05-20', ...overrides });
 
 function makeClassifiedMilestone(overrides: Partial<ClassifiedMilestone> = {}): ClassifiedMilestone {
   return {

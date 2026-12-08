@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { InitiativeNode, ProjectNode, Task } from '@/types';
+import {
+  makeInitiative as buildInitiative,
+  makeProject as buildProject,
+  makeTask as buildTask,
+} from '@/test/factories';
 import {
   closeDetailPanel,
   mountDetailPanelHost,
@@ -15,71 +19,22 @@ import {
   registerMilestonePanelHandlers,
 } from './milestonePanelStore';
 
-function makeTask(id: string): Task {
-  return {
-    id,
-    uuid: `uuid-${id}`,
-    title: `Task ${id}`,
-    description: '',
-    due: '2026-06-15',
-    startDate: '2026-06-01',
-    priorityVal: 2,
-    priority: 'High',
-    status: 'In Progress',
-    statusType: 'started',
-    assignee: 'Alice',
-    url: `https://linear.app/team/issue/${id}`,
-    teamId: 'team-1',
-    blocks: [],
-    blockedBy: [],
-    progress: 0,
-    totalChildren: 0,
-    completedChildren: 0,
-  };
-}
+const makeTask = (id: string) =>
+  buildTask({ id, due: '2026-06-15', startDate: '2026-06-01', status: 'In Progress', statusType: 'started' });
 
-function makeProject(id: string): ProjectNode {
-  return {
+const makeProject = (id: string) =>
+  buildProject({
     id,
-    name: `Project ${id}`,
-    description: '',
-    url: `https://linear.app/team/project/${id}`,
-    startDate: null,
-    startDateResolution: null,
-    targetDate: null,
-    targetDateResolution: null,
     status: 'Planned',
     statusId: 'status-1',
     statusType: 'unstarted',
     priorityVal: 3,
     priority: 'Medium',
-    leadName: 'Bob',
     leadId: null,
-    initiativeIds: [],
-    milestones: [],
-  };
-}
+  });
 
-function makeInitiative(id: string): InitiativeNode {
-  return {
-    id,
-    name: `Initiative ${id}`,
-    description: '',
-    content: '',
-    url: `https://linear.app/team/initiative/${id}`,
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
-    priorityVal: 1,
-    priority: 'Urgent',
-    ownerName: 'Carol',
-    ownerId: null,
-    startDate: null,
-    targetDate: null,
-    targetDateResolution: null,
-    parentInitiativeId: null,
-  };
-}
+const makeInitiative = (id: string) =>
+  buildInitiative({ id, priorityVal: 1, priority: 'Urgent', ownerName: 'Carol', ownerId: null });
 
 describe('detailPanelStore', () => {
   const cleanups: Array<() => void> = [];

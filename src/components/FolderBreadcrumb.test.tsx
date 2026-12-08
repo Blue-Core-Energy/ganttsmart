@@ -2,50 +2,15 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeInitiative, makeProject as buildProject } from '@/test/factories';
 import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
 import FolderBreadcrumb from './FolderBreadcrumb';
 
-function makeInit(overrides: Partial<InitiativeNode> & { id: string; name: string }): InitiativeNode {
-  return {
-    slugId: overrides.id,
-    description: '',
-    content: '',
-    url: '',
-    status: 'Active',
-    statusType: 'started',
-    health: 'onTrack',
-    priorityVal: 2,
-    priority: 'High',
-    ownerName: 'Alice',
-    ownerId: 'u-1',
-    startDate: null,
-    targetDate: null,
-    targetDateResolution: null,
-    parentInitiativeId: null,
-    ...overrides,
-  };
-}
+const makeInit = (overrides: Partial<InitiativeNode> & { id: string; name: string }): InitiativeNode =>
+  makeInitiative({ url: '', ownerId: 'u-1', ...overrides });
 
-function makeProject(overrides: Partial<ProjectNode> & { id: string; name: string }): ProjectNode {
-  return {
-    description: '',
-    url: '',
-    startDate: null,
-    startDateResolution: null,
-    targetDate: '2026-09-30',
-    targetDateResolution: null,
-    status: 'In Progress',
-    statusId: 'ps-1',
-    statusType: 'started',
-    priorityVal: 2,
-    priority: 'High',
-    leadName: 'Bob',
-    leadId: 'u-2',
-    initiativeIds: [],
-    milestones: [],
-    ...overrides,
-  };
-}
+const makeProject = (overrides: Partial<ProjectNode> & { id: string; name: string }): ProjectNode =>
+  buildProject({ url: '', targetDate: '2026-09-30', leadId: 'u-2', ...overrides });
 
 describe('FolderBreadcrumb (happy-dom)', () => {
   let container: HTMLDivElement | null = null;

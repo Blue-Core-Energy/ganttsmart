@@ -1,43 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import type { ActiveScope, Filters, InitiativeNode, ProjectNode, Task } from '@/types';
+import { makeFilters, makeInitiative, makeMilestone, makeProject, makeTask } from '@/test/factories';
+import type { ActiveScope, InitiativeNode, ProjectNode, Task } from '@/types';
 import { buildTimeCells } from '@/utils/date';
 import { assignMilestoneLanes, classifyMilestones } from '@/utils/milestones';
 import { computeDepViolations } from '@/utils/tasks';
 import { buildWorkspaceTreeRows, type LoadedProjectTasks } from '@/utils/workspaceTree';
 
-const EMPTY_FILTERS: Filters = {
-  assignee: '',
-  status: '',
-  search: '',
-  dateFrom: '',
-  dateTo: '',
-  showCompleted: true,
-};
+const EMPTY_FILTERS = makeFilters();
 
 function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
   const rootInitId = 'init-root';
   const initiativesById = new Map<string, InitiativeNode>([
     [
       rootInitId,
-      {
+      makeInitiative({
         id: rootInitId,
         name: 'Root Program',
         slugId: 'ROOT',
-        description: '',
-        content: '',
-        status: 'Active',
-        statusType: 'started',
         health: null,
-        priorityVal: 2,
-        priority: 'High',
         startDate: '2026-04-01',
-        targetDate: null,
-        targetDateResolution: null,
-        url: 'https://linear.app/test/initiative/ROOT',
         ownerId: 'u-1',
-        ownerName: 'Alice',
-        parentInitiativeId: null,
-      },
+      }),
     ],
   ]);
 
@@ -49,61 +32,47 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
   const subInitCount = Math.max(1, Math.floor(projectCount / 4));
   for (let s = 0; s < subInitCount; s++) {
     const subId = `sub-${String(s)}`;
-    initiativesById.set(subId, {
-      id: subId,
-      name: `Sub-Initiative ${String(s)}`,
-      slugId: `SUB-${String(s)}`,
-      description: '',
-      content: '',
-      status: 'Active',
-      statusType: 'started',
-      health: null,
-      priorityVal: 2,
-      priority: 'High',
-      startDate: '2026-04-01',
-      targetDate: null,
-      targetDateResolution: null,
-      url: `https://linear.app/test/initiative/${subId}`,
-      ownerId: 'u-1',
-      ownerName: 'Alice',
-      parentInitiativeId: rootInitId,
-    });
+    initiativesById.set(
+      subId,
+      makeInitiative({
+        id: subId,
+        name: `Sub-Initiative ${String(s)}`,
+        slugId: `SUB-${String(s)}`,
+        health: null,
+        startDate: '2026-04-01',
+        ownerId: 'u-1',
+        parentInitiativeId: rootInitId,
+      }),
+    );
     expandedRowKeys.add(`init:${subId}`);
   }
 
   for (let p = 0; p < projectCount; p++) {
     const pid = `proj-${String(p)}`;
     const parentSubId = `sub-${String(p % subInitCount)}`;
-    projectsById.set(pid, {
-      id: pid,
-      name: `Project ${String(p)}`,
-      slugId: `P-${String(p)}`,
-      description: '',
-      status: 'In Progress',
-      statusType: 'started',
-      statusId: 'ps-1',
-      priorityVal: 2,
-      priority: 'High',
-      startDate: '2026-04-01',
-      startDateResolution: null,
-      targetDate: '2026-08-31',
-      targetDateResolution: null,
-      url: `https://linear.app/test/project/${pid}`,
-      leadId: 'u-1',
-      leadName: 'Alice',
-      initiativeIds: [parentSubId],
-      milestones: [
-        {
-          id: `ms-${String(p)}`,
-          name: `Milestone ${String(p)}`,
-          description: '',
-          targetDate: '2026-06-15',
-          sortOrder: p,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-      ],
-    });
+    projectsById.set(
+      pid,
+      makeProject({
+        id: pid,
+        name: `Project ${String(p)}`,
+        slugId: `P-${String(p)}`,
+        startDate: '2026-04-01',
+        targetDate: '2026-08-31',
+        leadId: 'u-1',
+        leadName: 'Alice',
+        initiativeIds: [parentSubId],
+        milestones: [
+          makeMilestone({
+            id: `ms-${String(p)}`,
+            name: `Milestone ${String(p)}`,
+            targetDate: '2026-06-15',
+            sortOrder: p,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+        ],
+      }),
+    );
     expandedRowKeys.add(`init:${parentSubId}/proj:${pid}`);
 
     const tasks: Task[] = [];
@@ -112,29 +81,22 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
       const id = `ENG-${String(idx)}`;
       const nextId = t + 1 < tasksPerProject ? `ENG-${String(idx + 1)}` : null;
       const prevId = t > 0 ? `ENG-${String(idx - 1)}` : null;
-      const task: Task = {
+      const task = makeTask({
         id,
         uuid: `uuid-${String(idx)}`,
         title: `Task ${String(idx)}`,
-        description: '',
         startDate: '2026-05-01',
         due: '2026-05-20',
         priorityVal: (idx % 4) + 1,
-        priority: 'High',
         status: 'In Progress',
         statusType: 'started',
         assignee: idx % 2 === 0 ? 'Alice' : 'Bob',
-        url: `https://linear.app/test/issue/${id}`,
-        teamId: 'team-1',
         projectId: pid,
         projectName: `Project ${String(p)}`,
         milestoneId: `ms-${String(p)}`,
         blocks: nextId ? [nextId] : [],
         blockedBy: prevId ? [prevId] : [],
-        progress: 0,
-        totalChildren: 0,
-        completedChildren: 0,
-      };
+      });
       tasks.push(task);
       allTasks.push(task);
     }
