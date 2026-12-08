@@ -1,5 +1,13 @@
 import type { NewDayOff, DayOff, Task } from '@/types';
-import { daysBetween, entryAppliesTo, formatDateShort, formatIsoDate, snapToWorkday, type WorkCalendar } from './date';
+import {
+  daysBetween,
+  entryAppliesTo,
+  formatDateShort,
+  formatIsoDate,
+  parseIsoLocal,
+  snapToWorkday,
+  type WorkCalendar,
+} from './date';
 import { isTaskDone } from './tasks';
 
 /** Matches the server's limits (server/src/routes/daysOff.ts). */
@@ -11,7 +19,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** True for a real calendar date written `YYYY-MM-DD` (rejects `2026-02-30`). */
 export function isValidIsoDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
-  const d = new Date(value + 'T00:00:00');
+  const d = parseIsoLocal(value);
   return !Number.isNaN(d.getTime()) && formatIsoDate(d) === value;
 }
 
@@ -34,7 +42,7 @@ export function parseDayOffInput(input: {
   const endDate = input.endDate || input.startDate;
   if (!isValidIsoDate(endDate)) return { error: 'Pick a valid end date.' };
   if (endDate < input.startDate) return { error: 'The end date cannot be before the start date.' };
-  const span = daysBetween(new Date(input.startDate + 'T00:00:00'), new Date(endDate + 'T00:00:00')) + 1;
+  const span = daysBetween(parseIsoLocal(input.startDate), parseIsoLocal(endDate)) + 1;
   if (span > MAX_DAY_OFF_RANGE_DAYS) {
     return { error: `A single entry can cover at most ${String(MAX_DAY_OFF_RANGE_DAYS)} days. Split it into several.` };
   }
@@ -89,8 +97,8 @@ export function buildNonWorkSpans(
   const spans: NonWorkSpan[] = [];
   for (const e of entries) {
     if (e.assigneeName && e.assigneeName.trim().toLowerCase() !== targetAssignee) continue;
-    const first = daysBetween(chartStart, new Date(e.startDate + 'T00:00:00'));
-    const last = daysBetween(chartStart, new Date(e.endDate + 'T00:00:00'));
+    const first = daysBetween(chartStart, parseIsoLocal(e.startDate));
+    const last = daysBetween(chartStart, parseIsoLocal(e.endDate));
     if (last < 0 || first >= totalDays) continue;
     const offset = Math.max(first, 0);
     const end = Math.min(last, totalDays - 1);
@@ -160,8 +168,7 @@ export async function saveScheduleSnap(
  */
 export function planDayOffSnap(tasks: readonly Task[], entries: readonly DayOff[], added: DayOff): ScheduleSnap[] {
   const snaps: ScheduleSnap[] = [];
-  const toDate = (iso: string) => new Date(iso + 'T00:00:00');
-  const forward = (iso: string, cal: WorkCalendar) => formatIsoDate(snapToWorkday(toDate(iso), 1, cal));
+  const forward = (iso: string, cal: WorkCalendar) => formatIsoDate(snapToWorkday(parseIsoLocal(iso), 1, cal));
 
   for (const task of tasks) {
     if (task.isExternal || isTaskDone(task)) continue;

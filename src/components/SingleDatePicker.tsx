@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import AnchoredPopover from '@/components/AnchoredPopover';
 import InfoTooltip from '@/components/InfoTooltip';
 import LazyDayPicker from '@/components/LazyDayPicker';
-import { formatIsoDate } from '@/utils/date';
+import { formatIsoDate, parseIsoLocal } from '@/utils/date';
 
 interface Props {
   taskId: string;
@@ -61,13 +61,13 @@ export default function SingleDatePicker({
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
 
-  const selected = value ? new Date(value + 'T00:00:00') : undefined;
-  const defaultMonth = selected ?? (maxDate ? new Date(maxDate + 'T00:00:00') : new Date());
+  const selected = value ? parseIsoLocal(value) : undefined;
+  const defaultMonth = selected ?? (maxDate ? parseIsoLocal(maxDate) : new Date());
 
   const disabledMatchers = useMemo(() => {
     const matchers: Array<{ after: Date } | { before: Date }> = [];
-    if (maxDate) matchers.push({ after: new Date(maxDate + 'T00:00:00') });
-    if (minDate) matchers.push({ before: new Date(minDate + 'T00:00:00') });
+    if (maxDate) matchers.push({ after: parseIsoLocal(maxDate) });
+    if (minDate) matchers.push({ before: parseIsoLocal(minDate) });
     return matchers.length > 0 ? matchers : undefined;
   }, [maxDate, minDate]);
 

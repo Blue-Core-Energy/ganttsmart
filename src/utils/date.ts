@@ -8,12 +8,12 @@ const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'long', y
 const MONTH_SHORT_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
 export function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
+  const d = parseIsoLocal(dateStr);
   return MONTH_DAY_FORMATTER.format(d);
 }
 
 export function formatDateShort(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
+  const d = parseIsoLocal(dateStr);
   return MONTH_DAY_YEAR_FORMATTER.format(d);
 }
 
@@ -114,7 +114,8 @@ export function snapToWorkday(date: Date, direction: 1 | -1, calendar?: WorkCale
   return d;
 }
 
-function parseIsoLocal(iso: string): Date {
+/** Parse a `YYYY-MM-DD` (or `YYYY` / `YYYY-MM`) string as local midnight. */
+export function parseIsoLocal(iso: string): Date {
   const [y = 0, m = 1, day = 1] = iso.split('-').map(Number);
   return new Date(y, m - 1, day);
 }

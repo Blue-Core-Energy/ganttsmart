@@ -11,13 +11,43 @@ import {
   MAX_DURATION_WORKDAYS,
   MAX_NON_WORK_SCAN_DAYS,
   moveTaskDatesPreservingWorkdays,
+  parseIsoLocal,
   snapToWorkday,
   type WorkCalendar,
 } from './date';
 
 function d(iso: string): Date {
-  return new Date(iso + 'T00:00:00');
+  return parseIsoLocal(iso);
 }
+
+describe('parseIsoLocal', () => {
+  it('parses YYYY-MM-DD as local midnight without UTC day-shift', () => {
+    const parsed = parseIsoLocal('2026-11-09');
+    expect(parsed.getFullYear()).toBe(2026);
+    expect(parsed.getMonth()).toBe(10);
+    expect(parsed.getDate()).toBe(9);
+    expect(parsed.getHours()).toBe(0);
+    expect(parsed.getMinutes()).toBe(0);
+    expect(parsed.getSeconds()).toBe(0);
+    expect(parsed.getMilliseconds()).toBe(0);
+    expect(formatIsoDate(parsed)).toBe('2026-11-09');
+  });
+
+  it('handles leap day and year/month boundaries', () => {
+    expect(formatIsoDate(parseIsoLocal('2024-02-29'))).toBe('2024-02-29');
+    expect(formatIsoDate(parseIsoLocal('2026-01-01'))).toBe('2026-01-01');
+    expect(formatIsoDate(parseIsoLocal('2026-12-31'))).toBe('2026-12-31');
+  });
+
+  it('defaults missing month/day parts for partial ISO strings', () => {
+    expect(formatIsoDate(parseIsoLocal('2026'))).toBe('2026-01-01');
+    expect(formatIsoDate(parseIsoLocal('2026-05'))).toBe('2026-05-01');
+  });
+
+  it('returns Invalid Date for non-numeric input', () => {
+    expect(Number.isNaN(parseIsoLocal('not-a-date').getTime())).toBe(true);
+  });
+});
 
 describe('workday duration helpers', () => {
   it('countWorkdaysInclusive counts Mon–Fri days across single and multi-week spans', () => {
