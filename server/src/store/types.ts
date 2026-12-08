@@ -19,7 +19,7 @@ export interface DayOff {
 
 export type DayOffInput = Omit<DayOff, 'id'>;
 
-export interface AddDayOffOptions {
+interface AddDayOffOptions {
   maxEntries?: number;
 }
 
@@ -31,12 +31,12 @@ export class DaysOffLimitError extends Error {
   }
 }
 
-export interface ClearTokensExpected {
+interface ClearTokensExpected {
   refreshToken?: string | null;
   accessToken?: string;
 }
 
-export interface TokenRecord {
+interface TokenRecord {
   tokens: LinearTokens;
   /** Identifies a single OAuth connection; preserved across token refreshes and rotated on reconnect. */
   grantId: string | null;

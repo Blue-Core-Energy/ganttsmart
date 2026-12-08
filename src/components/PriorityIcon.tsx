@@ -1,13 +1,13 @@
 import type { ReactElement } from 'react';
 
-export interface PriorityIconProps {
+interface PriorityIconProps {
   priority: string | number;
   size?: number;
   className?: string;
   color?: string;
 }
 
-export function PriorityIcon({ priority, size = 14, className = '', color }: PriorityIconProps): ReactElement {
+export default function PriorityIcon({ priority, size = 14, className = '', color }: PriorityIconProps): ReactElement {
   const norm = typeof priority === 'number' ? priority : (priority || '').trim().toLowerCase();
 
   // Urgent: 1 or 'urgent' -> orange/red square with exclamation mark inside
@@ -105,5 +105,3 @@ export function PriorityIcon({ priority, size = 14, className = '', color }: Pri
     </svg>
   );
 }
-
-export default PriorityIcon;

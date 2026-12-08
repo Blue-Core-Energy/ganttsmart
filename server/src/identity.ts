@@ -13,8 +13,8 @@ export class UnauthorizedError extends Error {
   }
 }
 
-export const IAP_ISSUER = 'https://cloud.google.com/iap';
-export const IAP_JWKS_URL = 'https://www.gstatic.com/iap/verify/public_key-jwk';
+const IAP_ISSUER = 'https://cloud.google.com/iap';
+const IAP_JWKS_URL = 'https://www.gstatic.com/iap/verify/public_key-jwk';
 const IAP_ALGORITHM = 'ES256';
 
 /**

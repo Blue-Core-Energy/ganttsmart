@@ -1913,7 +1913,7 @@ describe('GanttChart drag/resize Escape & unmount cleanup and Escape defaultPrev
     });
     const onUpdateMilestoneDate = vi.fn().mockResolvedValue(true);
 
-    localStorage.removeItem('gantt_col_widths');
+    localStorage.removeItem('gantt_column_widths');
 
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -2050,7 +2050,7 @@ describe('GanttChart drag/resize Escape & unmount cleanup and Escape defaultPrev
       });
       expect(taskTh.style.width).toBe(initialWidth);
       expect(document.body.style.cursor).toBe('');
-      expect(localStorage.getItem('gantt_col_widths')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths')).toBeNull();
 
       // 4. Unmount mid-milestone-drag cleans up listeners and restores cursor
       await act(async () => {
@@ -2092,7 +2092,7 @@ describe('GanttChart drag/resize Escape & unmount cleanup and Escape defaultPrev
       },
     );
 
-    localStorage.removeItem('gantt_col_widths');
+    localStorage.removeItem('gantt_column_widths');
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -2134,7 +2134,7 @@ describe('GanttChart drag/resize Escape & unmount cleanup and Escape defaultPrev
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 360 }));
       });
-      expect(localStorage.getItem('gantt_col_widths')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths')).toBeNull();
     } finally {
       document.body.style.cursor = '';
       host.remove();

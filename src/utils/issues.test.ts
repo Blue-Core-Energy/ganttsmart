@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeTask } from '@/test/factories';
-import { filterActiveTasks, isIgnoredIssueState, isIgnoredTask } from './issues';
+import { isIgnoredIssueState, isIgnoredTask } from './issues';
 
 describe('isIgnoredIssueState', () => {
   it('ignores issues with canceledAt timestamp set', () => {
@@ -43,22 +43,5 @@ describe('isIgnoredTask', () => {
     expect(isIgnoredTask(makeTask({ status: 'Duplicate', statusType: 'backlog' }))).toBe(true);
     expect(isIgnoredTask(makeTask({ status: 'Rejected', statusType: 'canceled' }))).toBe(true);
     expect(isIgnoredTask(makeTask({ status: 'In Progress', statusType: 'started' }))).toBe(false);
-  });
-});
-
-describe('filterActiveTasks', () => {
-  it('filters out duplicate/canceled tasks and strips broken dependency references', () => {
-    const tasks = [
-      makeTask({ id: 'ENG-1', blocks: ['ENG-2', 'ENG-3'], blockedBy: ['ENG-4'] }),
-      makeTask({ id: 'ENG-2', status: 'Todo', statusType: 'unstarted', blockedBy: ['ENG-1'] }),
-      makeTask({ id: 'ENG-3', status: 'Duplicate', statusType: 'duplicate', blockedBy: ['ENG-1'] }),
-      makeTask({ id: 'ENG-4', status: 'Canceled', statusType: 'canceled', blocks: ['ENG-1'] }),
-    ];
-
-    const result = filterActiveTasks(tasks, new Set(['ENG-5']));
-    expect(result.map((t) => t.id)).toEqual(['ENG-1', 'ENG-2']);
-    expect(result[0]?.blocks).toEqual(['ENG-2']);
-    expect(result[0]?.blockedBy).toEqual([]);
-    expect(result[1]?.blockedBy).toEqual(['ENG-1']);
   });
 });

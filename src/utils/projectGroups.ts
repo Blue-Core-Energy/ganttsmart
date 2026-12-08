@@ -16,7 +16,7 @@ export interface ProjectGroup {
   unscheduledMilestones: Milestone[];
 }
 
-export interface PrimaryProjectInput {
+interface PrimaryProjectInput {
   id: string;
   name: string;
   startDate?: string | null;

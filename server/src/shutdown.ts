@@ -1,7 +1,7 @@
 import { describeError, log } from './log.js';
 
 /** Cloud Run allows 10 seconds after SIGTERM; exit before it kills the instance. */
-export const SHUTDOWN_GRACE_MS = 8_000;
+const SHUTDOWN_GRACE_MS = 8_000;
 
 export interface ClosableServer {
   close(callback: (err?: Error) => void): void;

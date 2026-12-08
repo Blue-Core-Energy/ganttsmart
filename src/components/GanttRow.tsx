@@ -49,7 +49,6 @@ import type { ActiveBarDrag } from './DependencyArrows';
 import CellMenu, { type CellMenuOption } from './CellMenu';
 import DependencyCellPopover from './DependencyCellPopover';
 import { openDetailPanel } from './detailPanelStore';
-import DueDatePicker from './DueDatePicker';
 import InfoTooltip from './InfoTooltip';
 import PriorityIcon from './PriorityIcon';
 import SingleDatePicker from './SingleDatePicker';
@@ -1539,8 +1538,9 @@ const GanttRow = memo(function GanttRow({
         );
         if (canDragDue) {
           return (
-            <DueDatePicker
+            <SingleDatePicker
               taskId={cellAttrId}
+              kind="due"
               value={hasRealDue ? item.due : ''}
               title={dueTitle}
               {...(implicitDueTooltip !== undefined ? { tooltip: implicitDueTooltip } : {})}
@@ -1554,7 +1554,7 @@ const GanttRow = memo(function GanttRow({
               }}
             >
               {dueLabel}
-            </DueDatePicker>
+            </SingleDatePicker>
           );
         }
         return (

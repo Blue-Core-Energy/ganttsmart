@@ -5,7 +5,7 @@ export interface RateLimitOptions {
   maxKeys?: number;
 }
 
-export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 export interface RateLimiter {
   consume(key: string): RateLimitResult;

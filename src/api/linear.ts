@@ -277,9 +277,6 @@ export async function fetchProjects(apiKey: string): Promise<Project[]> {
 const DIRECTORY_PAGE_SIZE = 100;
 const DIRECTORY_MAX_PAGES = 20;
 
-const INITIATIVE_CONTENT_HEADING_RE =
-  /^[ \t]*(?:\*\*[ \t]*GanttSmart schedule[ \t]*:?[ \t]*\*\*|GanttSmart schedule[ \t]*:)[ \t]*$/im;
-
 interface FenceState {
   char: '`' | '~';
   length: number;
@@ -632,8 +629,6 @@ export async function fetchProjectStatuses(apiKey: string): Promise<ProjectStatu
   const nodes = data.projectStatuses?.nodes ?? [];
   return [...nodes].sort((a, b) => a.position - b.position);
 }
-
-export { INITIATIVE_CONTENT_HEADING_RE };
 
 // ---- Schedule dates ----
 //
@@ -1051,7 +1046,7 @@ const PROJECT_ISSUE_FIELDS = `
 
 const PROJECT_ISSUES_MAX_PAGES = 20;
 export const ISSUE_DETAILS_BATCH_SIZE = 25;
-export const ISSUE_DETAILS_CHILD_PAGE_SIZE = 50;
+const ISSUE_DETAILS_CHILD_PAGE_SIZE = 50;
 const ISSUE_DETAILS_MAX_PAGES = 20;
 
 const RELATED_ISSUE_FIELDS = `
@@ -3033,11 +3028,6 @@ export async function fetchEntityExternalLinks(
   };
 }
 
-/** Fetch a Linear project's URL and active external resource links. */
-export function fetchProjectExternalLinks(apiKey: string, projectId: string): Promise<ProjectLinearMetadata> {
-  return fetchEntityExternalLinks(apiKey, { kind: 'project', id: projectId });
-}
-
 /**
  * Create an "Open in GanttSmart" external link on a Linear project or initiative pointing to
  * `${origin}/app?project=${id}` or `${origin}/app?initiative=${id}`.
@@ -3108,18 +3098,4 @@ export async function createEntityExternalLink(
     created: true,
     projectUrl,
   };
-}
-
-/**
- * Create an "Open in GanttSmart" external link on a Linear project pointing to
- * `${origin}/app?project=${projectId}`. Avoids creating a duplicate if an active
- * link with the same URL already exists.
- */
-export function createProjectExternalLink(
-  apiKey: string,
-  projectId: string,
-  origin: string,
-  options?: { label?: string; existingLinks?: ProjectExternalLink[]; projectUrl?: string | null },
-): Promise<{ link: ProjectExternalLink; created: boolean; projectUrl: string | null }> {
-  return createEntityExternalLink(apiKey, { kind: 'project', id: projectId }, origin, options);
 }

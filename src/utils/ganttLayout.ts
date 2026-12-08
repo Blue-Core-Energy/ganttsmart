@@ -19,7 +19,7 @@ export function computeTaskIndent(depth: number): number {
 }
 
 /** Height of the `sm` avatar (see `utils/avatar.tsx`), the tallest control in the status and assignee cells */
-export const CELL_CONTROL_HEIGHT = 20;
+const CELL_CONTROL_HEIGHT = 20;
 
 /**
  * Vertical padding that stretches a menu-opening cell to the full row, so the whole row height

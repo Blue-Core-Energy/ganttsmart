@@ -15,9 +15,9 @@ export const ZOOM_STEP = 1.25;
  * month names fit down to 2px/day; below 2px/day quarter cells (Q1–Q4) keep
  * multi-year roadmaps readable.
  */
-export const DAY_SCALE_MIN_WIDTH = 16;
-export const WEEK_SCALE_MIN_WIDTH = 6;
-export const MONTH_SCALE_MIN_WIDTH = 2;
+const DAY_SCALE_MIN_WIDTH = 16;
+const WEEK_SCALE_MIN_WIDTH = 6;
+const MONTH_SCALE_MIN_WIDTH = 2;
 
 const MS_PER_DAY = 86_400_000;
 

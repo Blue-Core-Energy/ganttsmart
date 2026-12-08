@@ -27,7 +27,7 @@ export const ARROW_LANE_MAX_DEVIATION = Math.max(0, ROW_HEIGHT / 2 - BAR_HEIGHT 
 export const ARROW_LANE_MAX_STEPS = Math.floor(ARROW_LANE_MAX_DEVIATION / ARROW_LANE_STAGGER_STEP);
 
 /** Default corner radius for rounded elbows in px */
-export const ARROW_CORNER_RADIUS = 6;
+const ARROW_CORNER_RADIUS = 6;
 
 /** Offset step for staggering unrelated overlapping vertical tracks in px */
 export const ARROW_STAGGER_STEP = 6;
@@ -111,7 +111,7 @@ export interface RouteDependencyArrowsOptions {
   obstacles?: readonly ObstacleRect[];
 }
 
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }

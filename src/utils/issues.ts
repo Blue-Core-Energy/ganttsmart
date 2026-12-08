@@ -22,26 +22,3 @@ export function isIgnoredIssueState(state?: IssueStateLike | null, canceledAt?: 
 export function isIgnoredTask(task: Pick<Task, 'status' | 'statusType'>): boolean {
   return isIgnoredIssueState({ name: task.status, type: task.statusType });
 }
-
-/**
- * Filters out canceled/duplicate tasks and strips references to ignored task IDs
- * from remaining tasks' `blocks` / `blockedBy` arrays.
- */
-export function filterActiveTasks(tasks: Task[], extraIgnoredIds?: ReadonlySet<string>): Task[] {
-  const ignoredIds = new Set<string>(extraIgnoredIds);
-  const kept: Task[] = [];
-  for (const t of tasks) {
-    if (isIgnoredTask(t)) {
-      ignoredIds.add(t.id);
-    } else {
-      kept.push(t);
-    }
-  }
-  if (ignoredIds.size === 0) return kept;
-  return kept.map((t) => {
-    const blocks = t.blocks.filter((id) => !ignoredIds.has(id));
-    const blockedBy = t.blockedBy.filter((id) => !ignoredIds.has(id));
-    if (blocks.length === t.blocks.length && blockedBy.length === t.blockedBy.length) return t;
-    return { ...t, blocks, blockedBy };
-  });
-}

@@ -45,16 +45,8 @@ export interface WorkspaceTreeResult {
   loadedExternalUnscheduledTasks: Task[];
 }
 
-export function initiativeBarId(rowKey: string): string {
-  return rowKey;
-}
-
-export function projectRowBarId(rowKey: string): string {
-  return rowKey;
-}
-
 /** Walk up `parentInitiativeId` to build an ordered ancestor chain `[root, ..., target]`. */
-export function getInitiativeAncestorChain(
+function getInitiativeAncestorChain(
   initiativeId: string,
   initiativesById: ReadonlyMap<string, InitiativeNode>,
 ): InitiativeNode[] {
@@ -158,7 +150,7 @@ export function getProjectSearchSubtitle(
 }
 
 /** Collect all descendant initiative IDs beneath `rootInitiativeId` (excluding `rootInitiativeId`). */
-export function getDescendantInitiativeIds(
+function getDescendantInitiativeIds(
   rootInitiativeId: string,
   initiativesById: ReadonlyMap<string, InitiativeNode>,
 ): Set<string> {
