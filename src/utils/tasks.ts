@@ -15,14 +15,26 @@ export function sortTasks(tasks: Task[]): Task[] {
   );
 }
 
+type FilterSearchField = 'id' | 'title' | 'assignee' | 'status' | 'projectName';
+
+interface FilterableEntity {
+  id: string;
+  title: string;
+  assignee: string;
+  status: string;
+  statusType: string;
+  completedAt?: string;
+  projectName?: string | null;
+}
+
 /**
- * Re-order tasks according to saved custom order (uuids).
- * Tasks not present in customOrder keep their relative order after ordered tasks.
+ * Re-order items according to saved custom order (uuids).
+ * Items not present in customOrder keep their relative order after ordered items.
  */
-export function applyCustomOrder(tasks: Task[], customOrder: string[]): Task[] {
-  if (customOrder.length === 0) return tasks;
+export function applyCustomOrder<T extends { uuid: string }>(items: T[], customOrder: string[]): T[] {
+  if (customOrder.length === 0) return items;
   const pos = new Map(customOrder.map((uuid, i) => [uuid, i]));
-  return [...tasks].sort((a, b) => {
+  return [...items].sort((a, b) => {
     const ai = pos.get(a.uuid);
     const bi = pos.get(b.uuid);
     if (ai === undefined && bi === undefined) return 0;
@@ -32,19 +44,33 @@ export function applyCustomOrder(tasks: Task[], customOrder: string[]): Task[] {
   });
 }
 
+/**
+ * Match a task or workspace row against active filters.
+ * Callers pass `searchFields` explicitly to preserve the search asymmetry:
+ * workspace-tree rows and external tasks include `projectName`, while local issue rows omit it.
+ */
+export function matchesFilters(
+  entity: FilterableEntity,
+  filters: Filters,
+  { searchFields }: { searchFields: readonly FilterSearchField[] },
+): boolean {
+  if (!filters.showCompleted && isTaskDone(entity)) return false;
+  if (filters.assignee && entity.assignee !== filters.assignee) return false;
+  if (filters.status && entity.status !== filters.status) return false;
+  const searchLower = filters.search.trim().toLowerCase();
+  return (
+    !searchLower ||
+    searchFields
+      .map((f) => entity[f] ?? '')
+      .join(' ')
+      .toLowerCase()
+      .includes(searchLower)
+  );
+}
+
 /** Filter tasks by assignee, status, completed visibility, and search text. */
 export function filterTasks(tasks: Task[], filters: Filters): Task[] {
-  const searchLower = filters.search.trim().toLowerCase();
-  return tasks.filter((t) => {
-    if (!filters.showCompleted && isTaskDone(t)) return false;
-    if (filters.assignee && t.assignee !== filters.assignee) return false;
-    if (filters.status && t.status !== filters.status) return false;
-    if (searchLower) {
-      const hay = `${t.id} ${t.title} ${t.assignee} ${t.status}`.toLowerCase();
-      if (!hay.includes(searchLower)) return false;
-    }
-    return true;
-  });
+  return tasks.filter((t) => matchesFilters(t, filters, { searchFields: ['id', 'title', 'assignee', 'status'] }));
 }
 
 function effectiveStartDate(task: Pick<Task, 'startDate' | 'due'>, today: Date): Date {
@@ -121,14 +147,11 @@ export interface TaskHierarchy {
 export function buildTaskHierarchy(tasks: Task[]): TaskHierarchy {
   const ids = new Set(tasks.map((t) => t.id));
   const parentById = new Map<string, string>();
-  for (const t of tasks) {
-    if (t.parentId && t.parentId !== t.id && ids.has(t.parentId)) parentById.set(t.id, t.parentId);
-  }
-
   const childIdsById = new Map<string, string[]>();
   for (const t of tasks) {
-    const parent = parentById.get(t.id);
-    if (!parent) continue;
+    const parent = t.parentId;
+    if (!parent || parent === t.id || !ids.has(parent)) continue;
+    parentById.set(t.id, parent);
     const siblings = childIdsById.get(parent);
     if (siblings) siblings.push(t.id);
     else childIdsById.set(parent, [t.id]);

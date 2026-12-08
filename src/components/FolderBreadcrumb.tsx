@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ActiveScope, InitiativeHealth, InitiativeNode, ProjectNode } from '@/types';
+import { buildInitiativeHierarchy } from '@/utils/initiativeTree';
 import { buildBreadcrumbSegments } from '@/utils/workspaceTree';
 
 interface Props {
@@ -308,24 +309,7 @@ export default function FolderBreadcrumb({
   }, [open, closePopover]);
 
   const rootInitiativeTree = useMemo(() => {
-    const childrenByParent = new Map<string, InitiativeNode[]>();
-    const roots: InitiativeNode[] = [];
-    for (const init of initiatives) {
-      if (!init.parentInitiativeId || !initiativesById.has(init.parentInitiativeId)) {
-        roots.push(init);
-      } else {
-        let list = childrenByParent.get(init.parentInitiativeId);
-        if (!list) {
-          list = [];
-          childrenByParent.set(init.parentInitiativeId, list);
-        }
-        list.push(init);
-      }
-    }
-    roots.sort((a, b) => a.name.localeCompare(b.name));
-    for (const list of childrenByParent.values()) {
-      list.sort((a, b) => a.name.localeCompare(b.name));
-    }
+    const { roots, childrenByParent } = buildInitiativeHierarchy(initiativesById);
 
     const ordered: Array<{
       init: InitiativeNode;
@@ -353,7 +337,7 @@ export default function FolderBreadcrumb({
       visit(r, 0, [], []);
     }
     return ordered;
-  }, [initiatives, initiativesById]);
+  }, [initiativesById]);
 
   const { specialItems, subInitiativeItems, projectItems } = useMemo(() => {
     const trimmed = query.trim().toLowerCase();

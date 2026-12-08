@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { makeFilters, makeTask as buildTask } from '@/test/factories';
 import type { Task } from '@/types';
-import { filterExternalTasks, mergeTasksWithExternalOrder, pruneUnlinkedExternalTasks } from './crossProject';
+import {
+  externalProjectKey,
+  filterExternalTasks,
+  mergeTasksWithExternalOrder,
+  pruneUnlinkedExternalTasks,
+} from './crossProject';
 
 const makeTask = (overrides: Partial<Task> & { id: string }): Task =>
   buildTask({ due: '2026-05-10', startDate: null, ...overrides });
 
 const defaultFilters = makeFilters;
+
+describe('externalProjectKey', () => {
+  it('prefers projectId, falls back to projectName, and defaults to __external__', () => {
+    expect(externalProjectKey({ projectId: 'proj-1', projectName: 'Alpha' })).toBe('proj-1');
+    expect(externalProjectKey({ projectId: null, projectName: 'Alpha' })).toBe('Alpha');
+    expect(externalProjectKey({ projectId: null, projectName: null })).toBe('__external__');
+  });
+});
 
 describe('mergeTasksWithExternalOrder', () => {
   it('keeps primary project tasks first and groups external tasks by project sorted alphabetically', () => {

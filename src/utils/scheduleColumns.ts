@@ -57,14 +57,28 @@ const WIDTHS_KEY = 'gantt_column_widths';
 // One-shot flag: the ID column became a default column, so saved selections from before
 // that get it added once. Never re-added afterwards, so hiding it sticks.
 const ID_MIGRATED_KEY = 'gantt_columns_id_added';
-// One-shot flag: Start/Due widened from 86px to 104px for multi-year dates.
-const START_DUE_WIDTH_MIGRATED_KEY = 'gantt_column_widths_start_due_104';
-// One-shot flag: Start/Due widened from 104px to 112px so italic ~Mmm DD, YYYY fits cleanly.
-const START_DUE_WIDTH_112_MIGRATED_KEY = 'gantt_column_widths_start_due_112';
-// One-shot flag: Duration widened from 80px to 96px so DURATION header fits without truncation.
-const DURATION_WIDTH_MIGRATED_KEY = 'gantt_column_widths_duration_96';
-// One-shot flag: ID widened from 96px to 120px to fit 12-char project/initiative slugIds.
-const ID_WIDTH_MIGRATED_KEY = 'gantt_column_widths_id_120';
+
+interface WidthMigration {
+  flagKey: string;
+  columns: readonly ColumnKey[];
+  from: number;
+  to: number;
+}
+
+/**
+ * Ordered one-shot column width migrations.
+ * Order is load-bearing: Start/Due must step 86 -> 104 -> 112 sequentially.
+ */
+const WIDTH_MIGRATIONS: readonly WidthMigration[] = [
+  // Start/Due widened from 86px to 104px for multi-year dates.
+  { flagKey: 'gantt_column_widths_start_due_104', columns: ['start', 'due'], from: 86, to: 104 },
+  // Start/Due widened from 104px to 112px so italic ~Mmm DD, YYYY fits cleanly.
+  { flagKey: 'gantt_column_widths_start_due_112', columns: ['start', 'due'], from: 104, to: 112 },
+  // Duration widened from 80px to 96px so DURATION header fits without truncation.
+  { flagKey: 'gantt_column_widths_duration_96', columns: ['duration'], from: 80, to: 96 },
+  // ID widened from 96px to 120px to fit 12-char project/initiative slugIds.
+  { flagKey: 'gantt_column_widths_id_120', columns: ['id'], from: 96, to: 120 },
+];
 
 const defByKey = new Map(COLUMN_DEFS.map((c) => [c.key, c]));
 
@@ -85,11 +99,11 @@ export function normalizeVisibleColumns(keys: unknown): ColumnKey[] {
   return ordered.length > 1 ? ordered : [...DEFAULT_VISIBLE_COLUMNS];
 }
 
-function markIdMigrated(): void {
+function markMigrated(key: string): void {
   try {
-    localStorage.setItem(ID_MIGRATED_KEY, '1');
+    localStorage.setItem(key, '1');
   } catch {
-    // Storage that can be read but not written must not hide a valid saved selection
+    // Storage that can be read but not written must not block returning migrated values
   }
 }
 
@@ -97,7 +111,7 @@ export function loadVisibleColumns(): ColumnKey[] {
   try {
     const migrated = localStorage.getItem(ID_MIGRATED_KEY) === '1';
     // Set before anything else, so a fresh install never counts as needing the migration
-    if (!migrated) markIdMigrated();
+    if (!migrated) markMigrated(ID_MIGRATED_KEY);
     const raw = localStorage.getItem(VISIBLE_KEY);
     if (!raw) return [...DEFAULT_VISIBLE_COLUMNS];
     const stored = normalizeVisibleColumns(JSON.parse(raw));
@@ -117,7 +131,7 @@ export function saveVisibleColumns(keys: ColumnKey[]): void {
     // Storage unavailable (private mode, quota) — the session still works
   }
   // A selection saved on purpose is already past the migration
-  markIdMigrated();
+  markMigrated(ID_MIGRATED_KEY);
 }
 
 /** Merge stored widths over the defaults, dropping unknown keys and sub-minimum values. */
@@ -133,73 +147,22 @@ export function normalizeColumnWidths(widths: unknown): ColumnWidths {
   return merged;
 }
 
-function markStartDueWidthMigrated(): void {
-  try {
-    localStorage.setItem(START_DUE_WIDTH_MIGRATED_KEY, '1');
-  } catch {
-    // Storage that can be read but not written must not block returning migrated widths
-  }
-}
-
-function markStartDueWidth112Migrated(): void {
-  try {
-    localStorage.setItem(START_DUE_WIDTH_112_MIGRATED_KEY, '1');
-  } catch {
-    // Storage that can be read but not written must not block returning migrated widths
-  }
-}
-
-function markDurationWidthMigrated(): void {
-  try {
-    localStorage.setItem(DURATION_WIDTH_MIGRATED_KEY, '1');
-  } catch {
-    // Storage that can be read but not written must not block returning migrated widths
-  }
-}
-
-function markIdWidthMigrated(): void {
-  try {
-    localStorage.setItem(ID_WIDTH_MIGRATED_KEY, '1');
-  } catch {
-    // Storage that can be read but not written must not block returning migrated widths
-  }
-}
-
 export function loadColumnWidths(): ColumnWidths {
   try {
     const raw = localStorage.getItem(WIDTHS_KEY);
     if (!raw) return { ...DEFAULT_COLUMN_WIDTHS };
     const widths = normalizeColumnWidths(JSON.parse(raw));
     let dirty = false;
-    if (localStorage.getItem(START_DUE_WIDTH_MIGRATED_KEY) !== '1') {
-      if (widths.start === 86 || widths.due === 86) {
-        if (widths.start === 86) widths.start = 104;
-        if (widths.due === 86) widths.due = 104;
-        dirty = true;
+    for (const migration of WIDTH_MIGRATIONS) {
+      if (localStorage.getItem(migration.flagKey) !== '1') {
+        for (const col of migration.columns) {
+          if (widths[col] === migration.from) {
+            widths[col] = migration.to;
+            dirty = true;
+          }
+        }
+        markMigrated(migration.flagKey);
       }
-      markStartDueWidthMigrated();
-    }
-    if (localStorage.getItem(START_DUE_WIDTH_112_MIGRATED_KEY) !== '1') {
-      if (widths.start === 104 || widths.due === 104) {
-        if (widths.start === 104) widths.start = 112;
-        if (widths.due === 104) widths.due = 112;
-        dirty = true;
-      }
-      markStartDueWidth112Migrated();
-    }
-    if (localStorage.getItem(DURATION_WIDTH_MIGRATED_KEY) !== '1') {
-      if (widths.duration === 80) {
-        widths.duration = 96;
-        dirty = true;
-      }
-      markDurationWidthMigrated();
-    }
-    if (localStorage.getItem(ID_WIDTH_MIGRATED_KEY) !== '1') {
-      if (widths.id === 96) {
-        widths.id = 120;
-        dirty = true;
-      }
-      markIdWidthMigrated();
     }
     if (dirty) saveColumnWidths(widths);
     return widths;
@@ -215,10 +178,9 @@ export function saveColumnWidths(widths: ColumnWidths): void {
     // Storage unavailable — widths just won't persist
   }
   // Widths saved deliberately on a fresh install are already past all width migrations
-  markStartDueWidthMigrated();
-  markStartDueWidth112Migrated();
-  markDurationWidthMigrated();
-  markIdWidthMigrated();
+  for (const migration of WIDTH_MIGRATIONS) {
+    markMigrated(migration.flagKey);
+  }
 }
 
 /** Total width of the pinned columns to the left of the timeline */

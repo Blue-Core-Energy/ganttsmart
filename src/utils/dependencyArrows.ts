@@ -7,9 +7,6 @@ export const EXIT_STUB = 10;
 /** Horizontal run entering a target bar (fits 3px tip gap + 7px arrowhead + 2px stem overlap) */
 export const ENTRY_STUB = 12;
 
-/** @deprecated Use EXIT_STUB / ENTRY_STUB. Kept as alias to ENTRY_STUB for callers. */
-export const ARROW_STUB = ENTRY_STUB;
-
 /**
  * Smallest horizontal gap that fits a direct 3-segment Z-shape with full exit and entry stubs.
  * Below this (`0 <= dx < 22` compact gutter step, `dx < 0` gutter return), arrows route through
@@ -119,7 +116,7 @@ export interface Point {
   y: number;
 }
 
-export const round = (n: number) => Math.round(n * 10) / 10;
+const round = (n: number) => Math.round(n * 10) / 10;
 
 /** Gap left between the bar's left edge and the arrowhead tip so `ring-2 ring-offset-1` (3px) never clips it. */
 export const ARROWHEAD_TIP_GAP = 3;
@@ -302,12 +299,22 @@ function simplifyWaypoints(points: Point[]): Point[] {
   return simplified;
 }
 
+function pushSegment(parts: string[], fromX: number, fromY: number, toX: number, toY: number): void {
+  if (Math.abs(fromY - toY) < 0.05) {
+    parts.push(`H ${String(round(toX))}`);
+  } else if (Math.abs(fromX - toX) < 0.05) {
+    parts.push(`V ${String(round(toY))}`);
+  } else {
+    parts.push(`L ${String(round(toX))} ${String(round(toY))}`);
+  }
+}
+
 /**
  * Build an SVG path with rounded 90-degree elbows between an orthogonal sequence of points.
  * Corner radii are clamped dynamically so adjacent corners on short segments never
  * collide, invert, or overshoot.
  */
-export function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): string {
+function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): string {
   const p0 = points[0];
   if (!p0) return '';
   if (points.length === 1) return `M ${String(round(p0.x))} ${String(round(p0.y))}`;
@@ -320,13 +327,9 @@ export function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIU
     return `M ${String(round(p0.x))} ${String(round(p0.y))}`;
   }
   if (simplified.length === 2) {
-    if (Math.abs(s0.y - s1.y) < 0.05) {
-      return `M ${String(round(s0.x))} ${String(round(s0.y))} H ${String(round(s1.x))}`;
-    }
-    if (Math.abs(s0.x - s1.x) < 0.05) {
-      return `M ${String(round(s0.x))} ${String(round(s0.y))} V ${String(round(s1.y))}`;
-    }
-    return `M ${String(round(s0.x))} ${String(round(s0.y))} L ${String(round(s1.x))} ${String(round(s1.y))}`;
+    const parts = [`M ${String(round(s0.x))} ${String(round(s0.y))}`];
+    pushSegment(parts, s0.x, s0.y, s1.x, s1.y);
+    return parts.join(' ');
   }
 
   const segLens: number[] = [];
@@ -376,13 +379,7 @@ export function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIU
       const endY = vertex.y + r * outUy;
 
       if (Math.abs(curX - startX) > 0.05 || Math.abs(curY - startY) > 0.05) {
-        if (Math.abs(curY - startY) < 0.05) {
-          parts.push(`H ${String(round(startX))}`);
-        } else if (Math.abs(curX - startX) < 0.05) {
-          parts.push(`V ${String(round(startY))}`);
-        } else {
-          parts.push(`L ${String(round(startX))} ${String(round(startY))}`);
-        }
+        pushSegment(parts, curX, curY, startX, startY);
       }
 
       parts.push(
@@ -391,13 +388,7 @@ export function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIU
       curX = endX;
       curY = endY;
     } else {
-      if (Math.abs(curY - vertex.y) < 0.05) {
-        parts.push(`H ${String(round(vertex.x))}`);
-      } else if (Math.abs(curX - vertex.x) < 0.05) {
-        parts.push(`V ${String(round(vertex.y))}`);
-      } else {
-        parts.push(`L ${String(round(vertex.x))} ${String(round(vertex.y))}`);
-      }
+      pushSegment(parts, curX, curY, vertex.x, vertex.y);
       curX = vertex.x;
       curY = vertex.y;
     }
@@ -405,13 +396,7 @@ export function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIU
 
   const dest = simplified[n - 1];
   if (dest && (Math.abs(curX - dest.x) > 0.05 || Math.abs(curY - dest.y) > 0.05)) {
-    if (Math.abs(curY - dest.y) < 0.05) {
-      parts.push(`H ${String(round(dest.x))}`);
-    } else if (Math.abs(curX - dest.x) < 0.05) {
-      parts.push(`V ${String(round(dest.y))}`);
-    } else {
-      parts.push(`L ${String(round(dest.x))} ${String(round(dest.y))}`);
-    }
+    pushSegment(parts, curX, curY, dest.x, dest.y);
   }
 
   return parts.join(' ');
@@ -435,7 +420,7 @@ function laneDirection({ fromY, toY }: { fromY: number; toY: number }): 1 | -1 {
  * Explicit `turnX` / `exitX` / `entryX` / `laneY` options (assigned by `routeDependencyArrows`)
  * are used as given, clamped to `minX` when provided.
  */
-export function arrowWaypoints({ fromX, fromY, toX, toY }: ArrowEndpoints, options?: ArrowPathOptions): Point[] {
+function arrowWaypoints({ fromX, fromY, toX, toY }: ArrowEndpoints, options?: ArrowPathOptions): Point[] {
   const dx = toX - fromX;
   const minColX = options?.minX ?? -Infinity;
 

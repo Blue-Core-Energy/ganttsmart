@@ -8,6 +8,7 @@ import {
   filterTasks,
   hasActiveRowFilters,
   isTaskDone,
+  matchesFilters,
   reorderWithinHierarchy,
   sortTasks,
 } from './tasks';
@@ -72,6 +73,11 @@ describe('applyCustomOrder', () => {
     const ordered = applyCustomOrder([t1, t2, t3], ['u2', 'u1']);
     expect(ordered.map((t) => t.id)).toEqual(['ENG-2', 'ENG-1', 'ENG-3']);
   });
+
+  it('orders arbitrary uuid-keyed items', () => {
+    const items = [{ uuid: 'a' }, { uuid: 'b' }, { uuid: 'c' }];
+    expect(applyCustomOrder(items, ['c', 'a']).map((i) => i.uuid)).toEqual(['c', 'a', 'b']);
+  });
 });
 
 describe('filterTasks', () => {
@@ -99,6 +105,16 @@ describe('filterTasks', () => {
     expect(filterTasks([active, done], defaultFilters({ status: 'Done' })).map((t) => t.id)).toEqual(['ENG-2']);
     expect(filterTasks([active, done], defaultFilters({ assignee: 'Bob' })).map((t) => t.id)).toEqual(['ENG-2']);
     expect(filterTasks([active, done], defaultFilters({ search: 'setup' })).map((t) => t.id)).toEqual(['ENG-2']);
+  });
+
+  it('omits projectName from local task search while matchesFilters supports configurable searchFields', () => {
+    const withProject = makeTask({ id: 'ENG-3', uuid: 'u3', title: 'Setup', projectName: 'Apollo' });
+    expect(filterTasks([withProject], defaultFilters({ search: 'apollo' }))).toEqual([]);
+    expect(
+      matchesFilters(withProject, defaultFilters({ search: 'apollo' }), {
+        searchFields: ['id', 'title', 'assignee', 'status', 'projectName'],
+      }),
+    ).toBe(true);
   });
 });
 
