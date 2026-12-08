@@ -46,10 +46,13 @@ function field(body: unknown, name: string): unknown {
   return typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[name] : undefined;
 }
 
+/** Valid OAuth error code syntax so arbitrary text never leaks into logs or redirects. */
+export const OAUTH_ERROR_CODE_RE = /^[a-z_]{1,64}$/;
+
 /** The OAuth `error` code, if it looks like one. Safe to put in messages: it never holds secrets. */
 function errorCode(body: unknown): string | null {
   const code = field(body, 'error');
-  return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : null;
+  return typeof code === 'string' && OAUTH_ERROR_CODE_RE.test(code) ? code : null;
 }
 
 export function createLinearOAuth(cfg: LinearOAuthConfig): LinearOAuth {

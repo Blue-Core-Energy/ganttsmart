@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { sortDaysOff } from './daysOff.js';
-import { DaysOffLimitError, type LinearTokens, type DayOff, type Store } from './types.js';
+import { DaysOffLimitError, tokensMatchExpected, type LinearTokens, type DayOff, type Store } from './types.js';
 
 interface UserData {
   email: string | null;
@@ -48,17 +48,7 @@ export function createMemoryStore(): Store {
     clearTokens(sub, expected) {
       const data = users.get(sub);
       if (expected !== undefined) {
-        if (!data || data.linear === null) return Promise.resolve(false);
-        if (typeof expected === 'string' || expected === null) {
-          if (data.linear.refreshToken !== expected) return Promise.resolve(false);
-        } else {
-          if (expected.refreshToken !== undefined && data.linear.refreshToken !== expected.refreshToken) {
-            return Promise.resolve(false);
-          }
-          if (expected.accessToken !== undefined && data.linear.accessToken !== expected.accessToken) {
-            return Promise.resolve(false);
-          }
-        }
+        if (!data || !tokensMatchExpected(data.linear, expected)) return Promise.resolve(false);
         data.linear = null;
         data.linearGrantId = null;
         return Promise.resolve(true);

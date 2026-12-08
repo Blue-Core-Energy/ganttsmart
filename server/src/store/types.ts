@@ -36,6 +36,24 @@ interface ClearTokensExpected {
   accessToken?: string;
 }
 
+/** Pure predicate shared by Store implementations to verify expected tokens before clearing. */
+export function tokensMatchExpected(
+  stored: LinearTokens | null,
+  expected: string | null | ClearTokensExpected,
+): boolean {
+  if (stored === null) return false;
+  if (typeof expected === 'string' || expected === null) {
+    return stored.refreshToken === expected;
+  }
+  if (expected.refreshToken !== undefined && stored.refreshToken !== expected.refreshToken) {
+    return false;
+  }
+  if (expected.accessToken !== undefined && stored.accessToken !== expected.accessToken) {
+    return false;
+  }
+  return true;
+}
+
 interface TokenRecord {
   tokens: LinearTokens;
   /** Identifies a single OAuth connection; preserved across token refreshes and rotated on reconnect. */

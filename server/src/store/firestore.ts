@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValue, type DocumentReference, type Firestore } from '@google-cloud/firestore';
 import { sortDaysOff } from './daysOff.js';
-import { DaysOffLimitError, type LinearTokens, type DayOff, type Store } from './types.js';
+import { DaysOffLimitError, tokensMatchExpected, type LinearTokens, type DayOff, type Store } from './types.js';
 
 /** gRPC status code Firestore returns from delete({ exists: true }) when the document is missing. */
 const NOT_FOUND = 5;
@@ -66,17 +66,7 @@ export function createFirestoreStore(db: Firestore): Store {
       return db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const stored = toTokens((snap.data() as UserDoc | undefined)?.linear);
-        if (stored === null) return false;
-        if (typeof expected === 'string' || expected === null) {
-          if (stored.refreshToken !== expected) return false;
-        } else {
-          if (expected.refreshToken !== undefined && stored.refreshToken !== expected.refreshToken) {
-            return false;
-          }
-          if (expected.accessToken !== undefined && stored.accessToken !== expected.accessToken) {
-            return false;
-          }
-        }
+        if (!tokensMatchExpected(stored, expected)) return false;
         tx.update(ref, { linear: null, linearGrantId: null, updatedAt: FieldValue.serverTimestamp() });
         return true;
       });
