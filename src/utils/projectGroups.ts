@@ -1,4 +1,5 @@
 import type { Milestone, ProjectSummary, Task } from '@/types';
+import { externalProjectKey } from './crossProject';
 import { classifyMilestones, type ClassifiedMilestone } from './milestones';
 
 export interface ProjectGroup {
@@ -47,7 +48,7 @@ export function projectBarId(projectId: string): string {
 
 function projectKeyForTask(task: Task, primaryProjectId: string): string {
   if (!task.isExternal) return primaryProjectId;
-  return task.projectId || task.projectName || '__external__';
+  return externalProjectKey(task);
 }
 
 function groupTasksByProject(tasks: Task[], primaryProjectId: string): Map<string, Task[]> {

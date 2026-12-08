@@ -1,5 +1,12 @@
 import type { Filters, Task } from '@/types';
-import { applyCustomOrder, isTaskDone, sortTasks } from './tasks';
+import { applyCustomOrder, isTaskDone, matchesFilters, sortTasks } from './tasks';
+
+const EXTERNAL_SEARCH_FIELDS = ['id', 'title', 'assignee', 'status', 'projectName'] as const;
+
+/** Grouping key for an external task's project (`projectId`, falling back to `projectName` or `'__external__'`). */
+export function externalProjectKey(task: Pick<Task, 'projectId' | 'projectName'>): string {
+  return task.projectId || task.projectName || '__external__';
+}
 
 /**
  * Combine local project tasks with cross-project dependency tasks, grouped by project:
@@ -15,7 +22,7 @@ export function mergeTasksWithExternalOrder(localTasks: Task[], externalTasks: T
 
   const byProject = new Map<string, { name: string; tasks: Task[] }>();
   for (const ext of externalTasks) {
-    const key = ext.projectId || ext.projectName || '__external__';
+    const key = externalProjectKey(ext);
     const name = ext.projectName || 'External';
     let entry = byProject.get(key);
     if (!entry) {
@@ -53,7 +60,10 @@ export function filterExternalTasks(
   if (!showExternal || externalTasks.length === 0) return [];
 
   const visibleLocalIds = new Set(visibleLocalTasks.map((t) => t.id));
-  const searchLower = filters.search.trim().toLowerCase();
+  const hasSearch = filters.search.trim().length > 0;
+  // Linked external tasks bypass assignee/status/search filters; unlinked ones only match direct search
+  // (including `projectName`), still respecting `showCompleted`.
+  const searchOnlyFilters: Filters = { ...filters, assignee: '', status: '' };
 
   return externalTasks.filter((ext) => {
     if (!filters.showCompleted && isTaskDone(ext)) return false;
@@ -62,12 +72,7 @@ export function filterExternalTasks(
       ext.blocks.some((id) => visibleLocalIds.has(id)) || ext.blockedBy.some((id) => visibleLocalIds.has(id));
     if (linkedToVisibleLocal) return true;
 
-    if (searchLower) {
-      const hay = `${ext.id} ${ext.title} ${ext.assignee} ${ext.status} ${ext.projectName || ''}`.toLowerCase();
-      return hay.includes(searchLower);
-    }
-
-    return false;
+    return hasSearch && matchesFilters(ext, searchOnlyFilters, { searchFields: EXTERNAL_SEARCH_FIELDS });
   });
 }
 

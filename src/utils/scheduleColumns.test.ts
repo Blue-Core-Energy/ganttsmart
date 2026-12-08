@@ -377,6 +377,100 @@ describe('persistence', () => {
     });
   });
 
+  describe('ordered WIDTH_MIGRATIONS chain (86 -> 104 -> 112, duration, id)', () => {
+    it('leaves localStorage untouched on a fresh install with no stored widths', () => {
+      expect(loadColumnWidths()).toEqual(DEFAULT_COLUMN_WIDTHS);
+      expect(localStorage.getItem('gantt_column_widths')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths_start_due_104')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths_start_due_112')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths_duration_96')).toBeNull();
+      expect(localStorage.getItem('gantt_column_widths_id_120')).toBeNull();
+    });
+
+    it('runs the full migration chain in order from legacy widths (86/80/96 -> 112/96/120)', () => {
+      localStorage.setItem(
+        'gantt_column_widths',
+        JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 86, duration: 80, id: 96, task: 340 }),
+      );
+      expect(loadColumnWidths()).toEqual({
+        ...DEFAULT_COLUMN_WIDTHS,
+        start: 112,
+        due: 112,
+        duration: 96,
+        id: 120,
+        task: 340,
+      });
+      expect(localStorage.getItem('gantt_column_widths_start_due_104')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_start_due_112')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+    });
+
+    it('handles intermediate state after start_due_104 only (preserves intentional 86, bumps 104/80/96)', () => {
+      localStorage.setItem('gantt_column_widths_start_due_104', '1');
+      localStorage.setItem(
+        'gantt_column_widths',
+        JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, start: 104, due: 86, duration: 80, id: 96 }),
+      );
+      expect(loadColumnWidths()).toEqual({
+        ...DEFAULT_COLUMN_WIDTHS,
+        start: 112,
+        due: 86,
+        duration: 96,
+        id: 120,
+      });
+      expect(localStorage.getItem('gantt_column_widths_start_due_112')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+    });
+
+    it('handles intermediate state after start_due_104 + start_due_112 (preserves 104, bumps 80/96)', () => {
+      localStorage.setItem('gantt_column_widths_start_due_104', '1');
+      localStorage.setItem('gantt_column_widths_start_due_112', '1');
+      localStorage.setItem(
+        'gantt_column_widths',
+        JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, start: 104, due: 86, duration: 80, id: 96 }),
+      );
+      expect(loadColumnWidths()).toEqual({
+        ...DEFAULT_COLUMN_WIDTHS,
+        start: 104,
+        due: 86,
+        duration: 96,
+        id: 120,
+      });
+      expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+    });
+
+    it('handles intermediate state after duration_96 (preserves 104/80, bumps only id 96 -> 120)', () => {
+      localStorage.setItem('gantt_column_widths_start_due_104', '1');
+      localStorage.setItem('gantt_column_widths_start_due_112', '1');
+      localStorage.setItem('gantt_column_widths_duration_96', '1');
+      localStorage.setItem(
+        'gantt_column_widths',
+        JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, start: 104, due: 86, duration: 80, id: 96 }),
+      );
+      expect(loadColumnWidths()).toEqual({
+        ...DEFAULT_COLUMN_WIDTHS,
+        start: 104,
+        due: 86,
+        duration: 80,
+        id: 120,
+      });
+      expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+    });
+
+    it('is a no-op when all migration flags are already set', () => {
+      localStorage.setItem('gantt_column_widths_start_due_104', '1');
+      localStorage.setItem('gantt_column_widths_start_due_112', '1');
+      localStorage.setItem('gantt_column_widths_duration_96', '1');
+      localStorage.setItem('gantt_column_widths_id_120', '1');
+      const legacyCustom = { ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 104, duration: 80, id: 96 };
+      localStorage.setItem('gantt_column_widths', JSON.stringify(legacyCustom));
+      expect(loadColumnWidths()).toEqual(legacyCustom);
+    });
+  });
+
   it('still returns a saved selection when storage can be read but not written', () => {
     stubStorage({
       getItem: (k: string) => (k === 'gantt_columns' ? JSON.stringify(['id', 'task', 'priority']) : null),

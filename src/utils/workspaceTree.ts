@@ -1,6 +1,16 @@
 import type { ActiveScope, Filters, GanttRowItem, InitiativeNode, ProjectNode, ProjectSummary, Task } from '@/types';
 import { filterExternalTasks, mergeTasksWithExternalOrder } from './crossProject';
-import { applyCustomOrder, buildTaskHierarchy, filterTasks, hasActiveRowFilters, isTaskDone } from './tasks';
+import { buildInitiativeHierarchy } from './initiativeTree';
+import {
+  applyCustomOrder,
+  buildTaskHierarchy,
+  filterTasks,
+  hasActiveRowFilters,
+  isTaskDone,
+  matchesFilters,
+} from './tasks';
+
+const ROW_SEARCH_FIELDS = ['id', 'title', 'assignee', 'status', 'projectName'] as const;
 
 export interface LoadedProjectTasks {
   tasks: Task[];
@@ -246,34 +256,6 @@ export function computeDescendantDateSpan(
   const span = { minStart, maxEnd };
   memo.set(initiativeId, span);
   return span;
-}
-
-function applyUuidCustomOrder<T extends { uuid: string }>(items: T[], customOrder: string[]): T[] {
-  if (customOrder.length === 0) return items;
-  const pos = new Map(customOrder.map((uuid, i) => [uuid, i]));
-  return [...items].sort((a, b) => {
-    const ai = pos.get(a.uuid);
-    const bi = pos.get(b.uuid);
-    if (ai === undefined && bi === undefined) return 0;
-    if (ai === undefined) return 1;
-    if (bi === undefined) return -1;
-    return ai - bi;
-  });
-}
-
-function matchesRowFilters(
-  row: Pick<GanttRowItem, 'id' | 'title' | 'assignee' | 'status' | 'statusType' | 'completedAt' | 'projectName'>,
-  filters: Filters,
-): boolean {
-  if (!filters.showCompleted && isTaskDone(row)) return false;
-  if (filters.assignee && row.assignee !== filters.assignee) return false;
-  if (filters.status && row.status !== filters.status) return false;
-  const searchLower = filters.search.trim().toLowerCase();
-  if (searchLower) {
-    const hay = `${row.id} ${row.title} ${row.assignee} ${row.status} ${row.projectName || ''}`.toLowerCase();
-    if (!hay.includes(searchLower)) return false;
-  }
-  return true;
 }
 
 export function taskToRow(
@@ -581,24 +563,7 @@ export function buildWorkspaceTreeRows({
 
   // ---- Initiative / Workspace Scope ----
   const spanMemo = new Map<string, DescendantDateSpan>();
-  const childInitsByParent = new Map<string, InitiativeNode[]>();
-  const topLevelInits: InitiativeNode[] = [];
-  for (const init of initiativesById.values()) {
-    if (!init.parentInitiativeId || !initiativesById.has(init.parentInitiativeId)) {
-      topLevelInits.push(init);
-    } else {
-      let list = childInitsByParent.get(init.parentInitiativeId);
-      if (!list) {
-        list = [];
-        childInitsByParent.set(init.parentInitiativeId, list);
-      }
-      list.push(init);
-    }
-  }
-  topLevelInits.sort((a, b) => a.name.localeCompare(b.name));
-  for (const list of childInitsByParent.values()) {
-    list.sort((a, b) => a.name.localeCompare(b.name));
-  }
+  const { roots: topLevelInits, childrenByParent: childInitsByParent } = buildInitiativeHierarchy(initiativesById);
 
   const childProjectsByInit = new Map<string, ProjectNode[]>();
   const standaloneProjects: ProjectNode[] = [];
@@ -685,7 +650,7 @@ export function buildWorkspaceTreeRows({
       }
     }
 
-    const projectMatches = matchesRowFilters(baseRow, filters);
+    const projectMatches = matchesFilters(baseRow, filters, { searchFields: ROW_SEARCH_FIELDS });
     const hasMatchingIssues = issueRows.length > 0 || matchingUnscheduledIssues.length > 0;
     if (filtersActive && !projectMatches && !hasMatchingIssues) {
       return { matched: false };
@@ -757,7 +722,7 @@ export function buildWorkspaceTreeRows({
     const span = computeDescendantDateSpan(init.id, initiativesById, projectsById, spanMemo);
     const baseRow = initiativeToRow(init, rowKey, depth, directChildCount, completedChildren, false, span);
 
-    const selfMatches = matchesRowFilters(baseRow, filters);
+    const selfMatches = matchesFilters(baseRow, filters, { searchFields: ROW_SEARCH_FIELDS });
     const userExpanded = expandedRowKeys.has(rowKey);
     const shouldInspectChildren = directChildCount > 0 && (userExpanded || filtersActive);
 
@@ -781,7 +746,7 @@ export function buildWorkspaceTreeRows({
       ...childInits.map((c) => ({ kind: 'initiative' as const, uuid: c.id, init: c })),
       ...childProjs.map((p) => ({ kind: 'project' as const, uuid: p.id, proj: p })),
     ];
-    const orderedChildren = applyUuidCustomOrder(mixedChildren, customOrder);
+    const orderedChildren = applyCustomOrder(mixedChildren, customOrder);
 
     const childScheduled: GanttRowItem[] = [];
     const childUnscheduled: GanttRowItem[] = [];
@@ -868,7 +833,7 @@ export function buildWorkspaceTreeRows({
             })),
           ];
 
-  const orderedRoots = applyUuidCustomOrder(rootChildren, customOrder);
+  const orderedRoots = applyCustomOrder(rootChildren, customOrder);
   const visitedRoots = new Set<string>(activeScope.kind === 'initiative' ? [activeScope.id] : []);
 
   for (const entry of orderedRoots) {

@@ -265,6 +265,32 @@ describe('workspaceTree', () => {
       ]);
     });
 
+    it('preserves projectName search asymmetry: project row matches projectName while local issue rows omit it', () => {
+      const issue = makeTask({
+        id: 'OPS-42',
+        uuid: 'o-42',
+        title: 'Turbine valve check',
+        projectId: 'proj-ops',
+        projectName: 'Ops MVP',
+      });
+      const tasksByProjectId = new Map([['proj-ops', makeLoaded([issue])]]);
+
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        expandedRowKeys: new Set(),
+        customOrder: [],
+        filters: { ...defaultFilters, search: 'Ops MVP' },
+      });
+
+      expect(res.rows.map((r) => [r.kind, r.title])).toEqual([
+        ['initiative', 'Operations Software'],
+        ['project', 'Ops MVP'],
+      ]);
+    });
+
     it('maps project slugId uppercased to row id, falls back to PROJ when missing, and matches search by slugId', () => {
       const withSlug = makeProject({
         id: 'proj-with-slug',
