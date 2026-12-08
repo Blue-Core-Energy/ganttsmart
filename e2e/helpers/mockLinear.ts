@@ -71,6 +71,7 @@ export interface GraphqlRouteHandlers {
   issueByIdentifier?: GraphqlRouteHandler;
   issueRelationsPage?: GraphqlRouteHandler;
   issueChildrenPage?: GraphqlRouteHandler;
+  issueRelations?: GraphqlRouteHandler;
 
   // Generic queries
   projects?: GraphqlRouteHandler;
@@ -79,8 +80,8 @@ export interface GraphqlRouteHandlers {
   workflowStates?: GraphqlRouteHandler;
   users?: GraphqlRouteHandler;
   teamMembers?: GraphqlRouteHandler;
-  relations?: GraphqlRouteHandler;
   issue?: GraphqlRouteHandler;
+  relations?: GraphqlRouteHandler;
 }
 
 export interface MockLinearGraphqlOptions {
@@ -238,6 +239,7 @@ function matchGraphqlHandler(query: string, handlers: GraphqlRouteHandlers): Gra
   if (query.includes('IssueByIdentifier')) return handlers.issueByIdentifier;
   if (query.includes('IssueRelationsPage')) return handlers.issueRelationsPage;
   if (query.includes('IssueChildrenPage')) return handlers.issueChildrenPage;
+  if (query.includes('issue(id:') && query.includes('relations')) return handlers.issueRelations ?? handlers.issue;
 
   // 3. Generic queries (safe after compound checks above)
   if (query.includes('projects(')) return handlers.projects;
@@ -246,8 +248,8 @@ function matchGraphqlHandler(query: string, handlers: GraphqlRouteHandlers): Gra
   if (query.includes('workflowStates')) return handlers.workflowStates;
   if (query.includes('users(')) return handlers.users;
   if (query.includes('team(id:')) return handlers.teamMembers;
-  if (query.includes('relations')) return handlers.relations;
   if (query.includes('issue(id:')) return handlers.issue;
+  if (query.includes('relations')) return handlers.relations;
 
   return undefined;
 }
