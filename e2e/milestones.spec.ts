@@ -1,5 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { blockFonts, createScheduleMock, isoOffsetDays, startTagOffsetDays, trackErrors } from './helpers/index.js';
+import {
+  blockFonts,
+  bootApp,
+  createScheduleMock,
+  gqlIssue,
+  gqlProject,
+  isoOffsetDays,
+  mockLinearGraphql,
+  startTagOffsetDays,
+  trackErrors,
+} from './helpers/index.js';
 
 let defaultScheduleMock = createScheduleMock();
 
@@ -13,137 +23,77 @@ test.describe('GanttSmart GCP app', () => {
     page,
   }) => {
     const errors = trackErrors(page);
-
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-1');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
+    await bootApp(page);
 
     let updatedMilestoneTargetDate: string | null = null;
 
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      } | null;
-      if (await defaultScheduleMock.handle(route, payload)) return;
-      const query = payload?.query ?? '';
-      const json = (data: unknown) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-      if (query.includes('projectMilestoneUpdate')) {
-        updatedMilestoneTargetDate = (payload?.variables as { targetDate?: string } | undefined)?.targetDate ?? null;
-        await json({ projectMilestoneUpdate: { success: true } });
-        return;
-      }
-
-      if (query.includes('projects(')) {
-        await json({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await json({
-          project: {
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projectMilestoneUpdate: ({ variables }) => {
+          updatedMilestoneTargetDate = typeof variables['targetDate'] === 'string' ? variables['targetDate'] : null;
+          return { projectMilestoneUpdate: { success: true } };
+        },
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
             name: 'Demo Project',
             startDate: isoOffsetDays(-10),
             targetDate: isoOffsetDays(90),
-            projectMilestones: {
-              nodes: [
-                {
-                  id: 'ms-1',
-                  name: 'Beta Release',
-                  description: 'Initial milestone',
-                  targetDate: isoOffsetDays(5),
-                  sortOrder: 1,
-                  createdAt: '2026-01-01T00:00:00Z',
-                  updatedAt: '2026-01-02T00:00:00Z',
-                },
-                {
-                  id: 'ms-2',
-                  name: 'RC1',
-                  description: 'Release Candidate 1',
-                  targetDate: isoOffsetDays(6),
-                  sortOrder: 2,
-                  createdAt: '2026-01-01T00:00:00Z',
-                  updatedAt: '2026-01-02T00:00:00Z',
-                },
-              ],
-            },
-            issues: {
-              nodes: [
-                {
-                  id: 'uuid-1',
-                  identifier: 'ENG-101',
-                  title: 'Design valve manifold',
-                  description: `${startTagOffsetDays(-2)}\nManifold details`,
-                  dueDate: isoOffsetDays(30),
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-101',
-                  priority: 2,
-                  state: { name: 'In Progress', type: 'started' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                },
-                ...Array.from({ length: 24 }, (_, idx) => ({
+            milestones: [
+              {
+                id: 'ms-1',
+                name: 'Beta Release',
+                description: 'Initial milestone',
+                targetDate: isoOffsetDays(5),
+                sortOrder: 1,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-02T00:00:00Z',
+              },
+              {
+                id: 'ms-2',
+                name: 'RC1',
+                description: 'Release Candidate 1',
+                targetDate: isoOffsetDays(6),
+                sortOrder: 2,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-02T00:00:00Z',
+              },
+            ],
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Design valve manifold',
+                description: `${startTagOffsetDays(-2)}\nManifold details`,
+                dueDate: isoOffsetDays(30),
+              }),
+              ...Array.from({ length: 24 }, (_, idx) =>
+                gqlIssue({
                   id: `uuid-extra-${String(idx + 1)}`,
                   identifier: `ENG-${String(102 + idx)}`,
                   title: `Extra task ${String(idx + 1)}`,
                   description: `${startTagOffsetDays(-2)}\nDetails`,
                   dueDate: isoOffsetDays(32 + idx),
-                  url: `https://linear.app/bluecoreenergy/issue/ENG-${String(102 + idx)}`,
-                  priority: 2,
-                  state: { name: 'In Progress', type: 'started' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                })),
-              ],
-            },
-            doneIssues: {
-              nodes: [
-                {
-                  id: 'uuid-done-1',
-                  identifier: 'ENG-100',
-                  title: 'Finalize CAD model',
-                  description: `${startTagOffsetDays(-8)}\nCAD completed`,
-                  dueDate: isoOffsetDays(20),
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-100',
-                  priority: 1,
-                  state: { name: 'Done', type: 'completed' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: '2026-01-05T12:00:00Z',
-                  assignee: { name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                },
-              ],
-            },
-          },
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await json({ issues: { nodes: [] } });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await json({
+                }),
+              ),
+            ],
+            doneIssues: [
+              gqlIssue({
+                id: 'uuid-done-1',
+                identifier: 'ENG-100',
+                title: 'Finalize CAD model',
+                description: `${startTagOffsetDays(-8)}\nCAD completed`,
+                dueDate: isoOffsetDays(20),
+                priority: 1,
+                state: { name: 'Done', type: 'completed' },
+                completedAt: '2026-01-05T12:00:00Z',
+              }),
+            ],
+          }),
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
           workflowStates: {
             nodes: [
               { id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 },
@@ -151,11 +101,8 @@ test.describe('GanttSmart GCP app', () => {
               { id: 'st-3', name: 'Done', type: 'completed', position: 2 },
             ],
           },
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+        }),
+      },
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -166,11 +113,11 @@ test.describe('GanttSmart GCP app', () => {
     await expect(doneRow).toHaveAttribute('data-task-done', 'true');
     const doneTaskCell = doneRow.locator('td[data-column-key="task"]');
 
-    // Dashed vertical lines are removed; milestones render only on the pinned top row
-    await expect(page.locator('[data-milestone-line]')).toHaveCount(0);
-
+    // Milestones render only inside the pinned top row, never on task rows
     const milestoneRow = page.locator('tr[data-milestone-row]');
     await expect(milestoneRow).toHaveCount(1);
+    await expect(page.locator('tr[data-task-id] [data-milestone-diamond]')).toHaveCount(0);
+    await expect(milestoneRow.locator('[data-milestone-diamond]')).toHaveCount(2);
 
     // Left frozen columns: "Milestones" in task column, other columns blank
     const milestoneTaskCell = milestoneRow.locator('td[data-column-key="task"]');
@@ -307,80 +254,33 @@ test.describe('GanttSmart GCP app', () => {
 
   test('always renders the pinned Milestones row even when project has no dated milestones', async ({ page }) => {
     const errors = trackErrors(page);
+    await bootApp(page, { selectedProject: 'proj-empty-ms' });
 
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-empty-ms');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
-
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as { query?: string } | null;
-      if (await defaultScheduleMock.handle(route, payload)) return;
-      const query = payload?.query ?? '';
-      const json = (data: unknown) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-      if (query.includes('projects(')) {
-        await json({ projects: { nodes: [{ id: 'proj-empty-ms', name: 'No Milestones Project' }] } });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await json({
-          project: {
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-empty-ms', name: 'No Milestones Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
             name: 'No Milestones Project',
             startDate: isoOffsetDays(-5),
             targetDate: isoOffsetDays(30),
-            projectMilestones: { nodes: [] },
-            issues: {
-              nodes: [
-                {
-                  id: 'uuid-1',
-                  identifier: 'ENG-201',
-                  title: 'Build prototype',
-                  description: startTagOffsetDays(-2),
-                  dueDate: isoOffsetDays(10),
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-201',
-                  priority: 2,
-                  state: { name: 'In Progress', type: 'started' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: null,
-                },
-              ],
-            },
-            doneIssues: { nodes: [] },
-          },
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await json({ issues: { nodes: [] } });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await json({
-          workflowStates: {
-            nodes: [{ id: 'st-2', name: 'In Progress', type: 'started', position: 1 }],
-          },
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-201',
+                title: 'Build prototype',
+                description: startTagOffsetDays(-2),
+                dueDate: isoOffsetDays(10),
+              }),
+            ],
+          }),
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-2', name: 'In Progress', type: 'started', position: 1 }] },
+        }),
+      },
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -399,117 +299,65 @@ test.describe('GanttSmart GCP app', () => {
     page,
   }) => {
     const errors = trackErrors(page);
-
-    await page.addInitScript(() => {
-      localStorage.setItem('gantt_onboarding_done', '1');
-      localStorage.setItem('gantt_theme', 'dark');
-      localStorage.setItem('linear_selected_project', 'proj-derived-ms');
-    });
-
-    await page.route('**/api/me', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ email: 'dev@bluecore.energy', linearConnected: true }),
-      });
-    });
+    await bootApp(page, { selectedProject: 'proj-derived-ms' });
 
     let scheduledMilestoneUpdate: { id: string; targetDate: string | null } | null = null;
     const derivedDate = isoOffsetDays(12);
     const scheduleTargetDate = isoOffsetDays(20);
 
-    await page.route('**/api/linear/graphql', async (route) => {
-      const payload = route.request().postDataJSON() as {
-        query?: string;
-        variables?: { id?: string; targetDate?: string | null };
-      } | null;
-      if (await defaultScheduleMock.handle(route, payload)) return;
-      const query = payload?.query ?? '';
-      const json = (data: unknown) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
-
-      if (query.includes('projectMilestoneUpdate')) {
-        scheduledMilestoneUpdate = {
-          id: payload?.variables?.id ?? '',
-          targetDate: payload?.variables?.targetDate ?? null,
-        };
-        await json({ projectMilestoneUpdate: { success: true } });
-        return;
-      }
-
-      if (query.includes('projects(')) {
-        await json({ projects: { nodes: [{ id: 'proj-derived-ms', name: 'Derived Milestones Project' }] } });
-        return;
-      }
-
-      if (query.includes('project(id:')) {
-        await json({
-          project: {
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projectMilestoneUpdate: ({ variables }) => {
+          scheduledMilestoneUpdate = {
+            id: typeof variables['id'] === 'string' ? variables['id'] : '',
+            targetDate: typeof variables['targetDate'] === 'string' ? variables['targetDate'] : null,
+          };
+          return { projectMilestoneUpdate: { success: true } };
+        },
+        projects: () => ({ projects: { nodes: [{ id: 'proj-derived-ms', name: 'Derived Milestones Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
             name: 'Derived Milestones Project',
             startDate: isoOffsetDays(-5),
             targetDate: isoOffsetDays(40),
-            projectMilestones: {
-              nodes: [
-                {
-                  id: 'ms-derived',
-                  name: 'Derived Release',
-                  description: null,
-                  targetDate: null,
-                  sortOrder: 1,
-                  createdAt: '2026-01-01T00:00:00Z',
-                  updatedAt: '2026-01-01T00:00:00Z',
-                },
-                {
-                  id: 'ms-unassigned',
-                  name: 'Unassigned Milestone',
-                  description: null,
-                  targetDate: null,
-                  sortOrder: 2,
-                  createdAt: '2026-01-01T00:00:00Z',
-                  updatedAt: '2026-01-01T00:00:00Z',
-                },
-              ],
-            },
-            issues: {
-              nodes: [
-                {
-                  id: 'uuid-1',
-                  identifier: 'ENG-301',
-                  title: 'Build feature',
-                  description: startTagOffsetDays(0),
-                  dueDate: derivedDate,
-                  url: 'https://linear.app/bluecoreenergy/issue/ENG-301',
-                  priority: 2,
-                  state: { name: 'In Progress', type: 'started' },
-                  createdAt: '2026-01-01T00:00:00Z',
-                  completedAt: null,
-                  assignee: { name: 'Andrew Phillips' },
-                  team: { id: 'team-1' },
-                  projectMilestone: { id: 'ms-derived' },
-                },
-              ],
-            },
-            doneIssues: { nodes: [] },
-          },
-        });
-        return;
-      }
-
-      if (query.includes('relations')) {
-        await json({ issues: { nodes: [] } });
-        return;
-      }
-
-      if (query.includes('workflowStates')) {
-        await json({
-          workflowStates: {
-            nodes: [{ id: 'st-2', name: 'In Progress', type: 'started', position: 1 }],
-          },
-        });
-        return;
-      }
-
-      await route.fulfill({ status: 400, body: JSON.stringify({ errors: [{ message: 'Unexpected query' }] }) });
+            milestones: [
+              {
+                id: 'ms-derived',
+                name: 'Derived Release',
+                description: null,
+                targetDate: null,
+                sortOrder: 1,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+              {
+                id: 'ms-unassigned',
+                name: 'Unassigned Milestone',
+                description: null,
+                targetDate: null,
+                sortOrder: 2,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-301',
+                title: 'Build feature',
+                description: startTagOffsetDays(0),
+                dueDate: derivedDate,
+                projectMilestone: { id: 'ms-derived' },
+              }),
+            ],
+          }),
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-2', name: 'In Progress', type: 'started', position: 1 }] },
+        }),
+      },
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
