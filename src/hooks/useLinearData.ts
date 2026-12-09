@@ -78,6 +78,7 @@ import { filterExternalTasks, mergeTasksWithExternalOrder, pruneUnlinkedExternal
 import { planDayOffSnap, saveScheduleSnap, type ScheduleSnap } from '@/utils/daysOff';
 import { wouldCreateDependencyCycle } from '@/utils/dependencies';
 import { isIgnoredTask } from '@/utils/issues';
+import { compact } from '@/utils/compact';
 import { normalizeInitiativeStatusType, normalizeProjectStatusType } from '@/utils/scheduleState';
 import { applyCustomOrder, filterTasks, hasActiveRowFilters, isTaskDone, reorderWithinHierarchy } from '@/utils/tasks';
 import { useLatestRef } from '@/utils/useLatestRef';
@@ -1593,14 +1594,16 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       successMessage,
     }: Omit<UndoCommand, 'id'> & { id?: string; successMessage: string }) => {
       const undoId = id ?? nextUndoId();
-      pushUndoCommand({
-        id: undoId,
-        targetKey,
-        label,
-        revertLocal,
-        ...(revertPersist !== undefined ? { revertPersist } : {}),
-        ...(rollbackRevert !== undefined ? { rollbackRevert } : {}),
-      });
+      pushUndoCommand(
+        compact({
+          id: undoId,
+          targetKey,
+          label,
+          revertLocal,
+          revertPersist,
+          rollbackRevert,
+        }),
+      );
       toast(successMessage, 'success', {
         label: 'Undo',
         onClick: () => {

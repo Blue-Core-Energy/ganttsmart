@@ -186,7 +186,7 @@ export default memo(function Header({
           activeScope={activeScope}
           initiatives={initiatives}
           projects={projectNodes}
-          {...(preferredInitiativePath !== undefined ? { preferredInitiativePath } : {})}
+          preferredInitiativePath={preferredInitiativePath}
           onSelectScope={onSelectScope}
           placeholder={projectName || 'Select scope'}
         />

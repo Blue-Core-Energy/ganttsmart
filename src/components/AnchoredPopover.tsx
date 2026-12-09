@@ -10,11 +10,13 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { compact } from '@/utils/compact';
 import {
   computePopoverPosition,
   type PopoverPositionOptions,
   type PopoverPositionResult,
 } from '@/utils/popoverPosition';
+import { useLatestRef } from '@/utils/useLatestRef';
 
 export interface AnchoredPopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'>, PopoverPositionOptions {
   /**
@@ -48,7 +50,7 @@ export interface AnchoredPopoverProps extends Omit<HTMLAttributes<HTMLDivElement
   restoreFocusOnClose?: boolean;
 
   /** Explicit element/ref to return focus to on close (overrides anchorRef) */
-  returnFocusRef?: RefObject<HTMLElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null> | undefined;
 
   /** Callback fired once the popover has been positioned and made visible */
   onPlaced?: (popoverElement: HTMLDivElement) => void;
@@ -129,11 +131,8 @@ const AnchoredPopover = forwardRef<HTMLDivElement, AnchoredPopoverProps>(functio
   const placedRef = useRef(false);
   const closedRef = useRef(false);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  const onPlacedRef = useRef(onPlaced);
-  onPlacedRef.current = onPlaced;
+  const onCloseRef = useLatestRef(onClose);
+  const onPlacedRef = useLatestRef(onPlaced);
 
   // Capture active element on open for focus restoration on close
   useEffect(() => {
@@ -163,7 +162,7 @@ const AnchoredPopover = forwardRef<HTMLDivElement, AnchoredPopoverProps>(functio
         }
       }
     },
-    [restoreFocusOnClose, returnFocusRef, anchorRef],
+    [restoreFocusOnClose, returnFocusRef, anchorRef, onCloseRef],
   );
 
   const reposition = useCallback(() => {
@@ -192,15 +191,15 @@ const AnchoredPopover = forwardRef<HTMLDivElement, AnchoredPopoverProps>(functio
         width: clientWidth,
         height: clientHeight,
       },
-      {
+      compact({
         viewportMargin,
         gap,
         align,
         placement,
         flip,
         flipHorizontal,
-        ...(minSpaceBelowToAvoidFlip !== undefined ? { minSpaceBelowToAvoidFlip } : {}),
-      },
+        minSpaceBelowToAvoidFlip,
+      }),
     );
 
     setPosition((prev) => {
@@ -244,7 +243,7 @@ const AnchoredPopover = forwardRef<HTMLDivElement, AnchoredPopoverProps>(functio
         onPlacedRef.current?.(internalPopoverRef.current);
       }
     }
-  }, [open, position]);
+  }, [open, position, onPlacedRef]);
 
   // Outside click, scroll movement gating, and Escape dismissal
   useEffect(() => {

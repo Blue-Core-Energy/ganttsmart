@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState } from 'react';
+import { compact } from '@/utils/compact';
 import {
   buildArrowGeometry,
   buildBarRectIndex,
@@ -67,8 +68,8 @@ interface ArrowPathProps {
   normalColor: string;
   isSelected: boolean;
   isHighlighted: boolean;
-  onSelectArrow?: (sourceId: string, targetId: string) => void;
-  onRemoveArrow?: (sourceId: string, targetId: string) => void;
+  onSelectArrow?: ((sourceId: string, targetId: string) => void) | undefined;
+  onRemoveArrow?: ((sourceId: string, targetId: string) => void) | undefined;
 }
 
 function ArrowPathItem({
@@ -302,10 +303,7 @@ export default memo(function DependencyArrows({
         : bars;
 
     const rawArrows = buildRawArrows(edges, effectiveBars, depViolations);
-    return routeDependencyArrows(rawArrows, {
-      ...(minX !== undefined ? { minX } : {}),
-      ...(obstacles !== undefined ? { obstacles } : {}),
-    });
+    return routeDependencyArrows(rawArrows, compact({ minX, obstacles }));
   }, [bars, edges, activeBarDrag, effectiveTimelineLeft, depViolations, minX, obstacles]);
 
   useLayoutEffect(() => {
@@ -435,8 +433,8 @@ export default memo(function DependencyArrows({
                 normalColor={normalColor}
                 isSelected={false}
                 isHighlighted={false}
-                {...(onSelectArrow ? { onSelectArrow } : {})}
-                {...(onRemoveArrow ? { onRemoveArrow } : {})}
+                onSelectArrow={onSelectArrow}
+                onRemoveArrow={onRemoveArrow}
               />
             ))}
           </g>
@@ -452,8 +450,8 @@ export default memo(function DependencyArrows({
               normalColor={normalColor}
               isSelected={isSelected}
               isHighlighted={!isSelected}
-              {...(onSelectArrow ? { onSelectArrow } : {})}
-              {...(onRemoveArrow ? { onRemoveArrow } : {})}
+              onSelectArrow={onSelectArrow}
+              onRemoveArrow={onRemoveArrow}
             />
           );
         })}

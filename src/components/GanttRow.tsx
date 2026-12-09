@@ -78,7 +78,7 @@ export interface GanttRowProps {
   onRescheduleRangeRow: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
   /** Inline edit handlers for status, assignee, priority, and title (suppressed on read-only external rows) */
   rowInlineEdit: RowInlineEditHandlers;
-  onOpenDetail?: (row: GanttRowItem) => void;
+  onOpenDetail?: ((row: GanttRowItem) => void) | undefined;
   showInlineMilestones?: boolean;
   onMilestoneMouseDown: (
     e: React.MouseEvent,
@@ -91,8 +91,8 @@ export interface GanttRowProps {
   multiYear?: boolean;
   onConnectStart: (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => void;
   getAllKnownTasks?: () => Task[];
-  projectTasks?: Task[];
-  taskByIdMap?: ReadonlyMap<string, Task>;
+  projectTasks?: Task[] | undefined;
+  taskByIdMap?: ReadonlyMap<string, Task> | undefined;
   getTaskByIdMap?: () => ReadonlyMap<string, Task> | undefined;
   onCreateRelationsByIdentifiers: (
     anchorTaskId: string,
@@ -101,11 +101,11 @@ export interface GanttRowProps {
   ) => Promise<{ added: string[]; failed: Array<{ id: string; reason: string }> }>;
   onRemoveRelation: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
   isConnecting?: boolean;
-  depViolation?: string[]; // list of blocker IDs whose schedule is violated
+  depViolation?: string[] | undefined; // list of blocker IDs whose schedule is violated
   onReorder: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
   isExternalReadOnly?: boolean;
   isHighlighted?: boolean;
-  connectHighlight?: 'valid' | 'cycle';
+  connectHighlight?: 'valid' | 'cycle' | undefined;
   /** Nesting level under parent rows (0 = top level) */
   depth?: number;
   /** Number of sub-issue rows grouped under this task in the schedule */
@@ -115,9 +115,9 @@ export interface GanttRowProps {
   collapsed?: boolean;
   /** The chevron is shown but inert — every matching row is revealed while filtering */
   toggleLocked?: boolean;
-  onToggleCollapse?: (rowKey: string) => void;
+  onToggleCollapse?: ((rowKey: string) => void) | undefined;
   /** Days off: shaded on the row and skipped by workday math for this task's assignee */
-  daysOff?: DayOff[];
+  daysOff?: DayOff[] | undefined;
   /** Reports rAF-coalesced live bar coordinates during edge/move drags for dependency arrow tracking */
   onBarDrag?: (drag: ActiveBarDrag | null) => void;
 }
@@ -1303,15 +1303,15 @@ const GanttRow = memo(function GanttRow({
               kind="start"
               value={item.startDate}
               title={startTitle}
-              {...(implicitStartTooltip !== undefined ? { tooltip: implicitStartTooltip } : {})}
-              {...(item.due ? { maxDate: item.due } : {})}
-              {...(hasStartDate && !item.isStartImplicit
-                ? {
-                    onClear: () => {
+              tooltip={implicitStartTooltip}
+              maxDate={item.due || undefined}
+              onClear={
+                hasStartDate && !item.isStartImplicit
+                  ? () => {
                       void triggerRescheduleStart(null);
-                    },
-                  }
-                : {})}
+                    }
+                  : undefined
+              }
               onChange={(iso) => {
                 if (iso === item.startDate && !item.isStartImplicit) return;
                 if (item.due && iso > item.due) return;
@@ -1371,7 +1371,7 @@ const GanttRow = memo(function GanttRow({
               kind="due"
               value={hasRealDue ? item.due : ''}
               title={dueTitle}
-              {...(implicitDueTooltip !== undefined ? { tooltip: implicitDueTooltip } : {})}
+              tooltip={implicitDueTooltip}
               color={dueColor}
               minDate={item.startDate}
               onChange={(iso) => {
@@ -1711,11 +1711,8 @@ const GanttRow = memo(function GanttRow({
                 direction={key}
                 anchorRef={anchorRef}
                 allKnownTasks={getAllKnownTasks ? getAllKnownTasks() : []}
-                {...(() => {
-                  const resolvedMap = taskByIdMap ?? getTaskByIdMap?.();
-                  return resolvedMap ? { taskByIdMap: resolvedMap } : {};
-                })()}
-                {...(depViolation ? { depViolation } : {})}
+                taskByIdMap={taskByIdMap ?? getTaskByIdMap?.()}
+                depViolation={depViolation}
                 onAddIdentifiers={(identifiers) => onCreateRelationsByIdentifiers(item.id, key, identifiers)}
                 onRemoveRelation={onRemoveRelation}
                 onClose={() => {

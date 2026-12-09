@@ -19,8 +19,8 @@ interface Props {
   onFiltersChange: (filters: Filters) => void;
   assignees: string[];
   statuses: string[];
-  statusTypeByStatus?: Map<string, string> | Record<string, string>;
-  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  statusTypeByStatus?: Map<string, string> | Record<string, string> | undefined;
+  returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
   anchorKey?: unknown;
 }
 
@@ -106,7 +106,7 @@ export default function ColumnFilterPopover({
       <DateRangeFilterPopover
         anchorRef={anchorRef}
         anchorKey={`${anchorKeyStr}:${filters.dateFrom}:${filters.dateTo}`}
-        {...(returnFocusRef ? { returnFocusRef } : {})}
+        returnFocusRef={returnFocusRef}
         onClose={onClose}
         dateFrom={filters.dateFrom}
         dateTo={filters.dateTo}
@@ -125,7 +125,7 @@ export default function ColumnFilterPopover({
       <AssigneeFilterPopover
         anchorRef={anchorRef}
         anchorKey={`${anchorKeyStr}:${filters.assignee}`}
-        {...(returnFocusRef ? { returnFocusRef } : {})}
+        returnFocusRef={returnFocusRef}
         onClose={onClose}
         assignees={assignees}
         selected={filters.assignee}
@@ -143,10 +143,10 @@ export default function ColumnFilterPopover({
     <StatusFilterPopover
       anchorRef={anchorRef}
       anchorKey={`${anchorKeyStr}:${filters.status}:${String(filters.showCompleted)}`}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
+      returnFocusRef={returnFocusRef}
       onClose={onClose}
       statuses={statuses}
-      {...(statusTypeByStatus !== undefined ? { statusTypeByStatus } : {})}
+      statusTypeByStatus={statusTypeByStatus}
       selectedStatus={filters.status}
       showCompleted={filters.showCompleted}
       onSelectStatus={(status) => {
@@ -165,7 +165,7 @@ export default function ColumnFilterPopover({
 interface AssigneePopoverProps {
   anchorRef: React.RefObject<Element | null>;
   anchorKey?: unknown;
-  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
   onClose: (restoreFocus?: boolean) => void;
   assignees: string[];
   selected: string;
@@ -197,7 +197,7 @@ function AssigneeFilterPopover({
     <AnchoredPopover
       anchorRef={anchorRef}
       anchorKey={anchorKey}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
+      returnFocusRef={returnFocusRef}
       open={true}
       onClose={onClose}
       gap={6}
@@ -318,10 +318,10 @@ function AssigneeFilterPopover({
 interface StatusPopoverProps {
   anchorRef: React.RefObject<Element | null>;
   anchorKey?: unknown;
-  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
   onClose: (restoreFocus?: boolean) => void;
   statuses: string[];
-  statusTypeByStatus?: Map<string, string> | Record<string, string>;
+  statusTypeByStatus?: Map<string, string> | Record<string, string> | undefined;
   selectedStatus: string;
   showCompleted: boolean;
   onSelectStatus: (status: string) => void;
@@ -360,7 +360,7 @@ function StatusFilterPopover({
     <AnchoredPopover
       anchorRef={anchorRef}
       anchorKey={anchorKey}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
+      returnFocusRef={returnFocusRef}
       open={true}
       onClose={onClose}
       gap={6}
@@ -483,7 +483,7 @@ function StatusFilterPopover({
 interface DatePopoverProps {
   anchorRef: React.RefObject<Element | null>;
   anchorKey?: unknown;
-  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
   onClose: (restoreFocus?: boolean) => void;
   dateFrom: string;
   dateTo: string;
@@ -565,7 +565,7 @@ function DateRangeFilterPopover({
     <AnchoredPopover
       anchorRef={anchorRef}
       anchorKey={anchorKey}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
+      returnFocusRef={returnFocusRef}
       open={true}
       onClose={onClose}
       gap={6}

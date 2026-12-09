@@ -12,8 +12,8 @@ export interface DependencyCellPopoverProps {
   direction: 'blockedBy' | 'blocks';
   anchorRef: React.RefObject<HTMLElement | null>;
   allKnownTasks: readonly Task[];
-  taskByIdMap?: ReadonlyMap<string, Task>;
-  depViolation?: readonly string[];
+  taskByIdMap?: ReadonlyMap<string, Task> | undefined;
+  depViolation?: readonly string[] | undefined;
   onAddIdentifiers: (
     identifiers: string[],
   ) => Promise<{ added: string[]; failed: Array<{ id: string; reason: string }> }>;

@@ -43,6 +43,8 @@ import {
   projectBarId,
 } from '@/utils/projectGroups';
 import { timelineGridBackgroundStyle } from '@/utils/timelineGrid';
+import { compact } from '@/utils/compact';
+import { useLatestRef } from '@/utils/useLatestRef';
 import { taskToRow } from '@/utils/workspaceTree';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import {
@@ -347,7 +349,6 @@ export default function GanttChart({
     const updateViewport = () => {
       setViewportWidth(window.innerWidth);
     };
-    updateViewport();
     window.addEventListener('resize', updateViewport);
     return () => {
       window.removeEventListener('resize', updateViewport);
@@ -370,8 +371,7 @@ export default function GanttChart({
   const zoomAnchorRef = useRef<{ anchorMs: number; pointerOffsetX: number } | null>(null);
   /** Live geometry for the imperative wheel listener, which must not be re-bound per render */
   const geometryRef = useRef({ dayWidth, fixedColsWidth: 0, chartStartMs: 0 });
-  const onDayWidthChangeRef = useRef(onDayWidthChange);
-  onDayWidthChangeRef.current = onDayWidthChange;
+  const onDayWidthChangeRef = useLatestRef(onDayWidthChange);
   const panCleanupRef = useRef<(() => void) | null>(null);
   const wheelCleanupRef = useRef<(() => void) | null>(null);
   const baseWidthsRef = useRef<ColumnWidths>(savedColWidths);
@@ -626,45 +626,48 @@ export default function GanttChart({
    * be non-passive to stop the browser zooming the whole page, which React's own
    * wheel handling can't do, and it reads geometry from a ref so it is bound once.
    */
-  const scrollContainerRef = useCallback((el: HTMLDivElement | null) => {
-    wheelCleanupRef.current?.();
-    wheelCleanupRef.current = null;
-    ganttRef.current = el;
-    if (!el) return;
+  const scrollContainerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      wheelCleanupRef.current?.();
+      wheelCleanupRef.current = null;
+      ganttRef.current = el;
+      if (!el) return;
 
-    const onWheel = (e: WheelEvent) => {
-      // Ctrl is also what a trackpad pinch reports; Cmd covers macOS
-      if (!e.ctrlKey && !e.metaKey) return;
-      const change = onDayWidthChangeRef.current;
-      if (!change) return;
-      e.preventDefault();
+      const onWheel = (e: WheelEvent) => {
+        // Ctrl is also what a trackpad pinch reports; Cmd covers macOS
+        if (!e.ctrlKey && !e.metaKey) return;
+        const change = onDayWidthChangeRef.current;
+        if (!change) return;
+        e.preventDefault();
 
-      const { dayWidth: currentDayWidth, fixedColsWidth: cols, chartStartMs } = geometryRef.current;
-      const nextDayWidth = zoomDayWidth(currentDayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
-      if (nextDayWidth === currentDayWidth) return;
+        const { dayWidth: currentDayWidth, fixedColsWidth: cols, chartStartMs } = geometryRef.current;
+        const nextDayWidth = zoomDayWidth(currentDayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
+        if (nextDayWidth === currentDayWidth) return;
 
-      const pointerOffsetX = e.clientX - el.getBoundingClientRect().left;
-      // Only anchor when the pointer is over the timeline itself — zooming while
-      // hovering the left schedule columns shouldn't jump scrollLeft to pin day 0
-      if (el.scrollLeft + pointerOffsetX > cols) {
-        const offsetDays = anchorDayOffset({
-          pointerOffsetX,
-          scrollLeft: el.scrollLeft,
-          fixedColsWidth: cols,
-          dayWidth: currentDayWidth,
-        });
-        // Anchor on the date rather than the offset: changing granularity can move the
-        // chart start, and the date under the pointer should still be the date under it
-        zoomAnchorRef.current = { anchorMs: dayOffsetToMs(chartStartMs, offsetDays), pointerOffsetX };
-      }
-      change(() => nextDayWidth);
-    };
+        const pointerOffsetX = e.clientX - el.getBoundingClientRect().left;
+        // Only anchor when the pointer is over the timeline itself — zooming while
+        // hovering the left schedule columns shouldn't jump scrollLeft to pin day 0
+        if (el.scrollLeft + pointerOffsetX > cols) {
+          const offsetDays = anchorDayOffset({
+            pointerOffsetX,
+            scrollLeft: el.scrollLeft,
+            fixedColsWidth: cols,
+            dayWidth: currentDayWidth,
+          });
+          // Anchor on the date rather than the offset: changing granularity can move the
+          // chart start, and the date under the pointer should still be the date under it
+          zoomAnchorRef.current = { anchorMs: dayOffsetToMs(chartStartMs, offsetDays), pointerOffsetX };
+        }
+        change(() => nextDayWidth);
+      };
 
-    el.addEventListener('wheel', onWheel, { passive: false });
-    wheelCleanupRef.current = () => {
-      el.removeEventListener('wheel', onWheel);
-    };
-  }, []);
+      el.addEventListener('wheel', onWheel, { passive: false });
+      wheelCleanupRef.current = () => {
+        el.removeEventListener('wheel', onWheel);
+      };
+    },
+    [onDayWidthChangeRef],
+  );
 
   useEffect(() => () => wheelCleanupRef.current?.(), []);
 
@@ -790,13 +793,15 @@ export default function GanttChart({
   const classified = useMemo(
     () =>
       classifiedMilestonesProp ??
-      classifyMilestones({
-        milestones,
-        tasks: milestoneTasks ?? tasks,
-        unscheduledTasks,
-        ...(projectTargetDate !== undefined ? { projectTargetDate } : {}),
-        today,
-      }),
+      classifyMilestones(
+        compact({
+          milestones,
+          tasks: milestoneTasks ?? tasks,
+          unscheduledTasks,
+          projectTargetDate,
+          today,
+        }),
+      ),
     [classifiedMilestonesProp, milestones, milestoneTasks, tasks, unscheduledTasks, projectTargetDate, today],
   );
   const scheduledMilestones = classified.scheduled;
@@ -807,20 +812,22 @@ export default function GanttChart({
 
   const projectGroups = useMemo(
     () =>
-      buildProjectGroups({
-        primaryProject: {
-          id: primaryProjectId,
-          name: primaryProjectName,
-          ...(projectStartDate !== undefined ? { startDate: projectStartDate } : {}),
-          ...(projectTargetDate !== undefined ? { targetDate: projectTargetDate } : {}),
-        },
-        tasks,
-        unscheduledTasks: allUnscheduledTasks,
-        scheduledMilestones,
-        unscheduledMilestones,
-        ...(externalProjects !== undefined ? { externalProjects } : {}),
-        today,
-      }),
+      buildProjectGroups(
+        compact({
+          primaryProject: compact({
+            id: primaryProjectId,
+            name: primaryProjectName,
+            startDate: projectStartDate,
+            targetDate: projectTargetDate,
+          }),
+          tasks,
+          unscheduledTasks: allUnscheduledTasks,
+          scheduledMilestones,
+          unscheduledMilestones,
+          externalProjects,
+          today,
+        }),
+      ),
     [
       primaryProjectId,
       primaryProjectName,
@@ -864,19 +871,21 @@ export default function GanttChart({
 
   const unscheduledProjectGroups = useMemo(() => {
     if (!isProjectScope) return EMPTY_UNSCHEDULED_GROUPS;
-    const groups = buildUnscheduledProjectGroups({
-      primaryProject: {
-        id: primaryProjectId,
-        name: primaryProjectName,
-        ...(projectStartDate !== undefined ? { startDate: projectStartDate } : {}),
-        ...(projectTargetDate !== undefined ? { targetDate: projectTargetDate } : {}),
-      },
-      unscheduledTasks: allUnscheduledTasks,
-      unscheduledMilestones,
-      ...(externalProjects !== undefined ? { externalProjects } : {}),
-      tasks: unfilteredTasksForMilestones,
-      today,
-    });
+    const groups = buildUnscheduledProjectGroups(
+      compact({
+        primaryProject: compact({
+          id: primaryProjectId,
+          name: primaryProjectName,
+          startDate: projectStartDate,
+          targetDate: projectTargetDate,
+        }),
+        unscheduledTasks: allUnscheduledTasks,
+        unscheduledMilestones,
+        externalProjects,
+        tasks: unfilteredTasksForMilestones,
+        today,
+      }),
+    );
     if (!filters) return groups;
     return groups
       .map((group) => ({
@@ -1254,12 +1263,10 @@ export default function GanttChart({
     for (const t of knownTasksList) map.set(t.id, t);
     return map;
   }, [knownTasksList]);
-  const taskByIdMapRef = useRef(taskByIdMap);
-  taskByIdMapRef.current = taskByIdMap;
-  const getTaskByIdMap = useCallback(() => taskByIdMapRef.current, []);
+  const taskByIdMapRef = useLatestRef(taskByIdMap);
+  const getTaskByIdMap = useCallback(() => taskByIdMapRef.current, [taskByIdMapRef]);
 
-  const issuesByMilestoneRef = useRef(issuesByMilestone);
-  issuesByMilestoneRef.current = issuesByMilestone;
+  const issuesByMilestoneRef = useLatestRef(issuesByMilestone);
 
   // Drag a milestone horizontally to reschedule it; a click without movement opens the drawer.
   const handleMilestoneMouseDown = useCallback(
@@ -1345,12 +1352,15 @@ export default function GanttChart({
         },
       });
     },
-    [dayWidth, onUpdateMilestoneDate, startMilestoneGesture],
+    [dayWidth, onUpdateMilestoneDate, startMilestoneGesture, issuesByMilestoneRef],
   );
 
-  const handleMilestoneClick = useCallback((milestone: ClassifiedMilestone, isExternal = false) => {
-    openMilestonePanel(milestone, issuesByMilestoneRef.current.get(milestone.id) || [], { isExternal });
-  }, []);
+  const handleMilestoneClick = useCallback(
+    (milestone: ClassifiedMilestone, isExternal = false) => {
+      openMilestonePanel(milestone, issuesByMilestoneRef.current.get(milestone.id) || [], { isExternal });
+    },
+    [issuesByMilestoneRef],
+  );
 
   const handleMilestoneKeyReschedule = useCallback(
     (milestone: ClassifiedMilestone, deltaDays: number) => {
@@ -1417,14 +1427,16 @@ export default function GanttChart({
         const top = hasMultipleLanes ? rowTop + (lane === 0 ? 3 : 23) : rowTop + (ROW_HEIGHT - 18) / 2;
         const left = flipLeft ? x - width - 8 : x - 8;
         const right = flipLeft ? x + 8 : x + width + 8;
-        obstacles.push({
-          left,
-          right,
-          top,
-          bottom: top + 18,
-          ...(ownerId !== undefined ? { ownerId } : {}),
-          kind: 'milestone',
-        });
+        obstacles.push(
+          compact({
+            left,
+            right,
+            top,
+            bottom: top + 18,
+            ownerId,
+            kind: 'milestone' as const,
+          }),
+        );
       }
     };
 
@@ -1734,11 +1746,11 @@ export default function GanttChart({
             ungroupedIsExternalMilestone={ungroupedIsExternalMilestone}
             allowExternalEdits={allowExternalEdits}
             onReschedule={onReschedule}
-            {...(ungroupedTaskRescheduleHandler ? { ungroupedTaskRescheduleHandler } : {})}
+            ungroupedTaskRescheduleHandler={ungroupedTaskRescheduleHandler}
             onRescheduleRow={onRescheduleRow}
-            {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+            onOpenRowDetail={onOpenRowDetail}
             onUpdateMilestoneDate={onUpdateMilestoneDate}
-            {...(ungroupedMilestoneDateHandler ? { ungroupedMilestoneDateHandler } : {})}
+            ungroupedMilestoneDateHandler={ungroupedMilestoneDateHandler}
           />
         </div>
       </div>
@@ -1849,17 +1861,19 @@ export default function GanttChart({
         key={row.rowKey}
         row={row}
         getAllKnownTasks={getKnownTasksList}
-        {...(row.kind === 'project' && row.projectId
-          ? { projectTasks: primaryTasksByProject.get(row.projectId) ?? EMPTY_TASKS }
-          : {})}
-        {...(hasDeps ? { taskByIdMap } : {})}
+        projectTasks={
+          row.kind === 'project' && row.projectId
+            ? (primaryTasksByProject.get(row.projectId) ?? EMPTY_TASKS)
+            : undefined
+        }
+        taskByIdMap={hasDeps ? taskByIdMap : undefined}
         getTaskByIdMap={getTaskByIdMap}
         depth={row.depth}
         childCount={row.childCount}
         showTreeGutter={hasAnyExpandableRow}
         collapsed={!row.isExpanded}
         toggleLocked={ignoreCollapsed && (row.isAutoExpanded ?? row.kind === 'issue')}
-        {...(onToggleExpand ? { onToggleCollapse: onToggleExpand } : {})}
+        onToggleCollapse={onToggleExpand}
         chartStart={chartStart}
         totalDays={totalDays}
         today={today}
@@ -1873,7 +1887,7 @@ export default function GanttChart({
         onRescheduleStartRow={onRescheduleStartRow}
         onRescheduleRangeRow={onRescheduleRangeRow}
         rowInlineEdit={rowInlineEdit}
-        {...(onOpenRowDetail ? { onOpenDetail: onOpenRowDetail } : {})}
+        onOpenDetail={onOpenRowDetail}
         showInlineMilestones={!isProjectScope}
         onMilestoneMouseDown={handleMilestoneMouseDown}
         onMilestoneClick={handleMilestoneClick}
@@ -1883,15 +1897,12 @@ export default function GanttChart({
         onCreateRelationsByIdentifiers={onCreateRelationsByIdentifiers}
         onRemoveRelation={onRemoveRelation}
         isConnecting={isConnecting}
-        {...(() => {
-          const v = row.kind === 'issue' ? depViolations.get(row.id) : undefined;
-          return v ? { depViolation: v } : {};
-        })()}
+        depViolation={row.kind === 'issue' ? depViolations.get(row.id) : undefined}
         onReorder={onReorder}
         isExternalReadOnly={Boolean(row.isExternal && !allowExternalEdits)}
         isHighlighted={Boolean(highlightedTaskIds?.has(barKey) || highlightedTaskIds?.has(row.rowKey))}
-        {...(connectTarget?.id === barKey ? { connectHighlight: connectTarget.isCycle ? 'cycle' : 'valid' } : {})}
-        {...(daysOff ? { daysOff } : {})}
+        connectHighlight={connectTarget?.id === barKey ? (connectTarget.isCycle ? 'cycle' : 'valid') : undefined}
+        daysOff={daysOff}
         multiYear={isMultiYear}
         onBarDrag={handleBarDrag}
       />
@@ -2010,7 +2021,7 @@ export default function GanttChart({
               />
               <NonWorkSpanOverlays
                 spans={companyNonWorkSpans}
-                {...(daysOff ? { daysOff } : {})}
+                daysOff={daysOff}
                 dayWidth={dayWidth}
                 pointerEventsNone
               />
@@ -2144,11 +2155,11 @@ export default function GanttChart({
                 ungroupedIsExternalMilestone={ungroupedIsExternalMilestone}
                 allowExternalEdits={allowExternalEdits}
                 onReschedule={onReschedule}
-                {...(ungroupedTaskRescheduleHandler ? { ungroupedTaskRescheduleHandler } : {})}
+                ungroupedTaskRescheduleHandler={ungroupedTaskRescheduleHandler}
                 onRescheduleRow={onRescheduleRow}
-                {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+                onOpenRowDetail={onOpenRowDetail}
                 onUpdateMilestoneDate={onUpdateMilestoneDate}
-                {...(ungroupedMilestoneDateHandler ? { ungroupedMilestoneDateHandler } : {})}
+                ungroupedMilestoneDateHandler={ungroupedMilestoneDateHandler}
               />
             </div>
           )}
@@ -2579,11 +2590,13 @@ function UnscheduledSections({
   ungroupedIsExternalMilestone: boolean;
   allowExternalEdits: boolean;
   onReschedule: (taskUuid: string, newDueDate: string) => Promise<unknown>;
-  ungroupedTaskRescheduleHandler?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  ungroupedTaskRescheduleHandler?: ((taskUuid: string, newDueDate: string) => Promise<unknown>) | undefined;
   onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
-  onOpenRowDetail?: (row: GanttRowItem) => void;
+  onOpenRowDetail?: ((row: GanttRowItem) => void) | undefined;
   onUpdateMilestoneDate: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
-  ungroupedMilestoneDateHandler?: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+  ungroupedMilestoneDateHandler?:
+    | ((milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>)
+    | undefined;
 }) {
   const isPanel = variant === 'panel';
   const headingClass = `text-[11px] font-semibold uppercase tracking-wider text-text-muted ${isPanel ? 'mb-2' : 'mb-1.5'}`;
@@ -2599,8 +2612,8 @@ function UnscheduledSections({
             <div className={headingClass}>Issues</div>
             <UnscheduledList
               tasks={group.unscheduledTasks}
-              {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
-              {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+              onReschedule={group.isPrimary || allowExternalEdits ? onReschedule : undefined}
+              onOpenRowDetail={onOpenRowDetail}
               expanded={isPanel}
             />
           </div>
@@ -2610,7 +2623,7 @@ function UnscheduledSections({
             <div className={headingClass}>Milestones</div>
             <UnscheduledMilestoneList
               milestones={group.unscheduledMilestones}
-              {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
+              onUpdateMilestoneDate={group.isPrimary || allowExternalEdits ? onUpdateMilestoneDate : undefined}
               isExternal={!group.isPrimary}
               expanded={isPanel}
             />
@@ -2626,9 +2639,9 @@ function UnscheduledSections({
           <UnscheduledList
             tasks={extraExternalUnscheduledTasks}
             rows={unifiedUnscheduledRows}
-            {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
+            onReschedule={ungroupedTaskRescheduleHandler}
             onRescheduleRow={onRescheduleRow}
-            {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+            onOpenRowDetail={onOpenRowDetail}
             allowExternalEdits={allowExternalEdits}
             expanded={isPanel}
           />
@@ -2639,7 +2652,7 @@ function UnscheduledSections({
           <div className={headingClass}>Milestones</div>
           <UnscheduledMilestoneList
             milestones={ungroupedUnscheduledMilestones}
-            {...(ungroupedMilestoneDateHandler ? { onUpdateMilestoneDate: ungroupedMilestoneDateHandler } : {})}
+            onUpdateMilestoneDate={ungroupedMilestoneDateHandler}
             isExternal={ungroupedIsExternalMilestone}
             expanded={isPanel}
           />
@@ -2663,9 +2676,9 @@ function UnscheduledList({
 }: {
   tasks: Task[];
   rows?: GanttRowItem[];
-  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  onReschedule?: ((taskUuid: string, newDueDate: string) => Promise<unknown>) | undefined;
   onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
-  onOpenRowDetail?: (row: GanttRowItem) => void;
+  onOpenRowDetail?: ((row: GanttRowItem) => void) | undefined;
   allowExternalEdits?: boolean;
   expanded?: boolean;
 }) {
@@ -2688,31 +2701,35 @@ function UnscheduledList({
     row?: GanttRowItem;
     task?: Task;
   }> = [
-    ...(rows ?? []).map((r) => ({
-      key: r.rowKey,
-      id: r.id,
-      uuid: r.uuid,
-      title: r.title,
-      assignee: r.assignee,
-      status: r.status,
-      priority: r.priority,
-      priorityVal: r.priorityVal,
-      ...(r.kind === 'initiative' ? { kindLabel: 'Initiative' } : r.kind === 'project' ? { kindLabel: 'Project' } : {}),
-      ...(r.isExternal !== undefined ? { isExternal: r.isExternal } : {}),
-      row: r,
-    })),
-    ...tasks.map((t) => ({
-      key: t.uuid,
-      id: t.id,
-      uuid: t.uuid,
-      title: t.title,
-      assignee: t.assignee,
-      status: t.status,
-      priority: t.priority,
-      priorityVal: t.priorityVal,
-      ...(t.isExternal !== undefined ? { isExternal: t.isExternal } : {}),
-      task: t,
-    })),
+    ...(rows ?? []).map((r) =>
+      compact({
+        key: r.rowKey,
+        id: r.id,
+        uuid: r.uuid,
+        title: r.title,
+        assignee: r.assignee,
+        status: r.status,
+        priority: r.priority,
+        priorityVal: r.priorityVal,
+        kindLabel: r.kind === 'initiative' ? 'Initiative' : r.kind === 'project' ? 'Project' : undefined,
+        isExternal: r.isExternal,
+        row: r,
+      }),
+    ),
+    ...tasks.map((t) =>
+      compact({
+        key: t.uuid,
+        id: t.id,
+        uuid: t.uuid,
+        title: t.title,
+        assignee: t.assignee,
+        status: t.status,
+        priority: t.priority,
+        priorityVal: t.priorityVal,
+        isExternal: t.isExternal,
+        task: t,
+      }),
+    ),
   ];
 
   return (
@@ -2747,8 +2764,8 @@ function UnscheduledList({
             key={item.key}
             item={item}
             todayStr={todayStr}
-            {...(onOpenDetail ? { onOpenDetail } : {})}
-            {...(onSchedule ? { onSchedule } : {})}
+            onOpenDetail={onOpenDetail}
+            onSchedule={onSchedule}
           />
         );
       })}
@@ -2773,8 +2790,8 @@ function UnscheduledRow({
     kindLabel?: string;
   };
   todayStr: string;
-  onOpenDetail?: () => void;
-  onSchedule?: (newDueDate: string) => Promise<unknown>;
+  onOpenDetail?: (() => void) | undefined;
+  onSchedule?: ((newDueDate: string) => Promise<unknown>) | undefined;
 }) {
   const [date, setDate] = useState(todayStr);
   const [busy, setBusy] = useState(false);
@@ -2889,7 +2906,7 @@ function UnscheduledMilestoneList({
   expanded,
 }: {
   milestones: Milestone[];
-  onUpdateMilestoneDate?: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+  onUpdateMilestoneDate?: ((milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>) | undefined;
   isExternal?: boolean;
   expanded?: boolean;
 }) {
@@ -2905,7 +2922,7 @@ function UnscheduledMilestoneList({
           key={m.id}
           milestone={m}
           todayStr={todayStr}
-          {...(onUpdateMilestoneDate ? { onUpdateMilestoneDate } : {})}
+          onUpdateMilestoneDate={onUpdateMilestoneDate}
           isExternal={isExternal}
         />
       ))}
@@ -2921,7 +2938,7 @@ function UnscheduledMilestoneRow({
 }: {
   milestone: Milestone;
   todayStr: string;
-  onUpdateMilestoneDate?: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+  onUpdateMilestoneDate?: ((milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>) | undefined;
   isExternal?: boolean;
 }) {
   const [date, setDate] = useState(todayStr);
