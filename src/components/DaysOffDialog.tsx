@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { X } from 'lucide-react';
 import type { NewDayOff, DayOff } from '@/types';
 import { formatDayOffRange, parseDayOffInput } from '@/utils/daysOff';
 import ModalDialog from './ModalDialog';
@@ -97,19 +98,7 @@ export default function DaysOffDialog({ entries, assignees, loaded, onAdd, onRem
           aria-label="Close"
           className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors cursor-pointer"
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <X size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
 
@@ -282,19 +271,7 @@ function EntryGroup({
               title="Remove"
               className="shrink-0 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-urgent hover:bg-bg-hover transition-colors cursor-pointer"
             >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              <X size={12} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </li>
         ))}

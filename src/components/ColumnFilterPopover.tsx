@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
+import { Check, Search, Users } from 'lucide-react';
 import AnchoredPopover from '@/components/AnchoredPopover';
 import { DAY_PICKER_RANGE_CLASSNAMES } from '@/components/dayPickerClassNames';
 import LazyDayPicker from '@/components/LazyDayPicker';
@@ -67,61 +68,15 @@ function handleListboxNavigation(e: React.KeyboardEvent, listboxEl: HTMLElement 
 const VIEWPORT_MARGIN = 8;
 
 function CheckIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  );
+  return <Check size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
 }
 
 function UsersIcon() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-text-muted shrink-0"
-    >
-      <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 00-3-3.87" />
-      <path d="M16 3.13a4 4 0 010 7.75" />
-    </svg>
-  );
+  return <Users size={13} strokeWidth={1.5} className="text-text-muted shrink-0" aria-hidden="true" />;
 }
 
 function SearchIcon() {
-  return (
-    <svg
-      className="text-text-muted shrink-0"
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="11" cy="11" r="8" />
-      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-    </svg>
-  );
+  return <Search size={12} strokeWidth={1.5} className="text-text-muted shrink-0" aria-hidden="true" />;
 }
 
 export default function ColumnFilterPopover({

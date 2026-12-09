@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronRight, CircleAlert, Funnel, Search, X } from 'lucide-react';
 import type {
   ActiveScope,
   DayOff,
@@ -1613,20 +1614,7 @@ export default function GanttChart({
       <div className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
         <div className="text-center py-20 px-6">
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-urgent/10 flex items-center justify-center">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              className="text-urgent"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="8" x2="12" y2="12" />
-              <line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
+            <CircleAlert size={24} strokeWidth={1.5} className="text-urgent" aria-hidden="true" />
           </div>
           <h3 className="text-base font-semibold text-text-primary mb-2">Something went wrong</h3>
           <p className="text-sm text-text-secondary mb-1 max-w-md mx-auto">{error}</p>
@@ -1653,21 +1641,7 @@ export default function GanttChart({
       <div className="h-full w-full bg-bg-primary overflow-auto flex items-center justify-center">
         <div className="text-center py-16 px-6">
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              className="text-accent"
-            >
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
+            <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
           </div>
           <h3 className="text-base font-semibold text-text-primary mb-2">
             {isProjectScope ? 'No tasks to display' : 'No items to display'}
@@ -1735,21 +1709,7 @@ export default function GanttChart({
         <div className="max-w-2xl mx-auto py-12 px-6">
           <div className="text-center mb-8">
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                className="text-accent"
-              >
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
+              <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
             </div>
             <h3 className="text-base font-semibold text-text-primary mb-2">
               {isProjectScope ? 'No issues with dates yet' : 'No items with dates yet'}
@@ -2018,20 +1978,13 @@ export default function GanttChart({
                       }}
                       className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                      <ChevronRight
+                        size={12}
+                        strokeWidth={1.5}
                         className="transition-transform duration-150"
                         style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
-                      >
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
+                        aria-hidden="true"
+                      />
                     </button>
                     <span className="text-[12px] font-semibold text-text-primary truncate">{group.name}</span>
                     <span
@@ -2134,35 +2087,14 @@ export default function GanttChart({
             }}
           >
             <div className="flex items-center gap-2">
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <ChevronRight
+                size={12}
+                strokeWidth={1.5}
                 className="text-text-muted shrink-0 transition-transform duration-200"
                 style={{ transform: unscheduledVisible ? 'rotate(90deg)' : 'rotate(0deg)' }}
-              >
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-high"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
+                aria-hidden="true"
+              />
+              <CircleAlert size={14} strokeWidth={1.5} className="text-high" aria-hidden="true" />
               <span className="font-medium">Unscheduled</span>
               <span
                 className="inline-flex items-center gap-1 text-xs text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5"
@@ -2298,21 +2230,12 @@ export default function GanttChart({
                           title=""
                           className="relative flex items-center flex-1 min-w-0 max-w-[200px] ml-auto print:hidden normal-case tracking-normal font-normal select-text"
                         >
-                          <svg
+                          <Search
+                            size={12}
+                            strokeWidth={1.5}
                             className="absolute left-2 text-text-muted pointer-events-none shrink-0"
-                            width="12"
-                            height="12"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
                             aria-hidden="true"
-                          >
-                            <circle cx="11" cy="11" r="8" />
-                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                          </svg>
+                          />
                           <input
                             ref={searchInputRef}
                             type="search"
@@ -2339,19 +2262,7 @@ export default function GanttChart({
                               }}
                               className="absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                             >
-                              <svg
-                                width="10"
-                                height="10"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                aria-hidden="true"
-                              >
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
+                              <X size={10} strokeWidth={1.5} aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -2384,19 +2295,7 @@ export default function GanttChart({
                                 : 'text-text-muted/70 hover:text-text-primary hover:bg-bg-hover opacity-40 group-hover/th:opacity-100 hover:opacity-100 focus-visible:opacity-100'
                           }`}
                         >
-                          <svg
-                            width="10"
-                            height="10"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="shrink-0"
-                          >
-                            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                          </svg>
+                          <Funnel size={10} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                         </button>
                       )}
                     </div>

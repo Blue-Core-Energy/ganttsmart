@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
 import type { DateResolution, DetailPanelItem, InitiativeHealth, InitiativeNode, ProjectNode, Task } from '@/types';
 import { stripScheduleBlockFromMarkdown } from '@/api/linear';
 import { Avatar } from '@/utils/avatar';
@@ -200,19 +201,7 @@ function DependencyChip({
             closeDetailPanel();
           }}
         >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <X size={10} strokeWidth={1.5} aria-hidden="true" />
         </button>
       )}
     </span>
@@ -230,20 +219,7 @@ function HeaderActions({ url }: { url: string }) {
           className="p-1.5 rounded-md hover:bg-bg-hover text-text-muted hover:text-accent transition-colors"
           title="Open in Linear"
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6" />
-            <polyline points="15 3 21 3 21 9" />
-            <line x1="10" y1="14" x2="21" y2="3" />
-          </svg>
+          <ExternalLink size={14} strokeWidth={1.5} aria-hidden="true" />
         </a>
       )}
       <PanelCloseButton onClose={closeDetailPanel} />

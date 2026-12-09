@@ -5,6 +5,9 @@ import path from 'path';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  optimizeDeps: {
+    include: ['lucide-react'],
+  },
   server: {
     // The GCP backend's API server (npm run dev:server)
     proxy: { '/api': 'http://localhost:8080' },
@@ -17,14 +20,12 @@ export default defineConfig({
     sourcemap: 'hidden',
     rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
-            return 'react';
-          }
-          if (id.includes('node_modules/react-router')) {
-            return 'router';
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules\/(?:react-dom|react)\//, priority: 20 },
+            { name: 'router', test: /node_modules\/react-router/, priority: 15 },
+            { name: 'lucide', test: /node_modules\/lucide-react\//, priority: 10 },
+          ],
         },
       },
     },

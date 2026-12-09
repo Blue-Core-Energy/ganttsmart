@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, CircleMinus, Folder, Layers, X } from 'lucide-react';
 import type { ActiveScope, InitiativeHealth, InitiativeNode, ProjectNode } from '@/types';
 import { buildInitiativeHierarchy } from '@/utils/initiativeTree';
 import { buildBreadcrumbSegments } from '@/utils/workspaceTree';
@@ -46,63 +47,15 @@ type DropdownItem =
     };
 
 function FolderIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
-    </svg>
-  );
+  return <Folder size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
 }
 
 function LayersIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <polygon points="12 2 2 7 12 12 22 7 12 2" />
-      <polyline points="2 17 12 22 22 17" />
-      <polyline points="2 12 12 17 22 12" />
-    </svg>
-  );
+  return <Layers size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
 }
 
 function NoneIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <line x1="8" y1="12" x2="16" y2="12" />
-    </svg>
-  );
+  return <CircleMinus size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
 }
 
 function healthDotClass(health?: InitiativeHealth | null): string | null {
@@ -582,20 +535,7 @@ export default function FolderBreadcrumb({
           >
             {triggerKind === 'project' ? <FolderIcon /> : triggerKind === 'none' ? <NoneIcon /> : <LayersIcon />}
             <span className="truncate">{triggerLabel}</span>
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="text-text-muted shrink-0"
-              aria-hidden="true"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
+            <ChevronDown size={11} strokeWidth={1.5} className="text-text-muted shrink-0" aria-hidden="true" />
           </button>
 
           {open && (
@@ -635,20 +575,7 @@ export default function FolderBreadcrumb({
                     }}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                   >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
+                    <X size={12} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 )}
               </div>

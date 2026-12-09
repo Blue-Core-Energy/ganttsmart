@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef } from 'react';
+import { Columns3 } from 'lucide-react';
 import AnchoredPopover from '@/components/AnchoredPopover';
 import InfoTooltip from '@/components/InfoTooltip';
 import { COLUMN_DEFS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
@@ -8,26 +9,6 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   visible: ColumnKey[];
   onChange: (next: ColumnKey[]) => void;
-}
-
-function ColumnsIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <line x1="9" y1="4" x2="9" y2="20" />
-      <line x1="15" y1="4" x2="15" y2="20" />
-    </svg>
-  );
 }
 
 /**
@@ -79,7 +60,7 @@ export default function ColumnPicker({ open, onOpenChange, visible, onChange }: 
               open ? 'text-accent' : 'text-text-muted/70'
             }`}
           >
-            <ColumnsIcon />
+            <Columns3 size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
           </button>
         )}
       </InfoTooltip>
