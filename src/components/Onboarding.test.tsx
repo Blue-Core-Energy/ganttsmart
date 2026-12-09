@@ -87,10 +87,13 @@ describe('Onboarding dialog accessibility', () => {
       });
     };
 
-    expect(getTitle()).toContain('Welcome to GanttSmart!');
+    expect(getTitle()).toBe('Welcome to GanttSmart!');
+    expect(container?.querySelector('#onboarding-dialog-title svg.lucide-sparkles')).not.toBeNull();
 
     await clickButton('Next');
     expect(getTitle()).toBe('Switch Projects');
+    expect(container?.querySelector('#onboarding-dialog-title svg.lucide-sparkles')).toBeNull();
+    expect(container?.querySelector('svg.lucide-lightbulb')).not.toBeNull();
     expect(getText()).toContain('folder breadcrumb');
     expect(getText()).toContain('Initiatives, Sub-initiatives, Projects, or the Workspace root');
     expect(getText()).not.toContain('project dropdown in the filter bar');
@@ -144,7 +147,7 @@ describe('Onboarding dialog accessibility', () => {
     const buttons = Array.from(container?.querySelectorAll<HTMLButtonElement>('button') ?? []);
     const skipBtn = buttons[0];
     const nextBtn = buttons[buttons.length - 1];
-    expect(skipBtn?.textContent.trim()).toBe('Skip tour');
+    expect(skipBtn?.textContent.trim()).toBe('Skip Tour');
     expect(nextBtn?.textContent.trim()).toBe('Next');
 
     // Initial focus is on dialog container -> Shift+Tab wraps to last button (Next)
@@ -156,7 +159,7 @@ describe('Onboarding dialog accessibility', () => {
     });
     expect(document.activeElement).toBe(nextBtn);
 
-    // Tab from last button wraps to first button (Skip tour)
+    // Tab from last button wraps to first button (Skip Tour)
     await act(async () => {
       await Promise.resolve();
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
