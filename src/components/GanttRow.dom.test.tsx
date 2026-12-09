@@ -227,4 +227,64 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     });
     expect(onMilestoneClick).toHaveBeenCalledTimes(1);
   });
+
+  it('restores focus on Alt+Arrow reorder only when focus was dropped, without stealing focus moved to another row', async () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+
+    const onReorder = vi.fn();
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow
+            {...baseProps}
+            row={makeRow({ rowKey: 'ENG-1', id: 'ENG-1', uuid: 'uuid-1' })}
+            onReorder={onReorder}
+          />
+          <GanttRow
+            {...baseProps}
+            row={makeRow({ rowKey: 'ENG-2', id: 'ENG-2', uuid: 'uuid-2', title: 'Second Task' })}
+            onReorder={onReorder}
+          />
+        </>,
+      );
+    });
+
+    const row1 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-1"]') ?? null;
+    const row2 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-2"]') ?? null;
+    expect(row1).not.toBeNull();
+    expect(row2).not.toBeNull();
+    if (!row1 || !row2) return;
+
+    // Case 1: DOM move drops focus to body -> rAF restores focus to row1
+    row1.focus();
+    await act(async () => {
+      await Promise.resolve();
+      row1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    });
+    expect(onReorder).toHaveBeenCalledTimes(1);
+    row1.blur();
+    expect(document.activeElement).toBe(document.body);
+    rafQueue.splice(0).forEach((cb) => {
+      cb(0);
+    });
+    expect(document.activeElement).toBe(row1);
+
+    // Case 2: Focus intentionally moves to row2 before rAF fires -> rAF must NOT steal focus back to row1
+    await act(async () => {
+      await Promise.resolve();
+      row1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    });
+    expect(onReorder).toHaveBeenCalledTimes(2);
+    row2.focus();
+    expect(document.activeElement).toBe(row2);
+    rafQueue.splice(0).forEach((cb) => {
+      cb(0);
+    });
+    expect(document.activeElement).toBe(row2);
+  });
 });

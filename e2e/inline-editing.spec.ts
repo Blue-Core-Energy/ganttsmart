@@ -129,6 +129,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // 2. Keyboard activation on status bubble (Space and Enter) opens menu without opening DetailPanel
     await bubble101.focus();
+    await expect(bubble101).toBeFocused();
     await page.keyboard.press('Space');
     await expect(menu101).toBeVisible();
     await expect(page.getByText('Manifold details')).toHaveCount(0);
@@ -149,6 +150,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // 3. Pressing 's' on a focused row opens status dropdown without opening DetailPanel
     await row101.focus();
+    await expect(row101).toBeFocused();
     await page.keyboard.press('s');
     await expect(menu101).toBeVisible();
     await expect(page.getByText('Manifold details')).toHaveCount(0);
