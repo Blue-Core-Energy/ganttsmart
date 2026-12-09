@@ -30,8 +30,8 @@ function stubLinear(reply?: () => Reply | Promise<Reply>) {
     const r = (await reply?.()) ?? {
       status: 200,
       body: {
-        access_token: `access-${String(++issued)}`,
-        refresh_token: `refresh-${String(issued)}`,
+        access_token: `access-${++issued}`,
+        refresh_token: `refresh-${issued}`,
         expires_in: 86399,
       },
     };
@@ -274,8 +274,8 @@ describe('createTokenService.getTokenSnapshot', () => {
       return {
         status: 200,
         body: {
-          access_token: `access-${String(callCount)}`,
-          refresh_token: `refresh-${String(callCount)}`,
+          access_token: `access-${callCount}`,
+          refresh_token: `refresh-${callCount}`,
           expires_in: 86399,
         },
       };
@@ -337,8 +337,8 @@ describe('createTokenService.getTokenSnapshot', () => {
       return {
         status: 200,
         body: {
-          access_token: `access-${String(callCount)}`,
-          refresh_token: `refresh-${String(callCount)}`,
+          access_token: `access-${callCount}`,
+          refresh_token: `refresh-${callCount}`,
           expires_in: 86399,
         },
       };

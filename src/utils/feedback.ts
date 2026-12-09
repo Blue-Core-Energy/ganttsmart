@@ -139,7 +139,7 @@ export function collectSafeAppContext(options?: { backendMode?: string; projectN
   const ctx: FeedbackAppContext = {};
   if (typeof window !== 'undefined') {
     ctx.route = window.location.pathname || '/';
-    ctx.viewport = `${String(window.innerWidth)}×${String(window.innerHeight)}`;
+    ctx.viewport = `${window.innerWidth}×${window.innerHeight}`;
   }
   if (options?.backendMode) {
     ctx.backendMode = options.backendMode;

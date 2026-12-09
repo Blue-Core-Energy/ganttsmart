@@ -392,7 +392,7 @@ export async function mockLinearIssues(
         const body = typeof variables['body'] === 'string' ? variables['body'] : '';
         const now = new Date().toISOString();
         const list = commentsByIssue.get(issueId) ?? [];
-        list.push({ id: `comment-${issueId}-${String(list.length + 1)}`, body, createdAt: now, updatedAt: now });
+        list.push({ id: `comment-${issueId}-${list.length + 1}`, body, createdAt: now, updatedAt: now });
         commentsByIssue.set(issueId, list);
         recordScheduleBody(issueId, body);
         return { commentCreate: { success: true } };
@@ -455,8 +455,8 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
     description = '',
   ) =>
     gqlIssue({
-      id: `uuid-${String(n)}`,
-      identifier: `ENG-${String(n)}`,
+      id: `uuid-${n}`,
+      identifier: `ENG-${n}`,
       title,
       description,
       dueDate: isoOffsetDays(dueInDays),
@@ -464,21 +464,21 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
       state: { name: 'Todo', type: 'unstarted' },
       canceledAt: null,
       assignee: { name: assignee },
-      parent: parent === null ? null : { id: `uuid-${String(parent)}`, identifier: `ENG-${String(parent)}` },
+      parent: parent === null ? null : { id: `uuid-${parent}`, identifier: `ENG-${parent}` },
     });
 
   const relation = (n: number, blocks: number[], blockedBy: number[], children: number[]) => ({
-    id: `uuid-${String(n)}`,
-    identifier: `ENG-${String(n)}`,
+    id: `uuid-${n}`,
+    identifier: `ENG-${n}`,
     relations: {
       nodes: [
-        ...blocks.map((b) => ({ type: 'blocks', relatedIssue: { identifier: `ENG-${String(b)}` } })),
-        ...blockedBy.map((b) => ({ type: 'blocked_by', relatedIssue: { identifier: `ENG-${String(b)}` } })),
+        ...blocks.map((b) => ({ type: 'blocks', relatedIssue: { identifier: `ENG-${b}` } })),
+        ...blockedBy.map((b) => ({ type: 'blocked_by', relatedIssue: { identifier: `ENG-${b}` } })),
       ],
     },
     children: {
       nodes: children.map((c) => ({
-        id: `uuid-${String(c)}`,
+        id: `uuid-${c}`,
         completedAt: null,
         state: { name: 'Todo', type: 'unstarted' },
       })),
@@ -654,11 +654,11 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
       milestones: [{ id: 'ms-core-1', name: 'Core GA', targetDate: '2027-03-01' }],
     },
     ...Array.from({ length: extraCount }, (_, i) => ({
-      id: `proj-extra-${String(i + 1)}`,
+      id: `proj-extra-${i + 1}`,
       slugId: `ext${String(i + 1).padStart(9, '0')}`,
       name: `Workstream ${String(i + 1).padStart(2, '0')}`,
       description: '',
-      url: `https://linear.app/bluecoreenergy/project/ws-${String(i + 1)}`,
+      url: `https://linear.app/bluecoreenergy/project/ws-${i + 1}`,
       startDate: '2026-04-01',
       startDateResolution: null,
       targetDate: '2027-11-30',

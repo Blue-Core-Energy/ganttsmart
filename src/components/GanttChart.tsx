@@ -1176,7 +1176,7 @@ export default function GanttChart({
             : timeScale === 'week'
               ? formatDateCompact(iso, false)
               : timeScale === 'quarter'
-                ? `Q${String(Math.floor(c.start.getMonth() / 3) + 1)}`
+                ? `Q${Math.floor(c.start.getMonth() / 3) + 1}`
                 : formatMonthShortLabel(c.start),
         sub: timeScale === 'day' ? ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][c.start.getDay()] : undefined,
       };
@@ -1347,7 +1347,7 @@ export default function GanttChart({
 
           const nd = parseIsoLocal(anchorDate);
           nd.setDate(nd.getDate() + days);
-          const iso = `${String(nd.getFullYear())}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
+          const iso = `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
           void onUpdateMilestoneDate(milestone.id, iso);
         },
       });
@@ -1471,10 +1471,10 @@ export default function GanttChart({
             const labelText = isDone
               ? '✓ Done'
               : row.totalChildren > 0
-                ? `${String(row.completedChildren)}/${String(row.totalChildren)}`
+                ? `${row.completedChildren}/${row.totalChildren}`
                 : daysLeft < 0
-                  ? `${String(Math.abs(daysLeft))}d late`
-                  : `${String(daysLeft)}d`;
+                  ? `${Math.abs(daysLeft)}d late`
+                  : `${daysLeft}d`;
             const estLabelWidth = Math.max(24, labelText.length * 6.5 + 14);
             const labelLeft = right + 6;
             obstacles.push({
@@ -1673,7 +1673,7 @@ export default function GanttChart({
               >
                 {loadingAllProjects
                   ? 'Loading projects…'
-                  : `Load all ${String(unloadedProjectCount)} projects to search issues`}
+                  : `Load all ${unloadedProjectCount} projects to search issues`}
               </button>
             )}
             <span>Try:</span>
@@ -1729,9 +1729,9 @@ export default function GanttChart({
             <p className="text-sm text-text-secondary max-w-md mx-auto">
               {totalUnscheduledTasks > 0
                 ? isProjectScope
-                  ? `${String(totalUnscheduledTasks)} ${totalUnscheduledTasks === 1 ? 'issue' : 'issues'} need a due date — or add a target date to the project in Linear, and they'll all line up against it.`
-                  : `${String(totalUnscheduledTasks)} unscheduled ${totalUnscheduledTasks === 1 ? 'item needs' : 'items need'} a target date.`
-                : `${String(totalUnscheduledMilestones)} ${totalUnscheduledMilestones === 1 ? 'milestone has' : 'milestones have'} no target date yet.`}
+                  ? `${totalUnscheduledTasks} ${totalUnscheduledTasks === 1 ? 'issue' : 'issues'} need a due date — or add a target date to the project in Linear, and they'll all line up against it.`
+                  : `${totalUnscheduledTasks} unscheduled ${totalUnscheduledTasks === 1 ? 'item needs' : 'items need'} a target date.`
+                : `${totalUnscheduledMilestones} ${totalUnscheduledMilestones === 1 ? 'milestone has' : 'milestones have'} no target date yet.`}
             </p>
           </div>
           <UnscheduledSections
@@ -1772,7 +1772,7 @@ export default function GanttChart({
       const width = estimateMilestoneWidth(labelText);
       const flipLeft = isMilestoneLabelFlipped(x, totalDays * dayWidth, width);
       const dateDisplay = m.isTargetImplicit
-        ? `~${m.effectiveTargetDate} (estimated from ${String(m.derivedIssueCount)} ${m.derivedIssueCount === 1 ? 'issue' : 'issues'})`
+        ? `~${m.effectiveTargetDate} (estimated from ${m.derivedIssueCount} ${m.derivedIssueCount === 1 ? 'issue' : 'issues'})`
         : m.effectiveTargetDate;
       const tooltip = canDrag
         ? `${m.name} — ${dateDisplay} · drag to reschedule, click for details`
@@ -1934,7 +1934,7 @@ export default function GanttChart({
           data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
           role="row"
           tabIndex={0}
-          aria-label={`${group.name}, ${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
+          aria-label={`${group.name}, ${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -1979,7 +1979,7 @@ export default function GanttChart({
                       type="button"
                       data-project-group-toggle={group.id}
                       aria-expanded={!isGroupCollapsed}
-                      aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
+                      aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleProjectCollapsed(group.id);
@@ -2109,7 +2109,7 @@ export default function GanttChart({
               <span className="font-medium">Unscheduled</span>
               <span
                 className="inline-flex items-center gap-1 text-xs text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5"
-                title={`${String(totalUnscheduledTasks)} unscheduled ${isProjectScope ? (totalUnscheduledTasks === 1 ? 'issue' : 'issues') : totalUnscheduledTasks === 1 ? 'item' : 'items'}`}
+                title={`${totalUnscheduledTasks} unscheduled ${isProjectScope ? (totalUnscheduledTasks === 1 ? 'issue' : 'issues') : totalUnscheduledTasks === 1 ? 'item' : 'items'}`}
               >
                 <span data-testid="unscheduled-count" className="font-mono tabular-nums">
                   {totalUnscheduledTasks}
@@ -2126,7 +2126,7 @@ export default function GanttChart({
               </span>
               <span
                 className="inline-flex items-center gap-1 text-xs text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5"
-                title={`${String(totalUnscheduledMilestones)} unscheduled ${totalUnscheduledMilestones === 1 ? 'milestone' : 'milestones'}`}
+                title={`${totalUnscheduledMilestones} unscheduled ${totalUnscheduledMilestones === 1 ? 'milestone' : 'milestones'}`}
               >
                 <span data-testid="unscheduled-milestones-count" className="font-mono tabular-nums">
                   {totalUnscheduledMilestones}
@@ -2447,7 +2447,7 @@ export default function GanttChart({
                       />
                       <NonWorkSpanOverlays
                         spans={companyNonWorkSpans}
-                        {...(daysOff ? { daysOff } : {})}
+                        daysOff={daysOff}
                         dayWidth={dayWidth}
                         pointerEventsNone
                       />
@@ -2684,7 +2684,7 @@ function UnscheduledList({
 }) {
   const todayStr = (() => {
     const d = new Date();
-    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   })();
 
   const items: Array<{
@@ -2912,7 +2912,7 @@ function UnscheduledMilestoneList({
 }) {
   const todayStr = (() => {
     const d = new Date();
-    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   })();
 
   return (

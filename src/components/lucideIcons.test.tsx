@@ -57,7 +57,7 @@ function collectLucideViolations(file: string, code: string): { sites: number; v
     if (mod !== 'lucide-react' && !mod.startsWith('lucide-react/')) continue;
 
     const { line } = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile));
-    const importLoc = `${rel}:${String(line + 1)}`;
+    const importLoc = `${rel}:${line + 1}`;
 
     if (mod !== 'lucide-react') {
       violations.push(`${importLoc} disallowed lucide-react subpath import "${mod}"`);
@@ -94,7 +94,7 @@ function collectLucideViolations(file: string, code: string): { sites: number; v
       if (ts.isIdentifier(node.tagName) && lucideIdentifiers.has(node.tagName.text)) {
         sites += 1;
         const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-        const loc = `${rel}:${String(line + 1)} <${node.tagName.text}>`;
+        const loc = `${rel}:${line + 1} <${node.tagName.text}>`;
 
         const strokeAttr = getJsxAttribute(node.attributes, 'strokeWidth');
         const hasUnifiedStroke =

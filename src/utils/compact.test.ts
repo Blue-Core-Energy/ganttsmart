@@ -48,15 +48,17 @@ describe('compact', () => {
       optNull?: string | null;
     }
 
-    const maybeStr: string | undefined = 'hello';
-    const maybeNull: string | null | undefined = null;
-    const out: Target = compact({
+    const maybeStr = 'hello' as string | undefined;
+    const maybeNull = null as string | null | undefined;
+    const input = {
       required: 'a',
       optStr: maybeStr,
       optNull: maybeNull,
-    });
+    };
+    const out = compact(input);
+    const assigned: Target = out;
 
     expectTypeOf(out).toEqualTypeOf<Target>();
-    expect(out).toEqual({ required: 'a', optStr: 'hello', optNull: null });
+    expect(assigned).toEqual({ required: 'a', optStr: 'hello', optNull: null });
   });
 });

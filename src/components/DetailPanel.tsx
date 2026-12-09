@@ -104,10 +104,7 @@ function ProgressBar({
         </span>
       </div>
       <div className="w-full h-1.5 rounded-full bg-bg-hover overflow-hidden">
-        <div
-          className="h-full rounded-full bg-accent transition-all duration-300"
-          style={{ width: `${String(percent)}%` }}
-        />
+        <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${percent}%` }} />
       </div>
     </div>
   );
@@ -383,13 +380,7 @@ export default function DetailPanel() {
                   >
                     {formatDateShort(currentTask.due)}
                     <span className="ml-1.5 text-[11px]">
-                      (
-                      {isDone
-                        ? 'Completed'
-                        : overdue
-                          ? `${String(Math.abs(daysLeft))}d overdue`
-                          : `${String(daysLeft)}d left`}
-                      )
+                      ({isDone ? 'Completed' : overdue ? `${Math.abs(daysLeft)}d overdue` : `${daysLeft}d left`})
                     </span>
                   </span>
                 )}

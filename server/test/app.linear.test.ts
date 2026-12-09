@@ -69,8 +69,8 @@ function stubOAuth(overrides: Partial<LinearOAuth> = {}): OAuthStub {
       stub.refreshed.push(refreshToken);
       issued++;
       return Promise.resolve({
-        accessToken: `access-${String(issued)}`,
-        refreshToken: `refresh-${String(issued)}`,
+        accessToken: `access-${issued}`,
+        refreshToken: `refresh-${issued}`,
         expiresAt: null,
       });
     },
@@ -875,8 +875,8 @@ describe('POST /api/linear/disconnect', () => {
         if (res && res.tokens.refreshToken) {
           seq += 1;
           await base.swapTokens(sub, res.tokens.refreshToken, {
-            accessToken: `access-${String(seq)}`,
-            refreshToken: `refresh-${String(seq)}`,
+            accessToken: `access-${seq}`,
+            refreshToken: `refresh-${seq}`,
             expiresAt: null,
           });
         }

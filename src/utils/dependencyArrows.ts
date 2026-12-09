@@ -146,7 +146,7 @@ function getLastXBeforeFinalH(prefix: string): number | null {
 export function buildArrowGeometry(path: string, toX: number, toY: number): { stemPath: string; headPath: string } {
   const tipX = round(toX - ARROWHEAD_TIP_GAP);
   const baseX = round(tipX - ARROWHEAD_LEN);
-  const headPath = `M ${String(baseX)} ${String(round(toY - ARROWHEAD_HALF_H))} L ${String(tipX)} ${String(round(toY))} L ${String(baseX)} ${String(round(toY + ARROWHEAD_HALF_H))} Z`;
+  const headPath = `M ${baseX} ${round(toY - ARROWHEAD_HALF_H)} L ${tipX} ${round(toY)} L ${baseX} ${round(toY + ARROWHEAD_HALF_H)} Z`;
 
   const match = path.match(/^(.*\S)\s+H\s+(-?[\d.]+)$/);
   const prefix = match?.[1];
@@ -158,7 +158,7 @@ export function buildArrowGeometry(path: string, toX: number, toY: number): { st
   if (prevX !== null && stemEndX <= prevX + 0.1) {
     return { stemPath: prefix, headPath };
   }
-  return { stemPath: `${prefix} H ${String(stemEndX)}`, headPath };
+  return { stemPath: `${prefix} H ${stemEndX}`, headPath };
 }
 
 export function formatArrowTooltip(arrow: {
@@ -174,9 +174,9 @@ export function formatArrowTooltip(arrow: {
   if (members.length > 1) {
     const conflictSuffix =
       arrow.conflictCount > 0
-        ? ` (${String(arrow.conflictCount)} ${arrow.conflictCount === 1 ? 'conflict' : 'conflicts'})`
+        ? ` (${arrow.conflictCount} ${arrow.conflictCount === 1 ? 'conflict' : 'conflicts'})`
         : '';
-    return `${String(members.length)} dependencies${conflictSuffix}${crossSuffix}: ${arrow.sourceId} → ${arrow.targetId}`;
+    return `${members.length} dependencies${conflictSuffix}${crossSuffix}: ${arrow.sourceId} → ${arrow.targetId}`;
   }
   const m = members[0] ?? { sourceId: arrow.sourceId, targetId: arrow.targetId };
   const conflictSuffix = arrow.violated ? ' (conflict)' : '';
@@ -301,11 +301,11 @@ function simplifyWaypoints(points: Point[]): Point[] {
 
 function pushSegment(parts: string[], fromX: number, fromY: number, toX: number, toY: number): void {
   if (Math.abs(fromY - toY) < 0.05) {
-    parts.push(`H ${String(round(toX))}`);
+    parts.push(`H ${round(toX)}`);
   } else if (Math.abs(fromX - toX) < 0.05) {
-    parts.push(`V ${String(round(toY))}`);
+    parts.push(`V ${round(toY)}`);
   } else {
-    parts.push(`L ${String(round(toX))} ${String(round(toY))}`);
+    parts.push(`L ${round(toX)} ${round(toY)}`);
   }
 }
 
@@ -317,17 +317,17 @@ function pushSegment(parts: string[], fromX: number, fromY: number, toX: number,
 function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): string {
   const p0 = points[0];
   if (!p0) return '';
-  if (points.length === 1) return `M ${String(round(p0.x))} ${String(round(p0.y))}`;
+  if (points.length === 1) return `M ${round(p0.x)} ${round(p0.y)}`;
 
   const simplified = simplifyWaypoints(points);
 
   const s0 = simplified[0];
   const s1 = simplified[1];
   if (!s0 || !s1) {
-    return `M ${String(round(p0.x))} ${String(round(p0.y))}`;
+    return `M ${round(p0.x)} ${round(p0.y)}`;
   }
   if (simplified.length === 2) {
-    const parts = [`M ${String(round(s0.x))} ${String(round(s0.y))}`];
+    const parts = [`M ${round(s0.x)} ${round(s0.y)}`];
     pushSegment(parts, s0.x, s0.y, s1.x, s1.y);
     return parts.join(' ');
   }
@@ -349,7 +349,7 @@ function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): str
     radii.push(r);
   }
 
-  const parts: string[] = [`M ${String(round(s0.x))} ${String(round(s0.y))}`];
+  const parts: string[] = [`M ${round(s0.x)} ${round(s0.y)}`];
   let curX = s0.x;
   let curY = s0.y;
 
@@ -382,9 +382,7 @@ function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): str
         pushSegment(parts, curX, curY, startX, startY);
       }
 
-      parts.push(
-        `Q ${String(round(vertex.x))} ${String(round(vertex.y))}, ${String(round(endX))} ${String(round(endY))}`,
-      );
+      parts.push(`Q ${round(vertex.x)} ${round(vertex.y)}, ${round(endX)} ${round(endY)}`);
       curX = endX;
       curY = endY;
     } else {
@@ -780,7 +778,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   }
 
   // 1. O(n log n) left-edge interval coloring for row-divider gutter lanes
-  const laneKey = (a: T) => `${a.sourceId}|${String(laneDirection(a))}`;
+  const laneKey = (a: T) => `${a.sourceId}|${laneDirection(a)}`;
   const gutterUnits = new Map<string, GutterUnit>();
   for (const arrow of gutterArrows) {
     const key = laneKey(arrow);

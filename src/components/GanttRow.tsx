@@ -489,7 +489,7 @@ const GanttRow = memo(function GanttRow({
     const n = Number(raw);
     if (n < 1) return;
     if (n > MAX_DURATION_WORKDAYS) {
-      toastError(`Duration cannot exceed ${String(MAX_DURATION_WORKDAYS)} ${durationUnit}s`);
+      toastError(`Duration cannot exceed ${MAX_DURATION_WORKDAYS} ${durationUnit}s`);
       return;
     }
     if (n === workdays && !item.isDueImplicit) return;
@@ -586,16 +586,16 @@ const GanttRow = memo(function GanttRow({
     const dLabel = formatCompactDateObj(movedPreview.due);
     barLabel =
       'workdays' in movedPreview && movedPreview.workdays > 0
-        ? `${sLabel} → ${dLabel} (${String(movedPreview.workdays)}d)`
+        ? `${sLabel} → ${dLabel} (${movedPreview.workdays}d)`
         : `${sLabel} → ${dLabel}`;
   } else if (isDone) {
     barLabel = '✓ Done';
   } else if (item.totalChildren > 0) {
-    barLabel = `${String(item.completedChildren)}/${String(item.totalChildren)}`;
+    barLabel = `${item.completedChildren}/${item.totalChildren}`;
   } else if (item.isDuePlaceholder) {
     barLabel = 'Ongoing';
   } else {
-    barLabel = overdue ? `${String(Math.abs(daysLeft))}d late` : `${String(daysLeft)}d`;
+    barLabel = overdue ? `${Math.abs(daysLeft)}d late` : `${daysLeft}d`;
   }
 
   // When bar is too narrow for text, show label outside. The floor keeps labels
@@ -857,7 +857,7 @@ const GanttRow = memo(function GanttRow({
   const showTodayCell = timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays;
   const showTodayLine = timeScale !== 'day' && todayOffset >= 0 && todayOffset < totalDays;
 
-  const progressWidth = item.totalChildren > 0 ? `${String(item.progress)}%` : undefined;
+  const progressWidth = item.totalChildren > 0 ? `${item.progress}%` : undefined;
   const statusDotColor = statusDotColorFor(item.statusType);
 
   const showsColumn = (key: ColumnKey) => visibleColumns.includes(key);
@@ -1014,13 +1014,13 @@ const GanttRow = memo(function GanttRow({
       type="button"
       data-collapse-toggle={item.rowKey}
       aria-expanded={!effectiveCollapsed}
-      aria-label={`${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${String(effectiveChildCount)}` : ''} ${item.kind === 'initiative' ? (effectiveChildCount === 1 ? 'child' : 'children') : item.kind === 'project' ? (effectiveChildCount === 1 ? 'issue' : 'issues') : effectiveChildCount === 1 ? 'sub-issue' : 'sub-issues'} of ${item.id}`}
+      aria-label={`${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${effectiveChildCount}` : ''} ${item.kind === 'initiative' ? (effectiveChildCount === 1 ? 'child' : 'children') : item.kind === 'project' ? (effectiveChildCount === 1 ? 'issue' : 'issues') : effectiveChildCount === 1 ? 'sub-issue' : 'sub-issues'} of ${item.id}`}
       title={
         toggleLocked
           ? item.kind === 'issue'
             ? 'Sub-issues stay expanded while filtering'
             : 'Matching items stay expanded while filtering'
-          : `${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${String(effectiveChildCount)}` : ''}`
+          : `${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${effectiveChildCount}` : ''}`
       }
       disabled={toggleLocked}
       onClick={(e) => {
@@ -1345,11 +1345,7 @@ const GanttRow = memo(function GanttRow({
           ? (item.startDate ? `${formatCompactIso(item.startDate)} → ` : '') +
             formattedDue +
             (item.isDueImplicit ? (isIssueRow ? ' (from project target)' : ' (estimated from child dates)') : '') +
-            (isDone
-              ? ' · Completed'
-              : overdue
-                ? ` · ${String(Math.abs(daysLeft))}d late`
-                : ` · ${String(daysLeft)}d left`)
+            (isDone ? ' · Completed' : overdue ? ` · ${Math.abs(daysLeft)}d late` : ` · ${daysLeft}d left`)
           : 'No target date — click to set date';
         const implicitDueTooltip =
           hasRealDue && item.isDueImplicit
@@ -1411,7 +1407,7 @@ const GanttRow = memo(function GanttRow({
           );
         }
         if (hasStartDate) {
-          const durationTitle = workdays === 1 ? `1 ${durationUnit}` : `${String(workdays ?? 0)} ${durationUnit}s`;
+          const durationTitle = workdays === 1 ? `1 ${durationUnit}` : `${workdays ?? 0} ${durationUnit}s`;
           if (isEditingDuration) {
             return (
               <input
@@ -1597,13 +1593,13 @@ const GanttRow = memo(function GanttRow({
         return item.totalChildren > 0 ? (
           <div
             className="flex items-center gap-1.5 min-w-0"
-            title={`${String(item.completedChildren)} of ${String(item.totalChildren)} subtasks complete`}
+            title={`${item.completedChildren} of ${item.totalChildren} subtasks complete`}
           >
             <span className="text-[11px] font-mono tabular-nums text-text-secondary shrink-0">
               {item.completedChildren}/{item.totalChildren}
             </span>
             <span className="h-1 flex-1 min-w-[16px] rounded-full bg-bg-hover overflow-hidden">
-              <span className="block h-full rounded-full bg-accent" style={{ width: `${String(item.progress)}%` }} />
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${item.progress}%` }} />
             </span>
           </div>
         ) : (

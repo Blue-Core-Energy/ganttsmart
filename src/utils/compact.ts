@@ -6,11 +6,17 @@ type OptionalKeys<T> = {
   [K in keyof T]-?: undefined extends T[K] ? K : never;
 }[keyof T];
 
-type Compacted<T extends object> = {
-  [K in RequiredKeys<T>]: T[K];
-} & {
-  [K in OptionalKeys<T>]?: Exclude<T[K], undefined>;
+type Prettify<T> = {
+  [K in keyof T]: T[K];
 };
+
+type Compacted<T extends object> = Prettify<
+  {
+    [K in RequiredKeys<T>]: T[K];
+  } & {
+    [K in OptionalKeys<T>]?: Exclude<T[K], undefined>;
+  }
+>;
 
 /**
  * Shallowly copies `obj`, omitting any own properties whose value is `undefined`.

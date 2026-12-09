@@ -817,9 +817,9 @@ describe('fetchIssues', () => {
                   nodes: Array.from({ length: 27 }, (_, i) => ({
                     type: 'blocked_by',
                     relatedIssue: {
-                      id: `ext-${String(i)}`,
-                      identifier: `EXT-${String(i)}`,
-                      title: `Ext ${String(i)}`,
+                      id: `ext-${i}`,
+                      identifier: `EXT-${i}`,
+                      title: `Ext ${i}`,
                       dueDate: '2026-05-10',
                       state: { name: 'Todo', type: 'unstarted' },
                       project: {
@@ -1703,7 +1703,7 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
         jsonResponse({
           team: {
             members: {
-              nodes: [{ id: `user-${String(callCount)}`, name: `User ${String(callCount)}`, active: true }],
+              nodes: [{ id: `user-${callCount}`, name: `User ${callCount}`, active: true }],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           },
@@ -2253,7 +2253,7 @@ describe('fetchIssues schedule comments', () => {
 
   it('fetches comments in batches that keep every request far below the 10,000 complexity limit', async () => {
     const nodes = Array.from({ length: 260 }, (_, i) =>
-      makeIssueNode({ id: `u${String(i)}`, identifier: `S-${String(i)}`, title: `Task ${String(i)}` }),
+      makeIssueNode({ id: `u${i}`, identifier: `S-${i}`, title: `Task ${i}` }),
     );
     const commentBatches: string[][] = [];
     routeByQuery(
@@ -2295,7 +2295,7 @@ describe('fetchIssues schedule comments', () => {
   it('requests the newest-updated schedule comments with a server-side body filter', () => {
     for (const query of [SCHEDULE_COMMENTS_QUERY, ISSUE_SCHEDULE_QUERY, ISSUE_BY_IDENTIFIER_QUERY]) {
       expect(query).toContain(
-        `comments(first: ${String(SCHEDULE_COMMENTS_PER_ISSUE)}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "GanttSmart schedule" } })`,
+        `comments(first: ${SCHEDULE_COMMENTS_PER_ISSUE}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "GanttSmart schedule" } })`,
       );
     }
   });
@@ -2345,7 +2345,7 @@ describe('schedule mutations', () => {
         const variables = body.variables ?? {};
         calls.push({ kind: 'commentCreate', variables });
         issue.comments.push({
-          id: `comment-${String(issue.comments.length + 1)}`,
+          id: `comment-${issue.comments.length + 1}`,
           body: (variables['body'] as string | undefined) ?? '',
           createdAt: '2026-11-21T10:00:00Z',
           updatedAt: '2026-11-21T10:00:00Z',
@@ -2972,7 +2972,7 @@ describe('fetchIssueByIdentifier', () => {
     );
 
     const today = new Date();
-    const todayStr = `${String(today.getFullYear())}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
     const result = await fetchIssueByIdentifier('EXT-42', 'proj-local');
     expect(result.task.due).toBe(todayStr);
@@ -3119,7 +3119,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
 
     it('batches Query 2 at ISSUE_DETAILS_BATCH_SIZE (25), uses first: 50, and paginates truncated relations & children', async () => {
       const nodes = Array.from({ length: 30 }, (_, i) =>
-        makeIssueNode({ id: `u-${String(i)}`, identifier: `ENG-${String(i + 1)}`, title: `Task ${String(i + 1)}` }),
+        makeIssueNode({ id: `u-${i}`, identifier: `ENG-${i + 1}`, title: `Task ${i + 1}` }),
       );
       const query2Batches: string[][] = [];
       let query2Text = '';
@@ -3195,7 +3195,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
                       }
                     : {
                         id,
-                        identifier: `ENG-${String(num)}`,
+                        identifier: `ENG-${num}`,
                         relations: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
                         children: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
                       };

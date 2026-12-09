@@ -38,7 +38,7 @@ import { sortTasks } from '@/utils/tasks';
 
 function localTodayIso(): string {
   const today = new Date();
-  return `${String(today.getFullYear())}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
 export async function fetchViewer(): Promise<{ id: string; name: string }> {
@@ -57,7 +57,7 @@ export async function fetchProjects(): Promise<Project[]> {
     async (after) => {
       const data = await gql<{ projects?: PageConnection<Project> }>(
         `query Projects($after: String) {
-          projects(first: ${String(PROJECTS_PAGE_SIZE)}, after: $after) {
+          projects(first: ${PROJECTS_PAGE_SIZE}, after: $after) {
             nodes { id name }
             pageInfo { hasNextPage endCursor }
           }
@@ -122,7 +122,7 @@ export async function fetchInitiatives(): Promise<InitiativeNode[]> {
     async (after) => {
       const data = await gql<{ initiatives?: PageConnection<RawInitiativeNode> }>(
         `query InitiativesDirectory($after: String) {
-          initiatives(first: ${String(DIRECTORY_PAGE_SIZE)}, after: $after) {
+          initiatives(first: ${DIRECTORY_PAGE_SIZE}, after: $after) {
             nodes {
               id
               slugId
@@ -209,7 +209,7 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
     async (after) => {
       const data = await gql<{ projects?: PageConnection<RawProjectDirectoryNode> }>(
         `query ProjectDirectory($after: String) {
-          projects(first: ${String(DIRECTORY_PAGE_SIZE)}, after: $after) {
+          projects(first: ${DIRECTORY_PAGE_SIZE}, after: $after) {
             nodes {
               id
               slugId
@@ -287,7 +287,7 @@ export async function fetchProjectStatuses(): Promise<ProjectStatus[]> {
 }
 
 export const SCHEDULE_COMMENTS_QUERY = `query ScheduleComments($ids: [ID!]!) {
-  issues(first: ${String(SCHEDULE_COMMENT_BATCH_SIZE)}, filter: { id: { in: $ids } }) {
+  issues(first: ${SCHEDULE_COMMENT_BATCH_SIZE}, filter: { id: { in: $ids } }) {
     nodes {
       id
       updatedAt
@@ -363,7 +363,7 @@ const MILESTONE_FIELDS = `
 `;
 
 export const EXTERNAL_PROJECT_MILESTONES_QUERY = `query ExternalProjectMilestones($ids: [ID!]!) {
-  projects(first: ${String(EXTERNAL_PROJECT_BATCH_SIZE)}, filter: { id: { in: $ids } }) {
+  projects(first: ${EXTERNAL_PROJECT_BATCH_SIZE}, filter: { id: { in: $ids } }) {
     nodes {
       id
       startDate
@@ -763,7 +763,7 @@ export async function fetchIssues(
           const pageData = await gql<{ issue?: { relations?: RelConnection } | null }>(
             `query IssueRelationsPage($id: String!, $after: String!) {
               issue(id: $id) {
-                relations(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}, after: $after) {
+                relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}, after: $after) {
                   nodes {
                     type
                     relatedIssue {${RELATED_ISSUE_FIELDS}}
@@ -792,7 +792,7 @@ export async function fetchIssues(
           const pageData = await gql<{ issue?: { children?: ChildConnection } | null }>(
             `query IssueChildrenPage($id: String!, $after: String!) {
               issue(id: $id) {
-                children(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}, after: $after) {
+                children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}, after: $after) {
                   nodes {${ISSUE_CHILD_FIELDS}}
                   pageInfo { hasNextPage endCursor }
                 }
@@ -823,18 +823,18 @@ export async function fetchIssues(
           };
         }>(
           `query($ids: [ID!]!) {
-            issues(first: ${String(ISSUE_DETAILS_BATCH_SIZE)}, filter: { id: { in: $ids } }) {
+            issues(first: ${ISSUE_DETAILS_BATCH_SIZE}, filter: { id: { in: $ids } }) {
               nodes {
                 id
                 identifier
-                relations(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}) {
+                relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) {
                   nodes {
                     type
                     relatedIssue {${RELATED_ISSUE_FIELDS}}
                   }
                   pageInfo { hasNextPage endCursor }
                 }
-                children(first: ${String(ISSUE_DETAILS_CHILD_PAGE_SIZE)}) {
+                children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) {
                   nodes {${ISSUE_CHILD_FIELDS}}
                   pageInfo { hasNextPage endCursor }
                 }
@@ -1289,7 +1289,7 @@ async function fetchAssignableUsersUncached(teamId: string): Promise<AssignableU
       const data: { team?: { members?: UserConnection } | null } = await gql(
         `query($teamId: String!, $after: String) {
           team(id: $teamId) {
-            members(first: ${String(ASSIGNABLE_USERS_PAGE_SIZE)}, after: $after) {
+            members(first: ${ASSIGNABLE_USERS_PAGE_SIZE}, after: $after) {
               nodes { id name displayName active }
               pageInfo { hasNextPage endCursor }
             }
@@ -1301,7 +1301,7 @@ async function fetchAssignableUsersUncached(teamId: string): Promise<AssignableU
     } else {
       const data: { users?: UserConnection } = await gql(
         `query($after: String) {
-          users(first: ${String(ASSIGNABLE_USERS_PAGE_SIZE)}, after: $after, filter: { active: { eq: true } }) {
+          users(first: ${ASSIGNABLE_USERS_PAGE_SIZE}, after: $after, filter: { active: { eq: true } }) {
             nodes { id name displayName active }
             pageInfo { hasNextPage endCursor }
           }

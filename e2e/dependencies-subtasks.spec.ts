@@ -25,9 +25,9 @@ test.describe('GanttSmart GCP app', () => {
 
     const issue = (n: number, start: number, due: number) =>
       gqlIssue({
-        id: `uuid-hop-${String(n)}`,
-        identifier: `HOP-${String(n)}`,
-        title: `Hop task ${String(n)}`,
+        id: `uuid-hop-${n}`,
+        identifier: `HOP-${n}`,
+        title: `Hop task ${n}`,
         description: `${startTagOffsetDays(start)}\nDetails`,
         dueDate: isoOffsetDays(due),
         priority: 3,
@@ -635,9 +635,9 @@ test.describe('GanttSmart GCP app', () => {
       completedAt: string | null = null,
     ) =>
       gqlIssue({
-        id: `uuid-dot-${String(n)}`,
-        identifier: `DOT-${String(n)}`,
-        title: `Dot task ${String(n)}`,
+        id: `uuid-dot-${n}`,
+        identifier: `DOT-${n}`,
+        title: `Dot task ${n}`,
         description: `${startTagOffsetDays(start)}\nDetails`,
         dueDate: isoOffsetDays(due),
         priority: 3,

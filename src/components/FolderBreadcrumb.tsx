@@ -399,7 +399,7 @@ export default function FolderBreadcrumb({
   );
 
   const safeHighlightIndex = flatItems.length === 0 ? -1 : Math.min(highlightedIndex, flatItems.length - 1);
-  const activeOptionId = safeHighlightIndex >= 0 ? `${listboxId}-opt-${String(safeHighlightIndex)}` : undefined;
+  const activeOptionId = safeHighlightIndex >= 0 ? `${listboxId}-opt-${safeHighlightIndex}` : undefined;
 
   useEffect(() => {
     if (!open || safeHighlightIndex < 0) return;
@@ -606,7 +606,7 @@ export default function FolderBreadcrumb({
                           ref={(el) => {
                             optionRefs.current[idx] = el;
                           }}
-                          id={`${listboxId}-opt-${String(idx)}`}
+                          id={`${listboxId}-opt-${idx}`}
                           key={item.id}
                           type="button"
                           tabIndex={-1}
@@ -652,7 +652,7 @@ export default function FolderBreadcrumb({
                               ref={(el) => {
                                 optionRefs.current[flatIdx] = el;
                               }}
-                              id={`${listboxId}-opt-${String(flatIdx)}`}
+                              id={`${listboxId}-opt-${flatIdx}`}
                               key={`init:${item.id}`}
                               type="button"
                               tabIndex={-1}
@@ -661,7 +661,7 @@ export default function FolderBreadcrumb({
                               onClick={() => {
                                 selectItem(item);
                               }}
-                              style={indentPx > 0 ? { paddingLeft: `${String(8 + indentPx)}px` } : undefined}
+                              style={indentPx > 0 ? { paddingLeft: `${8 + indentPx}px` } : undefined}
                               className={`w-[calc(100%-8px)] mx-1 px-2 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
                                 isHighlighted ? 'bg-bg-hover' : 'hover:bg-bg-hover/70'
                               }`}
@@ -714,7 +714,7 @@ export default function FolderBreadcrumb({
                               ref={(el) => {
                                 optionRefs.current[flatIdx] = el;
                               }}
-                              id={`${listboxId}-opt-${String(flatIdx)}`}
+                              id={`${listboxId}-opt-${flatIdx}`}
                               key={`proj:${item.id}`}
                               type="button"
                               tabIndex={-1}

@@ -56,7 +56,7 @@ describe('createFirestoreStore.addDayOff transactional maxEntries', () => {
     const seenQueries: unknown[] = [];
     const mockCol = {
       count: () => countQuery,
-      doc: () => ({ id: `doc-${String(++createdCount)}` }),
+      doc: () => ({ id: `doc-${++createdCount}` }),
     };
     const mockDb = {
       collection: (name: string) => {

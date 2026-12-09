@@ -36,7 +36,7 @@ export function parseDayOffInput(input: {
   const label = input.label.trim();
   if (!label) return { error: 'Give the entry a name, like "Thanksgiving" or "Alex on vacation".' };
   if (label.length > MAX_DAY_OFF_LABEL_LENGTH) {
-    return { error: `Keep the name under ${String(MAX_DAY_OFF_LABEL_LENGTH)} characters.` };
+    return { error: `Keep the name under ${MAX_DAY_OFF_LABEL_LENGTH} characters.` };
   }
   if (!isValidIsoDate(input.startDate)) return { error: 'Pick a valid start date.' };
   const endDate = input.endDate || input.startDate;
@@ -44,7 +44,7 @@ export function parseDayOffInput(input: {
   if (endDate < input.startDate) return { error: 'The end date cannot be before the start date.' };
   const span = daysBetween(parseIsoLocal(input.startDate), parseIsoLocal(endDate)) + 1;
   if (span > MAX_DAY_OFF_RANGE_DAYS) {
-    return { error: `A single entry can cover at most ${String(MAX_DAY_OFF_RANGE_DAYS)} days. Split it into several.` };
+    return { error: `A single entry can cover at most ${MAX_DAY_OFF_RANGE_DAYS} days. Split it into several.` };
   }
   const assigneeName = input.assigneeName?.trim() || null;
   if (assigneeName?.toLowerCase() === 'unassigned') {

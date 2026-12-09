@@ -747,7 +747,7 @@ test.describe('GanttSmart GCP app', () => {
     const formatYMD = (year: number, month: number, day: number) => {
       const mm = String(month + 1).padStart(2, '0');
       const dd = String(day).padStart(2, '0');
-      return `${String(year)}-${mm}-${dd}`;
+      return `${year}-${mm}-${dd}`;
     };
 
     const comm101Start = formatYMD(targetYear, targetMonth, 2);
@@ -906,7 +906,7 @@ test.describe('GanttSmart GCP app', () => {
           const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
           scheduleCreates.push({ issueId, body });
           const newComment = {
-            id: `comment-${String(Date.now())}`,
+            id: `comment-${Date.now()}`,
             body,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -1100,7 +1100,7 @@ test.describe('GanttSmart GCP app', () => {
     const formatYMD = (year: number, month: number, day: number) => {
       const mm = String(month + 1).padStart(2, '0');
       const dd = String(day).padStart(2, '0');
-      return `${String(year)}-${mm}-${dd}`;
+      return `${year}-${mm}-${dd}`;
     };
 
     // Week 1: Mon..Fri with a company holiday on Wednesday (4 workdays)
@@ -1245,7 +1245,7 @@ test.describe('GanttSmart GCP app', () => {
           const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
           scheduleCreates.push({ issueId, body });
           const newComment = {
-            id: `comment-${String(Date.now())}`,
+            id: `comment-${Date.now()}`,
             body,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -1375,7 +1375,7 @@ test.describe('GanttSmart GCP app', () => {
     const formatYMD = (year: number, month: number, day: number) => {
       const mm = String(month + 1).padStart(2, '0');
       const dd = String(day).padStart(2, '0');
-      return `${String(year)}-${mm}-${dd}`;
+      return `${year}-${mm}-${dd}`;
     };
 
     const comm101Start = formatYMD(targetYear, targetMonth, 2);
@@ -1535,7 +1535,7 @@ test.describe('GanttSmart GCP app', () => {
           const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
           const relatedIssueId = typeof variables['relatedIssueId'] === 'string' ? variables['relatedIssueId'] : '';
           relationCreates.push({ issueId, relatedIssueId });
-          activeRelations.push({ id: `rel-${String(++relCounter)}`, issueId, relatedIssueId });
+          activeRelations.push({ id: `rel-${++relCounter}`, issueId, relatedIssueId });
           return { issueRelationCreate: { success: true } };
         },
         issueRelationDelete: ({ variables }) => {

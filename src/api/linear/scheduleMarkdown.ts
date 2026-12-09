@@ -27,7 +27,7 @@ const SCHEDULE_COMMENT_FILTER = 'GanttSmart schedule';
 const SCHEDULE_HEADING_RE = /^\s*(?:\*\*\s*GanttSmart schedule\s*:?\s*\*\*|GanttSmart schedule\s*:)/i;
 const DATE_TOKEN = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{2}-\\d{2}-\\d{2})(?!\\d)';
 
-export const SCHEDULE_COMMENTS_FIELDS = `comments(first: ${String(SCHEDULE_COMMENTS_PER_ISSUE)}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "${SCHEDULE_COMMENT_FILTER}" } }) {
+export const SCHEDULE_COMMENTS_FIELDS = `comments(first: ${SCHEDULE_COMMENTS_PER_ISSUE}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "${SCHEDULE_COMMENT_FILTER}" } }) {
         nodes { id body createdAt updatedAt }
       }`;
 
@@ -67,7 +67,7 @@ function updateFenceState(line: string, current: FenceState | null): { next: Fen
     if (char === '`' && rest.includes('`')) return { next: null, isFenceLine: false };
     return { next: { char, length: fenceRun.length }, isFenceLine: true };
   }
-  const closeMatch = new RegExp(`^${current.char}{${String(current.length)},}[ \\t]*$`).exec(trimmed);
+  const closeMatch = new RegExp(`^${current.char}{${current.length},}[ \\t]*$`).exec(trimmed);
   if (closeMatch) {
     return { next: null, isFenceLine: true };
   }
@@ -189,7 +189,7 @@ function toIsoDate(year: number, month: number, day: number): string | null {
   ) {
     return null;
   }
-  return `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /** Parse `YYYY-MM-DD` or legacy `DD-MM-YY` into `YYYY-MM-DD`. */

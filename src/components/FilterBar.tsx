@@ -87,7 +87,7 @@ export default function FilterBar({
             >
               {loadingAllProjects
                 ? 'Loading projects…'
-                : `Load all ${String(unloadedProjectCount ?? 0)} projects to search issues`}
+                : `Load all ${unloadedProjectCount ?? 0} projects to search issues`}
             </button>
           )}
 
