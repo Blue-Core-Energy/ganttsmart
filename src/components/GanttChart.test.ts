@@ -3059,3 +3059,312 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
     }
   });
 });
+
+describe('GanttChart initial scroll to today and scope reset (IT-275)', () => {
+  it('opens historical schedules at today, resets on scope switch, preserves manual scroll, and skips when today is out of range', async () => {
+    localStorage.removeItem('gantt_column_widths');
+    localStorage.removeItem('gantt_visible_columns');
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const isoDaysAgo = (daysAgo: number) => {
+      const d = new Date(todayDate);
+      d.setDate(d.getDate() - daysAgo);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const historicalTask = makeTask({
+      id: 'HIST-1',
+      uuid: 'u-hist-1',
+      title: 'Started 90 days ago',
+      startDate: isoDaysAgo(90),
+      due: isoDaysAgo(-10),
+    });
+    const recentTask = makeTask({
+      id: 'REC-1',
+      uuid: 'u-rec-1',
+      title: 'Started 3 days ago',
+      startDate: isoDaysAgo(3),
+      due: isoDaysAgo(-10),
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      // 1. Initial load of historical project (today is ~92 days into the chart -> scrolls to today)
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-hist' },
+            }),
+          ),
+        );
+      });
+
+      const scroller = host.querySelector<HTMLDivElement>('#gantt-export-target');
+      expect(scroller).not.toBeNull();
+      if (!scroller) return;
+      const initialScrollLeft = scroller.scrollLeft;
+      expect(initialScrollLeft).toBeGreaterThan(1500);
+
+      // 2. Manual scroll + re-render within the SAME scope preserves user scroll position
+      scroller.scrollLeft = 420;
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [{ ...historicalTask, title: 'Edited title' }],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-hist' },
+            }),
+          ),
+        );
+      });
+      expect(scroller.scrollLeft).toBe(420);
+
+      // 3. Explicit dateFrom/dateTo outside today does not force-scroll on new scope
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              dateFrom: '2020-01-01',
+              dateTo: '2020-02-01',
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-past-filter' },
+            }),
+          ),
+        );
+      });
+      expect(scroller.scrollLeft).toBe(420);
+
+      // 4. Switching to a recent scope resets scrollLeft back to 0 (today already in view)
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [recentTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-recent' },
+            }),
+          ),
+        );
+      });
+      expect(scroller.scrollLeft).toBe(0);
+
+      // 5. Zooming (dayWidth change) within the same scope preserves manual scrollLeft
+      scroller.scrollLeft = 180;
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [recentTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 40,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-recent' },
+            }),
+          ),
+        );
+      });
+      expect(scroller.scrollLeft).toBe(180);
+
+      // 6. Switching Scope A -> empty Scope B (which unmounts #gantt-export-target) -> back to Scope A still scrolls to today
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'workspace', id: '' },
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('#gantt-export-target')).toBeNull();
+
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-hist' },
+            }),
+          ),
+        );
+      });
+      const remountedScroller = host.querySelector<HTMLDivElement>('#gantt-export-target');
+      expect(remountedScroller).not.toBeNull();
+      expect(remountedScroller?.scrollLeft).toBeGreaterThan(1500);
+
+      // 7. Refresh (loading: false -> true -> false) on the same historical scope re-scrolls to today after remount
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: true,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-hist' },
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('#gantt-export-target')).toBeNull();
+
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'project', id: 'proj-hist' },
+            }),
+          ),
+        );
+      });
+      const refreshedScroller = host.querySelector<HTMLDivElement>('#gantt-export-target');
+      expect(refreshedScroller?.scrollLeft).toBeGreaterThan(1500);
+
+      // 8. Stale deferredFilters.search during a scope switch does not prematurely lock scroll before search settles
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [recentTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'initiative', id: 'init-1' },
+              filters: { search: '', assignee: '', status: '', showCompleted: true, dateFrom: '', dateTo: '' },
+              deferredFilters: {
+                search: 'Started 3 days ago',
+                assignee: '',
+                status: '',
+                showCompleted: true,
+                dateFrom: '',
+                dateTo: '',
+              },
+            }),
+          ),
+        );
+      });
+      // Simulate deferred search settling while historical task becomes visible for the initiative
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [historicalTask],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              selectedColumns: ['id', 'task'],
+              activeScope: { kind: 'initiative', id: 'init-1' },
+              filters: { search: '', assignee: '', status: '', showCompleted: true, dateFrom: '', dateTo: '' },
+              deferredFilters: {
+                search: '',
+                assignee: '',
+                status: '',
+                showCompleted: true,
+                dateFrom: '',
+                dateTo: '',
+              },
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector<HTMLDivElement>('#gantt-export-target')?.scrollLeft).toBeGreaterThan(1500);
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});

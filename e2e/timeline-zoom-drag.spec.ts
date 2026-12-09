@@ -627,4 +627,120 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('opens historical schedules to today on load and preserves manual scroll across edits (IT-275)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+
+    await bootApp(page, { selectedProject: 'proj-1' });
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({
+          projects: {
+            nodes: [
+              { id: 'proj-1', name: 'Historical Roadmap' },
+              { id: 'proj-2', name: 'Current Sprint' },
+            ],
+          },
+        }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: ({ variables }) => {
+          if (variables['id'] === 'proj-2') {
+            return gqlProject({
+              name: 'Current Sprint',
+              startDate: isoOffsetDays(-2),
+              targetDate: isoOffsetDays(14),
+              issues: [
+                gqlIssue({
+                  id: 'uuid-cur-1',
+                  identifier: 'CUR-1',
+                  title: 'Current task',
+                  description: `${startTagOffsetDays(-1)}\nCurrent`,
+                  dueDate: isoOffsetDays(7),
+                }),
+              ],
+            });
+          }
+          return gqlProject({
+            name: 'Historical Roadmap',
+            startDate: isoOffsetDays(-70),
+            targetDate: isoOffsetDays(20),
+            issues: [
+              gqlIssue({
+                id: 'uuid-hist-1',
+                identifier: 'HIST-1',
+                title: 'Long-running historical task',
+                description: `${startTagOffsetDays(-60)}\nStarted 60 days ago`,
+                dueDate: isoOffsetDays(14),
+              }),
+              gqlIssue({
+                id: 'uuid-hist-2',
+                identifier: 'HIST-2',
+                title: 'Recent secondary task',
+                description: `${startTagOffsetDays(-2)}\nStarted 2 days ago`,
+                dueDate: isoOffsetDays(10),
+              }),
+            ],
+          });
+        },
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+
+    const scroller = page.locator('#gantt-export-target');
+    const todayCell = page.locator('tr[data-task-id="HIST-1"] [data-today-cell="true"]');
+    await expect(todayCell).toBeVisible();
+
+    // Chart scrolled automatically so today is visible inside the timeline pane (not stuck at scrollLeft = 0)
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(500);
+
+    const taskHeader = page.locator('th[data-column-key="task"]');
+    const frozenColsRight = await scroller.evaluate((el) => {
+      const ths = Array.from(el.querySelectorAll<HTMLElement>('thead th[data-frozen="true"]'));
+      return el.getBoundingClientRect().left + ths.reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+    });
+    const viewportW = await scroller.evaluate((el) => el.getBoundingClientRect().left + el.clientWidth);
+    const todayBox = await todayCell.boundingBox();
+    await expect(taskHeader).toBeVisible();
+    expect(todayBox).not.toBeNull();
+    if (!todayBox) return;
+    expect(todayBox.x).toBeGreaterThanOrEqual(frozenColsRight);
+    expect(todayBox.x + todayBox.width).toBeLessThanOrEqual(viewportW);
+
+    // Manual horizontal scroll is preserved across UI interactions that alter visible rows
+    await scroller.evaluate((el) => {
+      el.scrollLeft = 100;
+    });
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBe(100);
+    await page.locator('[data-search-input="true"]').fill('Long-running');
+    await expect(page.locator('tr[data-task-id="HIST-2"]')).toBeHidden();
+    await expect(page.locator('tr[data-task-id="HIST-1"]')).toBeVisible();
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(100);
+
+    // Switching to another project opens the new scope to today
+    await page.locator('header').getByRole('button', { name: 'Historical Roadmap' }).click();
+    await page.getByRole('option', { name: 'Current Sprint' }).click();
+    await expect(page.locator('tr[data-task-id="CUR-1"] [data-today-cell="true"]')).toBeVisible();
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+
+    // Switching back to cached Historical Roadmap (no loading unmount) re-scrolls to today
+    await page.locator('header').getByRole('button', { name: 'Current Sprint' }).click();
+    await page.getByRole('option', { name: 'Historical Roadmap' }).click();
+    await expect(todayCell).toBeVisible();
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(500);
+    const returnedTodayBox = await todayCell.boundingBox();
+    expect(returnedTodayBox).not.toBeNull();
+    if (!returnedTodayBox) return;
+    expect(returnedTodayBox.x).toBeGreaterThanOrEqual(frozenColsRight);
+    expect(returnedTodayBox.x + returnedTodayBox.width).toBeLessThanOrEqual(viewportW);
+
+    expect(errors).toEqual([]);
+  });
 });
