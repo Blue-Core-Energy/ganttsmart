@@ -2907,7 +2907,8 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
     const prevInnerWidth = window.innerWidth;
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const root = createRoot(host);
+    let activeRoot: ReturnType<typeof createRoot> | null = createRoot(host);
+    const root = activeRoot;
 
     try {
       Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true, configurable: true });
@@ -2977,9 +2978,12 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       const idTh1024 = host.querySelector<HTMLElement>('th[data-column-key="id"]');
       const taskTh1024 = host.querySelector<HTMLElement>('th[data-column-key="task"]');
       const assigneeTh1024 = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      const dueTh1024 = host.querySelector<HTMLElement>('th[data-column-key="due"]');
       expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(120);
+      expect(Number.parseInt(dueTh1024?.style.width ?? '0', 10)).toBe(108);
       expect(idTh1024?.getAttribute('data-frozen')).toBe('true');
       expect(assigneeTh1024?.getAttribute('data-frozen')).toBe('true');
+      expect(dueTh1024?.getAttribute('data-frozen')).toBe('true');
 
       const taskSeparator = taskTh1024?.querySelector<HTMLElement>('[role="separator"]') ?? null;
       expect(taskSeparator).not.toBeNull();
@@ -3005,12 +3009,43 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(
         Number(host.querySelector('th[data-column-key="task"] [role="separator"]')?.getAttribute('aria-valuenow')),
       ).toBe(renderedTaskAfter);
+
+      // Fresh mount with Start enabled (5 columns = 772px > 665px) preserves Start's 108px floor at 1024px
+      localStorage.removeItem('gantt_column_widths');
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      activeRoot = null;
+      const freshRoot = createRoot(host);
+      activeRoot = freshRoot;
+      await act(async () => {
+        await Promise.resolve();
+        freshRoot.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              activeScope: { kind: 'workspace', id: '' },
+              selectedColumns: ['id', 'task', 'assignee', 'start', 'due'],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+      const startTh1024 = host.querySelector<HTMLElement>('th[data-column-key="start"]');
+      expect(Number.parseInt(startTh1024?.style.width ?? '0', 10)).toBe(108);
+      expect(startTh1024?.getAttribute('data-frozen')).toBe('true');
     } finally {
       localStorage.removeItem('gantt_column_widths');
       Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, writable: true, configurable: true });
       await act(async () => {
         await Promise.resolve();
-        root.unmount();
+        activeRoot?.unmount();
       });
       host.remove();
       vi.unstubAllGlobals();

@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T22:10:00.000Z",
+  "title": "Design System: GanttSmart",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Linear Indigo",
+        "canonical": "oklch(55% 0.17 272)",
+        "tonalRamp": [
+          "oklch(20% 0.08 272)",
+          "oklch(30% 0.12 272)",
+          "oklch(42% 0.16 272)",
+          "oklch(55% 0.17 272)",
+          "oklch(65% 0.16 272)",
+          "oklch(75% 0.13 272)",
+          "oklch(86% 0.07 272)",
+          "oklch(95% 0.02 272)"
+        ]
+      },
+      "bg-primary": {
+        "role": "neutral",
+        "displayName": "Obsidian Canvas",
+        "canonical": "oklch(14% 0.004 260)",
+        "tonalRamp": [
+          "oklch(12% 0.004 260)",
+          "oklch(18% 0.006 260)",
+          "oklch(26% 0.008 260)",
+          "oklch(40% 0.01 260)",
+          "oklch(58% 0.012 260)",
+          "oklch(74% 0.01 260)",
+          "oklch(88% 0.006 260)",
+          "oklch(97% 0.003 260)"
+        ]
+      },
+      "state-done": {
+        "role": "secondary",
+        "displayName": "Schedule Emerald",
+        "canonical": "oklch(51% 0.08 152)",
+        "tonalRamp": [
+          "oklch(22% 0.05 152)",
+          "oklch(32% 0.07 152)",
+          "oklch(42% 0.08 152)",
+          "oklch(51% 0.08 152)",
+          "oklch(62% 0.11 152)",
+          "oklch(74% 0.10 152)",
+          "oklch(86% 0.06 152)",
+          "oklch(95% 0.02 152)"
+        ]
+      },
+      "state-overdue": {
+        "role": "secondary",
+        "displayName": "Urgent Crimson",
+        "canonical": "oklch(58% 0.22 25)",
+        "tonalRamp": [
+          "oklch(22% 0.10 25)",
+          "oklch(34% 0.16 25)",
+          "oklch(46% 0.20 25)",
+          "oklch(58% 0.22 25)",
+          "oklch(68% 0.19 25)",
+          "oklch(78% 0.14 25)",
+          "oklch(88% 0.07 25)",
+          "oklch(96% 0.02 25)"
+        ]
+      },
+      "state-in-progress": {
+        "role": "secondary",
+        "displayName": "Progress Cobalt",
+        "canonical": "oklch(55% 0.20 260)",
+        "tonalRamp": [
+          "oklch(22% 0.10 260)",
+          "oklch(34% 0.15 260)",
+          "oklch(45% 0.19 260)",
+          "oklch(55% 0.20 260)",
+          "oklch(66% 0.17 260)",
+          "oklch(77% 0.12 260)",
+          "oklch(88% 0.06 260)",
+          "oklch(96% 0.02 260)"
+        ]
+      },
+      "state-late-start": {
+        "role": "secondary",
+        "displayName": "Late-Start Amber",
+        "canonical": "oklch(51% 0.15 48)",
+        "tonalRamp": [
+          "oklch(22% 0.07 48)",
+          "oklch(33% 0.11 48)",
+          "oklch(42% 0.14 48)",
+          "oklch(51% 0.15 48)",
+          "oklch(64% 0.15 48)",
+          "oklch(76% 0.12 48)",
+          "oklch(88% 0.06 48)",
+          "oklch(96% 0.02 48)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "App brand mark, modal titles, and slide-over section headers."
+      },
+      "body": { "displayName": "Body", "purpose": "Task titles, table cells, and detail descriptions." },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Header ghost buttons and compact primary buttons."
+      },
+      "input": {
+        "displayName": "Input",
+        "purpose": "Header search and inline filter field text (`12px` regular)."
+      },
+      "chip": {
+        "displayName": "Chip",
+        "purpose": "Active filter chips and toggle pills (`11px` medium)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Table column headers (`11px` uppercase bold)."
+      },
+      "mono": {
+        "displayName": "Monospace",
+        "purpose": "Issue IDs, project slug chips, durations, and sync timestamps."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sticky-freeze",
+        "value": "2px 0 4px -1px rgba(0, 0, 0, 0.2)",
+        "purpose": "Separates the last frozen column from scrolled timeline content."
+      },
+      {
+        "name": "gantt-bar-bevel",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.18)",
+        "purpose": "Subtle top edge catchlight and elevation over timeline gridlines."
+      },
+      {
+        "name": "overlay-modal",
+        "value": "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+        "purpose": "Elevates dialogs, popovers, and drawers (`shadow-xl`) above the schedule grid."
+      }
+    ],
+    "motion": [
+      {
+        "name": "interactive-control",
+        "value": "color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease",
+        "purpose": "Explicit property transitions on buttons, links, inputs, and selects."
+      },
+      {
+        "name": "bar-hover",
+        "value": "filter 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease",
+        "purpose": "Gantt bar hover brightness and edge resize stripe reveal."
+      }
+    ],
+    "breakpoints": [
+      { "name": "compact-desktop", "value": "1024px" },
+      { "name": "auto-scale-threshold", "value": "1215px" },
+      { "name": "standard-desktop", "value": "1440px" },
+      { "name": "wide-desktop", "value": "1920px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary confirmation and submit CTA in panels and dialogs.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Save Changes</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; min-height: 28px; border: 0; border-radius: 6px; background: var(--color-accent, #5e6ad2); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 0.15s ease, box-shadow 0.15s ease; } .ds-btn-primary:hover { background: var(--color-accent-light, #525ec9); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Header Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "32px header toolbar action with 14px 1.5-stroke Lucide icon and 12px medium label.",
+      "html": "<button type=\"button\" class=\"ds-btn-ghost\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16\"/><path d=\"M16 16h5v5\"/></svg><span>Sync</span></button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary, #a1a7b3); font-size: 12px; font-weight: 500; cursor: pointer; transition: color 0.15s ease, background-color 0.15s ease; } .ds-btn-ghost:hover { background: var(--color-bg-hover, #1f2127); color: var(--color-text-primary, #f7f8f8); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
+    },
+    {
+      "name": "Inline Search Input",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "28px Issue/Item column header search field with inset icon and soft indigo focus ring.",
+      "html": "<div class=\"ds-search-wrap\"><svg class=\"ds-search-icon\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input type=\"search\" class=\"ds-input-search\" placeholder=\"Search tasks…\" value=\"\" /></div>",
+      "css": ".ds-search-wrap { position: relative; display: inline-flex; align-items: center; width: 200px; } .ds-search-icon { position: absolute; left: 8px; color: var(--color-text-muted, #9ba1ae); pointer-events: none; } .ds-input-search { width: 100%; height: 28px; padding: 0 8px 0 24px; border: 1px solid var(--color-border-primary, #22242a); border-radius: 6px; background: var(--color-bg-card, #101114); color: var(--color-text-primary, #f7f8f8); font-size: 12px; outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease; } .ds-input-search:hover { border-color: var(--color-border-secondary, #2e313a); } .ds-input-search:focus-visible { border-color: var(--color-accent, #5e6ad2); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent, #5e6ad2) 40%, transparent); }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip-filter",
+      "description": "Active schedule filter indicator chip in FilterBar with 24x24px clear trigger.",
+      "html": "<span class=\"ds-chip\">Status: In Progress <button type=\"button\" class=\"ds-chip-clear\" aria-label=\"Clear status filter\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--color-accent, #5e6ad2) 30%, transparent); background: color-mix(in srgb, var(--color-accent, #5e6ad2) 10%, transparent); color: var(--color-accent, #5e6ad2); font-size: 11px; font-weight: 500; } .ds-chip-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: -4px; border: 0; border-radius: 4px; background: transparent; color: var(--color-accent, #5e6ad2); cursor: pointer; } .ds-chip-clear:hover { background: color-mix(in srgb, var(--color-accent, #5e6ad2) 20%, transparent); } .ds-chip-clear:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 1px; }"
+    },
+    {
+      "name": "Gantt Schedule Bar",
+      "kind": "custom",
+      "refersTo": "gantt-bar-in-progress",
+      "description": "28px signature timeline bar with 135deg state gradient, top sheen, and hover-only right edge resize affordance.",
+      "html": "<div class=\"ds-bar\" role=\"presentation\"><span class=\"ds-bar-label\">Ship IAP auth relay</span></div>",
+      "css": ".ds-bar { position: relative; display: flex; align-items: center; width: 224px; height: 28px; padding-left: 10px; border-radius: 4px; background: linear-gradient(135deg, var(--color-state-in-progress-dark, #1d4ed8), var(--color-state-in-progress, #3062e0)); color: #fff; font-size: 11px; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(0,0,0,0.18); cursor: grab; overflow: hidden; transition: filter 0.15s ease; } .ds-bar::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%; background: rgba(255,255,255,0.05); pointer-events: none; } .ds-bar::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 3px; background: rgba(0,0,0,0.16); opacity: 0; transition: opacity 0.15s ease; } .ds-bar:hover { filter: brightness(1.15); } .ds-bar:hover::after { opacity: 1; } .ds-bar-label { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"
+    },
+    {
+      "name": "Modal / Slide-Over Surface",
+      "kind": "card",
+      "refersTo": "dialog-card",
+      "description": "Elevated 8px-radius dialog surface with 1px secondary border and shadow-xl overlay depth.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Days Off</div><p class=\"ds-card-body\">Shared team closures and personal time off skip workday calculations.</p></div>",
+      "css": ".ds-card { max-width: 360px; padding: 16px; border-radius: 8px; border: 1px solid var(--color-border-secondary, #2e313a); background: var(--color-bg-card, #101114); color: var(--color-text-primary, #f7f8f8); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1); } .ds-card-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; } .ds-card-body { font-size: 13px; color: var(--color-text-secondary, #a1a7b3); margin: 0; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "High-density engineering schedule console",
+    "overview": "GanttSmart is built to feel like an authentic extension of Linear rather than a generic SaaS charting widget. Every surface prioritizes rapid schedule scanning across dozens of projects and hundreds of issues, pairing near-black matte darkroom surfaces (`#08090a`) and crisp `1px` hairline dividers (`#22242a`) with restrained indigo focus cues and high-contrast semantic timeline bars.\n\nA full light-theme polarity (`#f7f8fa` canvas, `#fbfbfc` chrome, `#ffffff` cards) and a clean print stylesheet mirror the same token structure so screen reviews, exported PNG/PDF snapshots, and printed schedules retain identical hierarchy and WCAG 2.1 AA contrast (`≥4.5:1` text, `≥3:1` graphical UI).",
+    "keyCharacteristics": [
+      "Dark-first Linear-native palette with full high-contrast light and print token parity",
+      "Tabular `44px` row rhythm (`28px` timeline bars, `28px` day columns) tuned for dense horizontal scanning",
+      "Semantic schedule-state bar colors decoupled from priority and theme accents",
+      "Keyboard-first accessibility (`2px` focus rings, `≥24×24px` targets, ARIA traps, `Shift+Arrow` bar nudging)"
+    ],
+    "rules": [
+      {
+        "name": "The Semantic Color Separation Rule",
+        "body": "Gantt bar colors communicate schedule state exclusively (`Done`, `Overdue`, `In progress`, `Late to start`, `Not started`); never color bars by priority, assignee, or Linear team.",
+        "section": "colors"
+      },
+      {
+        "name": "The Opaque Sticky Surface Rule",
+        "body": "Every frozen schedule table cell must paint an opaque background (`--color-bg-primary` or blended header tint) rather than translucent alpha washes, so scrolled timeline bars and SVG dependency arrows never bleed through pinned columns.",
+        "section": "colors"
+      },
+      {
+        "name": "The 11px Readability Floor Rule",
+        "body": "New interactive labels, issue IDs, dialog section headers, and bar titles target an `11px` minimum; sub-`11px` sizing is scoped strictly to day-ruler weekday sub-labels (`9.5px` inside `28px` columns), monospace project/initiative slug chips (`10px`), and existing compact `10px` metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and inline milestone pills.",
+        "section": "typography"
+      },
+      {
+        "name": "The Viewport-Split Rule",
+        "body": "Frozen schedule columns may never consume more than `65%` (`MAX_FROZEN_WIDTH_RATIO`) of the viewport width; preserve horizontal timeline breathing room first and unpin trailing columns when budgets tighten.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hairline-First Rule",
+        "body": "Static layout containers separate via `1px` borders and subtle surface steps; never apply heavy drop shadows to table rows, headers, or inline cards at rest.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use CSS custom properties from `src/index.css` (`var(--color-*)`) so dark, light, and print themes stay synchronized.",
+      "**Do** keep Lucide icons at `strokeWidth={1.5}` with explicit `size` and `aria-hidden=\"true\"` when decorative (`lucideIcons.test.tsx`).",
+      "**Do** keep all interactive buttons, filter triggers, and clear icons at `≥24×24px` with explicit `type=\"button\"` and Title Case labels.",
+      "**Do** keep `overscroll-behavior: contain` on scrollable `[role=\"dialog\"]` surfaces and preserve opacity/state feedback under `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "**Don't** apply `opacity-*` classes onto Gantt bars containing text labels (it breaks WCAG 4.5:1 text contrast); use dashed outlines or distinct opaque state tokens instead.",
+      "**Don't** use `transition-all`; specify explicit CSS transition properties (`color`, `background-color`, `border-color`, `box-shadow`, `opacity`, `transform`).",
+      "**Don't** replace semantic `<button>` triggers with clickable `<div>`/`<span>` elements or omit `focus-visible` rings.",
+      "**Don't** invent bar colors for priority or team identity—bar fill color strictly encodes schedule state."
+    ]
+  }
+}
