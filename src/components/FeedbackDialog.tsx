@@ -381,6 +381,8 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                 id="feedback-title"
                 type="text"
                 required
+                aria-invalid={Boolean(validationError)}
+                aria-describedby={validationError ? `${baseId}-title-error` : undefined}
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
@@ -391,7 +393,11 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                 }
                 className={inputCls}
               />
-              {validationError && <p className="text-[11px] text-urgent mt-1">{validationError}</p>}
+              {validationError && (
+                <p id={`${baseId}-title-error`} role="alert" className="text-[11px] text-urgent mt-1">
+                  {validationError}
+                </p>
+              )}
             </div>
 
             {type === 'feature' ? (

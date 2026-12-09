@@ -10,8 +10,17 @@ const GanttView = lazy(() => import('@/components/GanttView'));
 
 function Spinner() {
   return (
-    <div className="fixed inset-0 bg-bg-primary flex items-center justify-center">
-      <div className="w-10 h-10 border-3 border-border-primary border-t-accent rounded-full animate-spin" />
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      className="fixed inset-0 bg-bg-primary flex items-center justify-center"
+    >
+      <div
+        aria-hidden="true"
+        className="w-10 h-10 border-3 border-border-primary border-t-accent rounded-full animate-spin"
+      />
+      <span className="sr-only">Loading…</span>
     </div>
   );
 }

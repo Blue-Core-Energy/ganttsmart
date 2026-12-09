@@ -1611,9 +1611,17 @@ export default function GanttChart({
   // Early returns — after all hooks
   if (loading) {
     return (
-      <div className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center"
+      >
         <div className="text-center text-text-secondary">
-          <div className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin" />
+          <div
+            aria-hidden="true"
+            className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin"
+          />
           <div className="text-sm">Fetching issues from Linear...</div>
           <p className="text-xs text-text-muted mt-1">This may take a few seconds</p>
         </div>
@@ -1623,7 +1631,7 @@ export default function GanttChart({
 
   if (error) {
     return (
-      <div className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
+      <div role="alert" className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
         <div className="text-center py-20 px-6">
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-urgent/10 flex items-center justify-center">
             <CircleAlert size={24} strokeWidth={1.5} className="text-urgent" aria-hidden="true" />
