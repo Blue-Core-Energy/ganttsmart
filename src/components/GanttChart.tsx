@@ -1358,6 +1358,46 @@ export default function GanttChart({
     stickyHeaderHeight,
   });
 
+  const scopeKey = activeScope
+    ? activeScope.kind === 'workspace'
+      ? 'workspace'
+      : `${activeScope.kind}:${activeScope.id}`
+    : `project:${projectId ?? ''}`;
+  const scrolledScopeKeyRef = useRef<string | null>(null);
+
+  const liveSearch = filters?.search;
+  const deferredSearch = deferredFilters?.search;
+
+  // Open each scope to today's date on initial mount/load without overriding manual scroll within the same scope
+  useLayoutEffect(() => {
+    if (loading || error || !hasScheduledContent) {
+      scrolledScopeKeyRef.current = null;
+      return;
+    }
+    if (scrolledScopeKeyRef.current === scopeKey) return;
+    if (liveSearch !== undefined && deferredSearch !== undefined && liveSearch !== deferredSearch) return;
+    const el = ganttRef.current;
+    if (!el) return;
+    scrolledScopeKeyRef.current = scopeKey;
+
+    const effectiveViewportWidth = el.clientWidth > 0 ? el.clientWidth : viewportWidth;
+    const maxScrollLeft = Math.max(0, Math.max(geometry.contentWidth, effectiveViewportWidth) - effectiveViewportWidth);
+    const targetScrollLeft = geometry.scrollLeftForToday(effectiveViewportWidth, maxScrollLeft, frozenColsWidth);
+    if (targetScrollLeft !== null) {
+      el.scrollLeft = targetScrollLeft;
+    }
+  }, [
+    loading,
+    error,
+    hasScheduledContent,
+    scopeKey,
+    geometry,
+    viewportWidth,
+    frozenColsWidth,
+    liveSearch,
+    deferredSearch,
+  ]);
+
   // Put the anchored date back under the pointer once the new zoom has been laid out
   useLayoutEffect(() => {
     const anchor = zoomAnchorRef.current;

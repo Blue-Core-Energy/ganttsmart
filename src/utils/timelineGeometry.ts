@@ -129,6 +129,11 @@ export interface TimelineGeometry {
 
   spanRect(params: { offset: number; days: number }): SpanGeometryRect;
   todayRect(todayOverride?: Date): TodayGeometryRect | null;
+  /**
+   * Scroll position that brings today's date into view on initial open / scope switch.
+   * Returns `null` when today is outside `[chartStart, chartStart + totalDays)`.
+   */
+  scrollLeftForToday(viewportWidth: number, maxScrollLeft?: number, frozenColsWidth?: number): number | null;
   gridBackgroundStyle(): CSSProperties | undefined;
 
   anchorDayOffsetAt(pointerOffsetX: number, scrollLeft: number): number;
@@ -349,6 +354,43 @@ export function createTimelineGeometry({
     };
   };
 
+  const scrollLeftForToday = (
+    viewportWidth: number,
+    maxScrollLeft?: number,
+    frozenColsWidth?: number,
+  ): number | null => {
+    const marker = todayRect();
+    if (!marker) return null;
+
+    const clampScroll = (raw: number) => {
+      const nonNegative = Math.max(0, raw);
+      if (maxScrollLeft !== undefined && Number.isFinite(maxScrollLeft)) {
+        return Math.min(nonNegative, Math.max(0, maxScrollLeft));
+      }
+      return nonNegative;
+    };
+
+    if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+      return clampScroll(marker.lineLeft - dayWidth * 2);
+    }
+
+    // At scrollLeft = 0, day 0 starts at fixedColsWidth. Keep scrollLeft = 0 if today has >=15% trailing room.
+    if (viewportWidth > fixedColsWidth && marker.lineLeft <= (viewportWidth - fixedColsWidth) * 0.85) {
+      return 0;
+    }
+
+    // When scrolled, today's viewport X is `fixedColsWidth + marker.lineLeft - scrollLeft` and the
+    // visible timeline pane starts at `paneLeft` (frozen columns only, or all fixedColsWidth if omitted).
+    const paneLeft = Math.max(0, Math.min(frozenColsWidth ?? fixedColsWidth, fixedColsWidth));
+    if (viewportWidth > paneLeft) {
+      const leadPx = Math.round((viewportWidth - paneLeft) * 0.25);
+      return clampScroll(fixedColsWidth + marker.lineLeft - (paneLeft + leadPx));
+    }
+
+    // Narrow viewport (viewportWidth <= paneLeft): include fixedColsWidth so today lands inside [0, viewportWidth].
+    return clampScroll(fixedColsWidth + marker.lineLeft - Math.round(viewportWidth * 0.75));
+  };
+
   const gridBackgroundStyle = (): CSSProperties | undefined =>
     timelineGridBackgroundStyle(chartStart, dayWidth, timeScale);
 
@@ -378,6 +420,7 @@ export function createTimelineGeometry({
     milestoneRect,
     spanRect,
     todayRect,
+    scrollLeftForToday,
     gridBackgroundStyle,
     anchorDayOffsetAt,
     anchoredScrollLeftFor,

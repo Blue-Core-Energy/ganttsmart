@@ -152,11 +152,20 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect.poll(() => initiativeUpdates.some((u) => u.input['name'] === 'BC15 Gen 1')).toBe(true);
 
     // Drag Initiative bar horizontally -> clears targetDateResolution, then Ctrl+Z restores 'year'
+    const frozenColsRight = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('#gantt-export-target thead th[data-frozen="true"]')).reduce(
+        (sum, th) => sum + th.getBoundingClientRect().width,
+        0,
+      ),
+    );
     const initBar = page.locator('[data-task-bar="init:init-root"]');
     const initBox = await initBar.boundingBox();
     expect(initBox).not.toBeNull();
     if (!initBox) return;
-    const initDragStartX = initBox.x + Math.min(80, initBox.width / 2);
+    const initDragStartX = Math.min(
+      Math.max(initBox.x + Math.min(80, initBox.width / 2), frozenColsRight + 40),
+      initBox.x + initBox.width - 20,
+    );
     await page.mouse.move(initDragStartX, initBox.y + initBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(initDragStartX + 40, initBox.y + initBox.height / 2, { steps: 5 });
@@ -186,7 +195,10 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     const box = await projBar.boundingBox();
     expect(box).not.toBeNull();
     if (!box) return;
-    const dragStartX = box.x + Math.min(80, box.width / 2);
+    const dragStartX = Math.min(
+      Math.max(box.x + Math.min(80, box.width / 2), frozenColsRight + 40),
+      box.x + box.width - 20,
+    );
     await page.mouse.move(dragStartX, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(dragStartX + 40, box.y + box.height / 2, { steps: 5 });

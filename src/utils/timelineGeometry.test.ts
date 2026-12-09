@@ -343,4 +343,123 @@ describe('TimelineGeometry', () => {
       ).toBe(680);
     });
   });
+
+  describe('scrollLeftForToday', () => {
+    it('returns null when today is outside the charted range (after chartEnd or before chartStart)', () => {
+      const afterEnd = createTimelineGeometry({
+        chartStart: d('2026-01-01'),
+        totalDays: 30,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      expect(afterEnd.scrollLeftForToday(1280)).toBeNull();
+
+      const beforeStart = createTimelineGeometry({
+        chartStart: d('2026-12-01'),
+        totalDays: 30,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      expect(beforeStart.scrollLeftForToday(1280)).toBeNull();
+    });
+
+    it('returns 0 when today is already comfortably visible at scrollLeft = 0 (<= 0.85 threshold)', () => {
+      // today = Nov 13, chartStart = Nov 1 (dayOffset = 12, lineLeft = 12*28 + 14 = 350px)
+      // visibleTimelineWidth = 1280 - 500 = 780px; 350 <= 780 * 0.85 (663) -> 0
+      const geom = createTimelineGeometry({
+        chartStart: d('2026-11-01'),
+        totalDays: 60,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      expect(geom.scrollLeftForToday(1280, geom.contentWidth - 1280)).toBe(0);
+
+      // Threshold boundary: visibleTimelineWidth = 100 -> 85px is <= 85 (0), 86px scrolls
+      const exactBoundary = createTimelineGeometry({
+        chartStart: d('2026-11-10'),
+        totalDays: 30,
+        dayWidth: 20,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      // dayOffset = 3 -> lineLeft = 3*20 + 10 = 70px; viewportWidth = 583 -> visible = 83px -> 0.85*83 = 70.55 >= 70 -> 0
+      expect(exactBoundary.scrollLeftForToday(583)).toBe(0);
+      // viewportWidth = 582 -> visible = 82px -> 0.85*82 = 69.7 < 70 -> scrolls (> 0)
+      expect(exactBoundary.scrollLeftForToday(582)).toBeGreaterThan(0);
+    });
+
+    it('scrolls today ~25% into the visible timeline pane when chartStart is far in the past', () => {
+      // chartStart = Sep 1 -> today (Nov 13) is 73 days in -> lineLeft = 73 * 28 + 14 = 2058px
+      // visibleTimelineWidth = 1280 - 500 = 780px; leadPx = Math.round(780 * 0.25) = 195px
+      const geom = createTimelineGeometry({
+        chartStart: d('2026-09-01'),
+        totalDays: 120,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      expect(geom.scrollLeftForToday(1280, geom.contentWidth - 1280)).toBe(2058 - 195);
+    });
+
+    it('positions today inside [frozenColsWidth, viewportWidth] when optional columns are unfrozen or viewport <= fixedColsWidth', () => {
+      // fixedColsWidth = 1232, frozenColsWidth = 420, viewportWidth = 1280
+      // chartStart = Nov 1 -> today (Nov 13) lineLeft = 350px; day 0 is at 1232 so at scrollLeft = 0 today is at 1582 (> 1280)
+      const unfrozen = createTimelineGeometry({
+        chartStart: d('2026-11-01'),
+        totalDays: 60,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 1232,
+        today,
+      });
+      const scrollUnfrozen = unfrozen.scrollLeftForToday(1280, undefined, 420);
+      expect(scrollUnfrozen).not.toBeNull();
+      const viewportXUnfrozen = 1232 + 350 - (scrollUnfrozen ?? 0);
+      expect(viewportXUnfrozen).toBe(420 + Math.round((1280 - 420) * 0.25));
+
+      // Narrow viewport <= fixedColsWidth with all columns frozen (or frozenColsWidth omitted) -> today lands at 0.75 * viewportWidth
+      const narrow = createTimelineGeometry({
+        chartStart: d('2026-10-01'),
+        totalDays: 90,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 800,
+        today,
+      });
+      const scrollNarrow = narrow.scrollLeftForToday(600);
+      expect(scrollNarrow).not.toBeNull();
+      const lineLeftNarrow = 43 * 28 + 14;
+      const viewportXNarrow = 800 + lineLeftNarrow - (scrollNarrow ?? 0);
+      expect(viewportXNarrow).toBe(Math.round(600 * 0.75));
+      expect(viewportXNarrow).toBeGreaterThan(0);
+      expect(viewportXNarrow).toBeLessThan(600);
+
+      // Zero/non-finite viewportWidth fallback
+      expect(narrow.scrollLeftForToday(0)).toBe(lineLeftNarrow - 56);
+    });
+
+    it('clamps to maxScrollLeft (including negative and NaN maxScrollLeft)', () => {
+      // chartStart = Sep 1, totalDays = 76 -> Nov 16 end, today = Nov 13 (offset 73)
+      // contentWidth = 500 + 76*28 = 2628, maxScrollLeft = 2628 - 1280 = 1348 < 2058 - 195
+      const geom = createTimelineGeometry({
+        chartStart: d('2026-09-01'),
+        totalDays: 76,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth: 500,
+        today,
+      });
+      expect(geom.scrollLeftForToday(1280, geom.contentWidth - 1280)).toBe(1348);
+      expect(geom.scrollLeftForToday(1280, -50)).toBe(0);
+      expect(geom.scrollLeftForToday(1280, Number.NaN)).toBe(2058 - 195);
+    });
+  });
 });
