@@ -1823,9 +1823,18 @@ const GanttRow = memo(function GanttRow({
           if (sibling?.hasAttribute('data-project-group')) return;
           const siblingKey = sibling?.dataset['rowKey'] || sibling?.dataset['taskUuid'];
           if (siblingKey) {
+            const hadFocus = rowEl.contains(document.activeElement);
             onReorder(item.rowKey, siblingKey, e.key === 'ArrowDown');
             requestAnimationFrame(() => {
-              rowEl.focus();
+              if (
+                hadFocus &&
+                rowEl.isConnected &&
+                (!document.activeElement ||
+                  document.activeElement === document.body ||
+                  document.activeElement === document.documentElement)
+              ) {
+                rowEl.focus();
+              }
             });
           }
           return;

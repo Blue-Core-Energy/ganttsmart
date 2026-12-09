@@ -313,6 +313,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // 3. Reordering cannot cross project group boundaries (Alt+ArrowUp on CTRL-42 stops at Controls header)
     await rows.nth(1).focus();
+    await expect(rows.nth(1)).toBeFocused();
     await page.keyboard.press('Alt+ArrowUp');
     await expect(rows.nth(0)).toHaveAttribute('data-task-id', 'COMM-101');
     await expect(rows.nth(1)).toHaveAttribute('data-task-id', 'CTRL-42');
@@ -476,7 +477,9 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.getByText('Valve program details')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByText('Valve program details')).toHaveCount(0);
-    await page.locator('[data-collapse-toggle="ENG-200"]').focus();
+    const collapseToggle = page.locator('[data-collapse-toggle="ENG-200"]');
+    await collapseToggle.focus();
+    await expect(collapseToggle).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('tr[data-task-id="ENG-201"]')).toBeVisible();
     await expect(page.getByText('Valve program details')).toHaveCount(0);
@@ -596,19 +599,27 @@ test.describe('GanttSmart GCP app', () => {
     await expect.poll(order).toEqual(['ENG-220', 'ENG-200', 'ENG-201', 'ENG-203', 'ENG-202', 'ENG-210']);
 
     // A parent moves as a block with its whole subtree, stepping over its own sub-issues
-    await page.locator('tr[data-task-id="ENG-200"]').focus();
+    const row200 = page.locator('tr[data-task-id="ENG-200"]');
+    await row200.focus();
+    await expect(row200).toBeFocused();
     await page.keyboard.press('Alt+ArrowDown');
     await expect.poll(order).toEqual(['ENG-220', 'ENG-210', 'ENG-200', 'ENG-201', 'ENG-203', 'ENG-202']);
 
     // A sub-issue swaps with its sibling and takes its own sub-issues along
-    await page.locator('tr[data-task-id="ENG-201"]').focus();
+    const row201 = page.locator('tr[data-task-id="ENG-201"]');
+    await row201.focus();
+    await expect(row201).toBeFocused();
     await page.keyboard.press('Alt+ArrowDown');
     await expect.poll(order).toEqual(['ENG-220', 'ENG-210', 'ENG-200', 'ENG-202', 'ENG-201', 'ENG-203']);
 
     // A sub-issue can't leave its parent: nothing moves and a toast explains why
-    await page.locator('tr[data-task-id="ENG-202"]').focus();
+    const row202 = page.locator('tr[data-task-id="ENG-202"]');
+    await row202.focus();
+    await expect(row202).toBeFocused();
     await page.keyboard.press('Alt+ArrowUp');
-    await expect(page.getByText('Sub-issues can only be reordered within their parent')).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Sub-issues can only be reordered within their parent' }),
+    ).toBeVisible();
     await expect.poll(order).toEqual(['ENG-220', 'ENG-210', 'ENG-200', 'ENG-202', 'ENG-201', 'ENG-203']);
 
     // The custom order survives a reload and is still grouped
