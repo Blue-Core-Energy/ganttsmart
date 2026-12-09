@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "shots": "tsx e2e/shots/capture.ts",
     "build:server": "tsc -p tsconfig.server.json",
     "typecheck:server": "tsc -p tsconfig.server-test.json",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json --noEmit",
