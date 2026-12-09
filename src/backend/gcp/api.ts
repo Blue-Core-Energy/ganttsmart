@@ -6,6 +6,24 @@ export class SessionExpiredError extends Error {
   }
 }
 
+/**
+ * Base class for failures talking to Linear's GraphQL API.
+ * Distinct from `SessionExpiredError` (IAP login expired -> reload);
+ * `LinearAuthExpired` means Linear rejected the OAuth token (`401` / `{ reconnect: true }`) and needs Linear reconnect.
+ */
+export class LinearError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+export class LinearAuthExpired extends LinearError {
+  constructor(message = 'Linear authentication expired. Please reconnect.') {
+    super(message);
+  }
+}
+
 const listeners = new Set<() => void>();
 
 /** Called whenever apiFetch detects an expired session; returns an unsubscribe function. */
@@ -52,14 +70,17 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
 /** The server's `{ error }` message for a failed response, or the HTTP status. */
 async function failure(res: Response): Promise<Error> {
+  let message: string | undefined;
   try {
     const body: unknown = await res.json();
     const error = (body as { error?: unknown } | null)?.error;
-    if (typeof error === 'string') return new Error(error);
+    if (typeof error === 'string') message = error;
   } catch {
     // Not JSON: fall back to the status below
   }
-  return new Error(`Request failed (HTTP ${res.status})`);
+  // apiFetch already threw SessionExpiredError for non-reconnect 401s, so a 401 reaching here is a Linear reconnect
+  if (res.status === 401) return new LinearAuthExpired(message);
+  return new Error(message ?? `Request failed (HTTP ${res.status})`);
 }
 
 /** GET and parse JSON; throws on any non-2xx response. */
