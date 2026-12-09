@@ -1,6 +1,31 @@
 import { useEffect, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
+const TABBABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]',
+  '[contenteditable="true"]',
+].join(',');
+
+function getTabbableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter((el) => {
+    if (el.hasAttribute('disabled') || el.closest('[hidden], [inert]')) return false;
+    const ti = el.getAttribute('tabindex');
+    if (ti !== null) {
+      const parsed = Number.parseInt(ti, 10);
+      if (Number.isNaN(parsed) || parsed < 0) return false;
+    } else if (el.tabIndex < 0) {
+      return false;
+    }
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+}
+
 interface SlideOverShellProps {
   open: boolean;
   visible: boolean;
@@ -19,7 +44,7 @@ export function SlideOverShell({ open, visible, panelRef, labelledBy, onClose, c
     }
   }, [open, panelRef]);
 
-  // Close on Escape (capture so global shortcuts / search-clear in App never see it while open)
+  // Close on Escape and trap Tab inside the drawer (ignoring portalled popovers like SingleDatePicker)
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -27,13 +52,39 @@ export function SlideOverShell({ open, visible, panelRef, labelledBy, onClose, c
         e.preventDefault();
         e.stopPropagation();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && panelRef.current) {
+        const targetEl = e.target instanceof Element ? e.target : null;
+        if (targetEl?.closest('[data-popover]') || document.querySelector('[data-popover]')) return;
+        const container = panelRef.current;
+        const tabbables = getTabbableElements(container);
+        if (tabbables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = tabbables[0];
+        const last = tabbables[tabbables.length - 1];
+        if (!first || !last) return;
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (!active || !container.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && (active === first || active === container)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || active === container)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', handler, true);
     return () => {
       document.removeEventListener('keydown', handler, true);
     };
-  }, [open, onClose]);
+  }, [open, onClose, panelRef]);
 
   // Close on click outside (ignoring portalled popovers such as SingleDatePicker)
   useEffect(() => {

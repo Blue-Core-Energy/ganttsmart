@@ -427,6 +427,48 @@ describe('DetailPanel', () => {
     }
   });
 
+  it('traps Tab and Shift+Tab inside SlideOverShell when open', async () => {
+    const outsideBtn = document.createElement('button');
+    outsideBtn.textContent = 'Outside';
+    document.body.appendChild(outsideBtn);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        openDetailPanel(makeTask({ id: 'ENG-TRAP' }));
+      });
+
+      const dialog = container?.querySelector<HTMLElement>('[role="dialog"]') ?? null;
+      const openInLinearLink = container?.querySelector<HTMLAnchorElement>('a[title="Open in Linear"]') ?? null;
+      const closeBtn = container?.querySelector<HTMLButtonElement>('button[aria-label="Close"]') ?? null;
+      expect(dialog).not.toBeNull();
+      expect(openInLinearLink).not.toBeNull();
+      expect(closeBtn).not.toBeNull();
+      if (!openInLinearLink || !closeBtn) return;
+
+      closeBtn.focus();
+      expect(document.activeElement).toBe(closeBtn);
+
+      // Tab from last element wraps to first tabbable element
+      await act(async () => {
+        await Promise.resolve();
+        closeBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(openInLinearLink);
+
+      // Shift+Tab from first element wraps to last tabbable element
+      await act(async () => {
+        await Promise.resolve();
+        openInLinearLink.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(document.activeElement).toBe(closeBtn);
+    } finally {
+      outsideBtn.remove();
+    }
+  });
+
   it('cancels pending requestAnimationFrame on close and unmount', async () => {
     const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame');
 
