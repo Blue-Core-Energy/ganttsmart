@@ -2261,6 +2261,8 @@ export default function GanttChart({
                             data-search-input="true"
                             aria-label={searchPlaceholder}
                             placeholder={searchPlaceholder}
+                            autoComplete="off"
+                            spellCheck={false}
                             value={filters.search}
                             onChange={(e) => {
                               onFiltersChange({ ...filters, search: e.target.value });

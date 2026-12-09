@@ -291,6 +291,8 @@ export default function DependencyCellPopover({
           aria-activedescendant={activeDescendantId}
           aria-label={direction === 'blockedBy' ? 'Add blocker issue' : 'Add blocked issue'}
           aria-busy={submitting}
+          autoComplete="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

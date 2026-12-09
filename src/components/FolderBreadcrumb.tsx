@@ -560,6 +560,8 @@ export default function FolderBreadcrumb({
                   aria-expanded={open}
                   aria-controls={listboxId}
                   aria-activedescendant={activeOptionId}
+                  autoComplete="off"
+                  spellCheck={false}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);

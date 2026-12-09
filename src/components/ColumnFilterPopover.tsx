@@ -238,6 +238,8 @@ function AssigneeFilterPopover({
           <input
             type="text"
             aria-label="Search assignees"
+            autoComplete="off"
+            spellCheck={false}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
