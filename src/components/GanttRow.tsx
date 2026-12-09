@@ -1172,33 +1172,28 @@ const GanttRow = memo(function GanttRow({
           );
         }
         return (
-          <div
-            ref={assigneeAnchorRef}
-            role="presentation"
-            data-assignee-cell={cellAttrId}
-            className="flex items-center gap-2 min-w-0 cursor-pointer"
-            style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleMenu('assignee');
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <Avatar name={item.assignee} size="sm" />
+          <div ref={assigneeAnchorRef} data-assignee-cell={cellAttrId} className="flex items-center min-w-0">
             <button
               type="button"
               aria-haspopup="listbox"
               aria-expanded={menu === 'assignee'}
               aria-label={`Change assignee, currently ${item.assignee}`}
               title={`${item.assignee} — click to change`}
-              className={`text-[11.5px] truncate min-w-0 text-left cursor-pointer outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent rounded ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
+              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMenu('assignee');
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+              }}
+              className={`w-full flex items-center gap-2 text-[11.5px] min-w-0 text-left cursor-pointer outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent rounded ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
             >
-              {item.assignee}
+              <Avatar name={item.assignee} size="sm" />
+              <span className="truncate">{item.assignee}</span>
             </button>
             {menu === 'assignee' && (
               <CellMenu
@@ -1242,23 +1237,7 @@ const GanttRow = memo(function GanttRow({
           );
         }
         return (
-          <div
-            ref={statusAnchorRef}
-            role="presentation"
-            data-status-cell={cellAttrId}
-            className="flex items-center gap-2 min-w-0 cursor-pointer"
-            style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleMenu('status');
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
+          <div ref={statusAnchorRef} data-status-cell={cellAttrId} className="flex items-center min-w-0">
             <button
               type="button"
               data-status-bubble={cellAttrId}
@@ -1266,7 +1245,18 @@ const GanttRow = memo(function GanttRow({
               aria-expanded={menu === 'status'}
               aria-label={`Change status, currently ${item.status}`}
               title={`${item.status} — click to change`}
-              className="group/status flex items-center gap-2 min-w-0 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMenu('status');
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+              }}
+              className="group/status w-full flex items-center gap-2 min-w-0 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             >
               <span className="w-5 h-5 -m-0.5 flex items-center justify-center rounded shrink-0">
                 <span className="transition-transform group-hover/status:scale-110 flex items-center justify-center">
@@ -1544,30 +1534,25 @@ const GanttRow = memo(function GanttRow({
           icon: <PriorityIcon priority={val} size={13} className="shrink-0" />,
         }));
         return (
-          <div
-            ref={priorityAnchorRef}
-            role="presentation"
-            data-priority-cell={cellAttrId}
-            className="flex items-center cursor-pointer"
-            style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenu((prev) => (prev === 'priority' ? null : 'priority'));
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
+          <div ref={priorityAnchorRef} data-priority-cell={cellAttrId} className="flex items-center">
             <button
               type="button"
               aria-haspopup="listbox"
               aria-expanded={menu === 'priority'}
               aria-label={`Change priority, currently ${item.priority}`}
               title={`${item.priority} — click to change`}
-              className="cursor-pointer outline-none rounded hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent"
+              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenu((prev) => (prev === 'priority' ? null : 'priority'));
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+              }}
+              className="w-full flex items-center cursor-pointer outline-none rounded hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent"
             >
               {priorityBadge}
             </button>
@@ -1665,23 +1650,7 @@ const GanttRow = memo(function GanttRow({
         const popoverTask: Task = { ...item };
 
         return (
-          <div
-            ref={anchorRef}
-            role="presentation"
-            {...cellAttr}
-            className="flex items-center min-w-0 cursor-pointer"
-            style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleDepMenu(key);
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
+          <div ref={anchorRef} {...cellAttr} className="flex items-center min-w-0">
             <InfoTooltip
               content="Linear dependency links for this issue. Click to add dependencies, or drag from a bar's edge dot."
               disabled={menu === key || entries.length > 0}
@@ -1693,9 +1662,18 @@ const GanttRow = memo(function GanttRow({
                   aria-expanded={menu === key}
                   aria-label={`${isBlockedBy ? 'Edit blockers' : 'Edit blocked issues'} for ${item.id}${ids.length > 0 ? `, currently ${ids.join(', ')}` : ''}`}
                   title={entries.length > 0 ? depTitle : undefined}
+                  style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
                   {...tipProps}
-                  onMouseDown={() => {
+                  onMouseDown={(e) => {
                     tipMouseDown();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleDepMenu(key);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
                   }}
                   className="min-w-0 w-full text-left truncate cursor-pointer outline-none rounded hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent"
                 >
