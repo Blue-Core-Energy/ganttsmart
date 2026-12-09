@@ -26,9 +26,8 @@ import {
   startOfQuarter,
   startOfWeek,
 } from '@/utils/date';
-import { buildArrowGeometry, buildArrowPath, resolveDependencyEdges } from '@/utils/dependencyArrows';
+import { resolveDependencyEdges } from '@/utils/dependencyArrows';
 import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
-import { wouldCreateDependencyCycle } from '@/utils/dependencies';
 import { buildNonWorkSpans } from '@/utils/daysOff';
 import { buildChartLayout, type ChartRowSlot, type PositionedMilestone } from '@/utils/chartLayout';
 import {
@@ -46,6 +45,7 @@ import {
 } from '@/utils/timelineGeometry';
 import { compact } from '@/utils/compact';
 import { useLatestRef } from '@/utils/useLatestRef';
+import { useConnectDrag } from '@/hooks/useConnectDrag';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
@@ -481,152 +481,8 @@ export default function GanttChart({
     setActiveBarDrag(drag);
   }, []);
 
-  // Connection drag state (imperative for performance — no re-renders during mousemove)
   const innerRef = useRef<HTMLDivElement>(null);
-  const connectionSvgRef = useRef<SVGSVGElement>(null);
-  const connectionPathRef = useRef<SVGPathElement>(null);
-  const connectionHeadRef = useRef<SVGPathElement>(null);
-  const connectingSourcePos = useRef<{ x: number; y: number } | null>(null);
-  const startConnectGesture = useDragGesture();
   const knownTasksListRef = useRef<Task[]>(tasks);
-  const [isConnecting, setIsConnecting] = useState(false);
-  const [connectTarget, setConnectTarget] = useState<{ id: string; isCycle: boolean } | null>(null);
-
-  const handleConnectStart = useCallback(
-    (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => {
-      const container = innerRef.current;
-      if (!container) return;
-
-      // Find exact source bar in the clicked row first (disambiguates shared projects under multiple initiatives)
-      const rowBar = (e.currentTarget as Element | null)?.closest('.group\\/bar')?.querySelector('[data-task-bar]');
-      const bar = (rowBar ?? container.querySelector(`[data-task-bar="${taskId}"]`)) as HTMLElement | null;
-      if (!bar) return;
-
-      let lastTarget: { id: string; isCycle: boolean } | null = null;
-      const targetSelector = '[data-task-bar]:not([data-project-summary-bar]):not([data-non-issue-bar])';
-
-      const resetConnectVisuals = () => {
-        lastTarget = null;
-        setConnectTarget(null);
-
-        const svgEl = connectionSvgRef.current;
-        if (svgEl) svgEl.style.display = 'none';
-        const pathEl = connectionPathRef.current;
-        if (pathEl) {
-          pathEl.removeAttribute('d');
-          pathEl.removeAttribute('data-connect-cycle');
-          pathEl.style.stroke = 'var(--color-accent)';
-        }
-        const headEl = connectionHeadRef.current;
-        if (headEl) {
-          headEl.removeAttribute('d');
-          headEl.style.fill = 'var(--color-accent)';
-        }
-
-        connectingSourcePos.current = null;
-        setIsConnecting(false);
-      };
-
-      // Clean up any abandoned prior connect gesture before initializing the new drag's state/DOM.
-      startConnectGesture({
-        cursor: 'crosshair',
-        onCleanup: resetConnectVisuals,
-        onMove: (ev) => {
-          const src = connectingSourcePos.current;
-          const path = connectionPathRef.current;
-          const head = connectionHeadRef.current;
-          if (!src || !path || !head) return;
-
-          const rect = container.getBoundingClientRect();
-          const mx = ev.clientX - rect.left;
-          const my = ev.clientY - rect.top;
-
-          // Detect valid target bar under cursor
-          const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-          const targetBar = el?.closest(targetSelector) as HTMLElement | null;
-          const candidateId = targetBar?.getAttribute('data-task-bar') ?? null;
-          const nextBar = targetBar && candidateId && candidateId !== taskId ? targetBar : null;
-          const nextId = nextBar ? candidateId : null;
-
-          let endX = mx;
-          let endY = my;
-          if (nextBar) {
-            const targetRect = nextBar.getBoundingClientRect();
-            endX = (direction === 'blocks' ? targetRect.left : targetRect.right) - rect.left;
-            endY = targetRect.top + targetRect.height / 2 - rect.top;
-          }
-
-          const isCycle = nextId
-            ? wouldCreateDependencyCycle(
-                knownTasksListRef.current,
-                direction === 'blocks' ? taskId : nextId,
-                direction === 'blocks' ? nextId : taskId,
-              )
-            : false;
-
-          if (nextId !== (lastTarget?.id ?? null) || isCycle !== (lastTarget?.isCycle ?? false)) {
-            lastTarget = nextId ? { id: nextId, isCycle } : null;
-            setConnectTarget(lastTarget);
-          }
-
-          const endpoints =
-            direction === 'blocks'
-              ? { fromX: src.x, fromY: src.y, toX: endX, toY: endY }
-              : { fromX: endX, fromY: endY, toX: src.x, toY: src.y };
-          const rawPath = buildArrowPath(endpoints);
-          const { stemPath, headPath } = buildArrowGeometry(
-            rawPath,
-            direction === 'blocks' && !nextBar ? endpoints.toX + 3 : endpoints.toX,
-            endpoints.toY,
-          );
-
-          const color = isCycle ? 'var(--color-urgent)' : 'var(--color-accent)';
-          path.setAttribute('d', stemPath);
-          path.style.stroke = color;
-          if (isCycle) path.setAttribute('data-connect-cycle', 'true');
-          else path.removeAttribute('data-connect-cycle');
-
-          head.setAttribute('d', headPath);
-          head.style.fill = color;
-        },
-        onEnd: (ev) => {
-          // Check if dropped on a valid target
-          const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-          const targetBar = el?.closest(targetSelector) as HTMLElement | null;
-          const targetId = targetBar?.getAttribute('data-task-bar');
-
-          if (targetId && targetId !== taskId) {
-            if (direction === 'blocks') {
-              void onCreateRelation(taskId, targetId);
-            } else {
-              void onCreateRelation(targetId, taskId);
-            }
-          }
-        },
-      });
-
-      setIsConnecting(true);
-
-      const containerRect = container.getBoundingClientRect();
-      const barRect = bar.getBoundingClientRect();
-      connectingSourcePos.current = {
-        x: (direction === 'blocks' ? barRect.right : barRect.left) - containerRect.left,
-        y: barRect.top + barRect.height / 2 - containerRect.top,
-      };
-
-      // Show connection SVG
-      const svg = connectionSvgRef.current;
-      if (svg) {
-        const table = container.querySelector('table');
-        const computedWidth = table ? table.offsetWidth : container.clientWidth;
-        const computedHeight = table ? table.offsetHeight : container.clientHeight;
-        svg.style.display = '';
-        svg.setAttribute('width', String(computedWidth));
-        svg.setAttribute('height', String(computedHeight));
-      }
-    },
-    [onCreateRelation, startConnectGesture],
-  );
 
   // Measure the header so the pinned milestone row sits directly below it. A callback ref
   // (not an effect) because the table mounts after the loading/error early returns.
@@ -1480,6 +1336,27 @@ export default function GanttChart({
       hasScheduledContent,
     ],
   );
+
+  const lastFrozenOffset = stickyColumnInfo.offsets[stickyColumnInfo.lastFrozenKey];
+  const frozenColsWidth =
+    lastFrozenOffset !== undefined ? lastFrozenOffset + effectiveColWidths[stickyColumnInfo.lastFrozenKey] : 0;
+  const stickyHeaderHeight =
+    headerHeight + (chartLayout.rowSlots[0]?.kind === 'milestone-header' ? MILESTONE_ROW_HEIGHT : 0);
+
+  const {
+    isConnecting,
+    target: connectTarget,
+    previewPath: connectPreviewPath,
+    handleConnectStart,
+  } = useConnectDrag({
+    layout: chartLayout,
+    tasks: knownTasksList,
+    onCreate: onCreateRelation,
+    containerRef: innerRef,
+    scrollContainerRef: ganttRef,
+    frozenColsWidth,
+    stickyHeaderHeight,
+  });
 
   // Put the anchored date back under the pointer once the new zoom has been laid out
   useLayoutEffect(() => {
@@ -2542,24 +2419,32 @@ export default function GanttChart({
           isConnecting={isConnecting}
         />
 
-        {/* Connection line overlay — updated imperatively during drag for performance.
-            Unlike committed arrows this stays above the bars (z-[4]): it follows the
-            cursor across them and has to stay visible while you aim. */}
-        <svg
-          ref={connectionSvgRef}
-          className="absolute top-0 left-0 pointer-events-none z-[4]"
-          style={{ display: 'none', overflow: 'visible' }}
-        >
-          <path
-            ref={connectionPathRef}
-            fill="none"
-            style={{ stroke: 'var(--color-accent)' }}
-            strokeWidth="2"
-            strokeDasharray="8 4"
-            opacity="0.85"
-          />
-          <path ref={connectionHeadRef} style={{ fill: 'var(--color-accent)' }} opacity="0.9" />
-        </svg>
+        {/* Model-driven connection line preview overlay (sits above bars at z-[4] while aiming) */}
+        {isConnecting && connectPreviewPath && (
+          <svg
+            aria-hidden="true"
+            data-connect-preview
+            width={geometry.contentWidth}
+            height={chartLayout.contentHeight}
+            className="absolute top-0 left-0 pointer-events-none z-[4]"
+            style={{ overflow: 'visible' }}
+          >
+            <path
+              d={connectPreviewPath.stemPath}
+              data-connect-cycle={connectPreviewPath.isCycle ? 'true' : undefined}
+              fill="none"
+              style={{ stroke: connectPreviewPath.isCycle ? 'var(--color-urgent)' : 'var(--color-accent)' }}
+              strokeWidth="2"
+              strokeDasharray="8 4"
+              opacity="0.85"
+            />
+            <path
+              d={connectPreviewPath.headPath}
+              style={{ fill: connectPreviewPath.isCycle ? 'var(--color-urgent)' : 'var(--color-accent)' }}
+              opacity="0.9"
+            />
+          </svg>
+        )}
       </div>
 
       {openFilterKey && filters && onFiltersChange && (
