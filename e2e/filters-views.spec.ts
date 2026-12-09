@@ -108,7 +108,7 @@ test.describe('GanttSmart GCP app', () => {
     // Account avatar matches the assignee avatar for the signed-in user
     const accountButton = page.getByTitle('Account');
     const accountAvatar = accountButton.locator('div');
-    const tableAvatar = page.locator('[data-assignee-cell="ENG-101"] > div').first();
+    const tableAvatar = page.locator('[data-assignee-cell="ENG-101"] div').first();
 
     await expect(accountAvatar).toContainText('AP');
     await expect(tableAvatar).toContainText('AP');
