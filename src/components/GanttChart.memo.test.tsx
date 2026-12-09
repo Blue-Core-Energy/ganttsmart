@@ -204,5 +204,24 @@ describe('GanttChart memoization render-count gate', () => {
       );
     });
     expect(computeTaskIndentSpy).toHaveBeenCalledTimes(1);
+
+    // Step 6: Urgent search keystroke updates live `filters` while `deferredFilters` and `rows` stay unchanged -> 0 row re-renders
+    computeTaskIndentSpy.mockClear();
+    await act(async () => {
+      await Promise.resolve();
+      root.render(
+        createElement(GanttChart, {
+          ...initialProps,
+          tasks: depTasks,
+          allKnownTasks: updatedKnownTasks,
+          rows: depRows,
+          unloadedProjectCount: 1,
+          filters: makeFilters({ search: 'Task' }),
+          deferredFilters: BASE_FILTERS,
+          ignoreCollapsed: false,
+        }),
+      );
+    });
+    expect(computeTaskIndentSpy).toHaveBeenCalledTimes(0);
   });
 });
