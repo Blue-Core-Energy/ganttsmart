@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Calendar, ChevronRight, CircleAlert, Funnel, Search, X } from 'lucide-react';
 import type {
@@ -26,23 +26,17 @@ import {
   startOfQuarter,
   startOfWeek,
 } from '@/utils/date';
-import {
-  buildArrowGeometry,
-  buildArrowPath,
-  resolveDependencyEdges,
-  type BarRect,
-  type ObstacleRect,
-} from '@/utils/dependencyArrows';
-import { BAR_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
+import { buildArrowGeometry, buildArrowPath, resolveDependencyEdges } from '@/utils/dependencyArrows';
+import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
 import { wouldCreateDependencyCycle } from '@/utils/dependencies';
 import { buildNonWorkSpans } from '@/utils/daysOff';
+import { buildChartLayout, type ChartRowSlot, type PositionedMilestone } from '@/utils/chartLayout';
 import {
   buildCollapsedProjectHiddenInto,
   buildProjectGroups,
   buildUnscheduledProjectGroups,
   projectBarId,
 } from '@/utils/projectGroups';
-import { estimateNarrowBarLabelWidth, resolveBarDrag } from '@/utils/barDrag';
 import {
   createTimelineGeometry,
   dayOffsetToMs,
@@ -52,7 +46,6 @@ import {
 } from '@/utils/timelineGeometry';
 import { compact } from '@/utils/compact';
 import { useLatestRef } from '@/utils/useLatestRef';
-import { taskToRow } from '@/utils/workspaceTree';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
@@ -72,10 +65,8 @@ import {
 } from '@/utils/scheduleColumns';
 import { computeDepViolations, filterTasks } from '@/utils/tasks';
 import {
-  assignMilestoneLanes,
   classifyMilestones,
   estimateMilestoneWidth,
-  MILESTONE_ROW_HEIGHT,
   type ClassifiedMilestone,
   type ClassifyMilestonesResult,
 } from '@/utils/milestones';
@@ -1271,22 +1262,7 @@ export default function GanttChart({
     return { topCells, bottomCells };
   }, [chartStart, totalDays, today, timeScale, daysOff]);
 
-  // Milestone positions (memoized)
-  const milestonesInRange = useMemo(
-    () =>
-      scheduledMilestones
-        .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
-        .filter((m) => geometry.isDayOffsetInRange(m.dayOffset)),
-    [scheduledMilestones, geometry],
-  );
-
   const todayMarker = geometry.todayRect();
-
-  // Stagger milestone labels across two compact sub-rows so nearby names don't collide
-  const milestoneLanes = useMemo(
-    () => assignMilestoneLanes(milestonesInRange, geometry.dayWidth, geometry.timelineWidth),
-    [milestonesInRange, geometry],
-  );
 
   // Issues per milestone — powers the drawer's progress bar and issue list
   const issuesByMilestone = useMemo(() => {
@@ -1476,173 +1452,34 @@ export default function GanttChart({
     [milestoneDrag, geometry, isMultiYear, today],
   );
 
-  // Model-driven bar coordinates, cumulative row heights, and per-row obstacle rects for dependency arrows
-  const arrowLayout = useMemo(() => {
-    if (!hasScheduledContent) {
-      return { bars: [] as BarRect[], obstacles: [] as ObstacleRect[], contentHeight: 0 };
-    }
-
-    const bars: BarRect[] = [];
-    const obstacles: ObstacleRect[] = [];
-    let y = headerHeight;
-
-    const addMilestoneObstacles = (
-      items: Array<ClassifiedMilestone & { dayOffset: number }>,
-      lanes: Map<string, 0 | 1>,
-      rowTop: number,
-      hasMultipleLanes: boolean,
-      ownerId?: string,
-    ) => {
-      for (const m of items) {
-        const width = estimateMilestoneWidth(m.name);
-        const lane = lanes.get(m.id) ?? 0;
-        const msRect = geometry.milestoneRect({
-          dayOffset: m.dayOffset,
-          labelWidth: width,
-          lane,
-          hasMultipleLanes,
-        });
-        obstacles.push(
-          compact({
-            left: geometry.fixedColsWidth + msRect.left,
-            right: geometry.fixedColsWidth + msRect.right,
-            top: rowTop + msRect.top,
-            bottom: rowTop + msRect.bottom,
-            ownerId,
-            kind: 'milestone' as const,
-          }),
-        );
-      }
-    };
-
-    const addRowBarAndObstacles = (row: GanttRowItem, rowTop: number) => {
-      const cy = rowTop + ROW_HEIGHT / 2;
-      const barId = row.kind === 'issue' ? row.id : row.rowKey;
-
-      if (row.due) {
-        const resolved = resolveBarDrag({ row, geometry, today, mode: 'none' });
-        const left = geometry.fixedColsWidth + resolved.left;
-        const right = geometry.fixedColsWidth + resolved.visualRight;
-        const top = cy - BAR_HEIGHT / 2;
-        const bottom = cy + BAR_HEIGHT / 2;
-
-        if (right > left) {
-          bars.push({ rowKey: row.rowKey, id: barId, left, right, top, bottom, centerY: cy });
-          obstacles.push({ left, right, top, bottom, ownerId: barId, kind: 'bar' });
-
-          if (resolved.isNarrow) {
-            const estLabelWidth = estimateNarrowBarLabelWidth(resolved.label);
-            const labelLeft = right + 6;
-            obstacles.push({
-              left: labelLeft,
-              right: labelLeft + estLabelWidth,
-              top: cy - 9,
-              bottom: cy + 9,
-              ownerId: barId,
-              kind: 'label',
-            });
-          }
-        }
-      }
-
-      if (!isProjectScope && row.kind === 'project' && row.milestones && row.milestones.length > 0) {
-        const projectTasks = row.projectId
-          ? knownTasksList.filter((t) => !t.isExternal && t.projectId === row.projectId)
-          : [];
-        const { scheduled } = classifyMilestones({
-          milestones: row.milestones,
-          tasks: projectTasks,
-          projectTargetDate: row.due || null,
-          today,
-        });
-        const inRange = scheduled
-          .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
-          .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
-        if (inRange.length > 0) {
-          const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
-          addMilestoneObstacles(inRange, lanes, rowTop, lanes.size > 1, row.rowKey);
-        }
-      }
-    };
-
-    const addGroupSummaryAndMilestones = (group: (typeof projectGroups)[number], rowTop: number) => {
-      if (group.summaryStart && group.summaryEnd) {
-        const summaryRect = geometry.barRect({
-          startDate: group.summaryStart,
-          dueDate: group.summaryEnd,
-          isDone: false,
-        });
-        const barId = projectBarId(group.id);
-        const left = geometry.fixedColsWidth + summaryRect.left;
-        const right = geometry.fixedColsWidth + summaryRect.right;
-        const cy = rowTop + MILESTONE_ROW_HEIGHT / 2;
-        const top = cy - 11;
-        const bottom = cy + 11;
-        if (right > left) {
-          bars.push({ rowKey: barId, id: barId, left, right, top, bottom, centerY: cy });
-          obstacles.push({ left, right, top, bottom, ownerId: barId, kind: 'bar' });
-        }
-      }
-      const inRange = group.scheduledMilestones
-        .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
-        .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
-      if (inRange.length > 0) {
-        const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
-        addMilestoneObstacles(inRange, lanes, rowTop, true, projectBarId(group.id));
-      }
-    };
-
-    if (!isProjectScope) {
-      for (const row of unifiedRows) {
-        addRowBarAndObstacles(row, y);
-        y += ROW_HEIGHT;
-      }
-      for (const group of projectGroups) {
-        if (group.isPrimary || !group.tasks.some((t) => t.isExternal)) continue;
-        addGroupSummaryAndMilestones(group, y);
-        y += MILESTONE_ROW_HEIGHT;
-        if (!collapsedProjects.has(group.id)) {
-          for (const t of group.tasks) {
-            if (!t.isExternal) continue;
-            addRowBarAndObstacles(taskToRow(t, t.id, 0, 0, false, false), y);
-            y += ROW_HEIGHT;
-          }
-        }
-      }
-    } else if (!isGroupedByProject) {
-      y += MILESTONE_ROW_HEIGHT;
-      for (const row of unifiedRows) {
-        addRowBarAndObstacles(row, y);
-        y += ROW_HEIGHT;
-      }
-    } else {
-      for (const group of projectGroups) {
-        addGroupSummaryAndMilestones(group, y);
-        y += MILESTONE_ROW_HEIGHT;
-        if (!collapsedProjects.has(group.id)) {
-          const groupTaskUuids = new Set(group.tasks.map((t) => t.uuid));
-          for (const row of unifiedRows) {
-            if (!groupTaskUuids.has(row.uuid)) continue;
-            addRowBarAndObstacles(row, y);
-            y += ROW_HEIGHT;
-          }
-        }
-      }
-    }
-
-    return { bars, obstacles, contentHeight: y };
-  }, [
-    hasScheduledContent,
-    headerHeight,
-    geometry,
-    today,
-    isProjectScope,
-    isGroupedByProject,
-    unifiedRows,
-    projectGroups,
-    collapsedProjects,
-    knownTasksList,
-  ]);
+  // Single-pass chart layout: row slots (in render order), bar rects, obstacle rects, and contentHeight
+  const chartLayout = useMemo(
+    () =>
+      buildChartLayout({
+        rows: unifiedRows,
+        projectGroups,
+        scheduledMilestones,
+        collapsed: collapsedProjects,
+        scope: activeScope,
+        geometry,
+        today,
+        headerHeight,
+        knownTasks: knownTasksList,
+        hasScheduledContent,
+      }),
+    [
+      unifiedRows,
+      projectGroups,
+      scheduledMilestones,
+      collapsedProjects,
+      activeScope,
+      geometry,
+      today,
+      headerHeight,
+      knownTasksList,
+      hasScheduledContent,
+    ],
+  );
 
   // Put the anchored date back under the pointer once the new zoom has been laid out
   useLayoutEffect(() => {
@@ -1948,8 +1785,8 @@ export default function GanttChart({
   }
 
   const renderMilestoneDiamonds = (
-    items: Array<ClassifiedMilestone & { dayOffset: number }>,
-    lanes: Map<string, 0 | 1>,
+    items: readonly PositionedMilestone[],
+    lanes: ReadonlyMap<string, 0 | 1>,
     canDrag: boolean,
     isExternal = false,
   ) =>
@@ -2098,162 +1935,221 @@ export default function GanttChart({
     );
   };
 
-  const renderProjectGroup = (group: (typeof projectGroups)[number], groupVisibleRows: GanttRowItem[]) => {
-    const isGroupCollapsed = collapsedProjects.has(group.id);
-    const groupMilestonesInRange = group.scheduledMilestones
-      .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
-      .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
-    const groupLanes = assignMilestoneLanes(groupMilestonesInRange, geometry.dayWidth, geometry.timelineWidth);
-
+  const renderProjectGroup = (slot: Extract<ChartRowSlot, { kind: 'project-group' }>) => {
+    const {
+      group,
+      isCollapsed: isGroupCollapsed,
+      milestones: groupMilestonesInRange,
+      lanes: groupLanes,
+      summaryRect,
+      height,
+    } = slot;
     const summaryStart = group.summaryStart;
     const summaryEnd = group.summaryEnd;
-    const summaryRect =
-      summaryStart && summaryEnd
-        ? geometry.barRect({ startDate: summaryStart, dueDate: summaryEnd, isDone: false })
-        : null;
 
     return (
-      <Fragment key={group.id}>
-        <tr
-          data-project-group={group.id}
-          data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
-          role="row"
-          tabIndex={0}
-          aria-label={`${group.name}, ${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-            } else if (e.key === 'Enter' || e.key === ' ') {
-              if ((e.target as HTMLElement).closest('button')) return;
-              e.preventDefault();
-              toggleProjectCollapsed(group.id);
-            }
-          }}
-          className="bg-bg-header/70 hover:bg-bg-hover/40 transition-colors"
-        >
-          {visibleColumns.map((key, i) => {
-            const stickyLeft = stickyColumnInfo.offsets[key];
-            const isSticky = stickyLeft !== undefined;
-            const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
-            const isFirstCol = i === 0;
-            return (
-              <td
-                key={key}
-                data-column-key={key}
-                data-frozen={isSticky ? 'true' : undefined}
-                className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
-                  key === 'task' ? 'px-[18px]' : 'px-3'
-                } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
-                  isFirstCol ? 'border-l-2 border-l-transparent' : ''
-                } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
-                style={{
-                  width: effectiveColWidths[key],
-                  minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
-                  maxWidth: effectiveColWidths[key],
-                  left: isSticky ? stickyLeft : undefined,
-                  height: MILESTONE_ROW_HEIGHT,
-                }}
-              >
-                {key === 'task' && (
-                  <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      data-project-group-toggle={group.id}
-                      aria-expanded={!isGroupCollapsed}
-                      aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleProjectCollapsed(group.id);
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      className="inline-flex items-center justify-center w-6 h-6 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      <ChevronRight
-                        size={12}
-                        strokeWidth={1.5}
-                        className="transition-transform duration-150"
-                        style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    <span className="text-[12px] font-semibold text-text-primary truncate">{group.name}</span>
-                    <span
-                      data-project-group-count={group.id}
-                      className="text-[10.5px] font-mono tabular-nums text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5 shrink-0"
-                    >
-                      {group.tasks.length}
-                    </span>
-                  </div>
-                )}
-              </td>
-            );
-          })}
-          <td
-            className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40"
-            style={{ height: MILESTONE_ROW_HEIGHT }}
-          >
-            <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
+      <tr
+        key={slot.rowKey}
+        data-project-group={group.id}
+        data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
+        role="row"
+        tabIndex={0}
+        aria-label={`${group.name}, ${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            if ((e.target as HTMLElement).closest('button')) return;
+            e.preventDefault();
+            toggleProjectCollapsed(group.id);
+          }
+        }}
+        className="bg-bg-header/70 hover:bg-bg-hover/40 transition-colors"
+      >
+        {visibleColumns.map((key, i) => {
+          const stickyLeft = stickyColumnInfo.offsets[key];
+          const isSticky = stickyLeft !== undefined;
+          const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
+          const isFirstCol = i === 0;
+          return (
+            <td
+              key={key}
+              data-column-key={key}
+              data-frozen={isSticky ? 'true' : undefined}
+              className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
+                key === 'task' ? 'px-[18px]' : 'px-3'
+              } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
+                isFirstCol ? 'border-l-2 border-l-transparent' : ''
+              } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
+              style={{
+                width: effectiveColWidths[key],
+                minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
+                maxWidth: effectiveColWidths[key],
+                left: isSticky ? stickyLeft : undefined,
+                height,
+              }}
+            >
+              {key === 'task' && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    data-project-group-toggle={group.id}
+                    aria-expanded={!isGroupCollapsed}
+                    aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${group.tasks.length} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleProjectCollapsed(group.id);
+                    }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    className="inline-flex items-center justify-center w-6 h-6 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <ChevronRight
+                      size={12}
+                      strokeWidth={1.5}
+                      className="transition-transform duration-150"
+                      style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <span className="text-[12px] font-semibold text-text-primary truncate">{group.name}</span>
+                  <span
+                    data-project-group-count={group.id}
+                    className="text-[10.5px] font-mono tabular-nums text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5 shrink-0"
+                  >
+                    {group.tasks.length}
+                  </span>
+                </div>
+              )}
+            </td>
+          );
+        })}
+        <td className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40" style={{ height }}>
+          <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
+            <div
+              data-timeline-background
+              className="absolute inset-0 cursor-grab"
+              style={geometry.gridBackgroundStyle()}
+            />
+            <NonWorkSpanOverlays spans={companyNonWorkSpans} daysOff={daysOff} geometry={geometry} pointerEventsNone />
+            {todayMarker?.showCell && (
               <div
-                data-timeline-background
-                className="absolute inset-0 cursor-grab"
-                style={geometry.gridBackgroundStyle()}
+                data-today-cell="true"
+                className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
+                style={{ left: todayMarker.left, width: todayMarker.width }}
               />
-              <NonWorkSpanOverlays
-                spans={companyNonWorkSpans}
-                daysOff={daysOff}
-                geometry={geometry}
-                pointerEventsNone
+            )}
+            {todayMarker?.showLine && (
+              <div
+                data-today-line
+                className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
+                style={{ left: todayMarker.lineLeft }}
               />
-              {todayMarker?.showCell && (
-                <div
-                  data-today-cell="true"
-                  className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                  style={{ left: todayMarker.left, width: todayMarker.width }}
-                />
-              )}
-              {todayMarker?.showLine && (
-                <div
-                  data-today-line
-                  className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                  style={{ left: todayMarker.lineLeft }}
-                />
-              )}
-              {summaryStart && summaryEnd && summaryRect && (
-                <div
-                  role="presentation"
-                  data-task-bar={projectBarId(group.id)}
-                  data-project-summary-bar={group.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleProjectCollapsed(group.id);
-                  }}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
-                  className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
-                  style={{ left: summaryRect.left, width: summaryRect.width }}
-                />
-              )}
-              {renderMilestoneDiamonds(
-                groupMilestonesInRange,
-                groupLanes,
-                group.isPrimary || allowExternalEdits,
-                !group.isPrimary,
-              )}
-            </div>
-          </td>
-        </tr>
-        {groupVisibleRows.map((row) => renderUnifiedRow(row))}
-      </Fragment>
+            )}
+            {summaryStart && summaryEnd && summaryRect && (
+              <div
+                role="presentation"
+                data-task-bar={projectBarId(group.id)}
+                data-project-summary-bar={group.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleProjectCollapsed(group.id);
+                }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                }}
+                title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
+                className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
+                style={{ left: summaryRect.left, width: summaryRect.width }}
+              />
+            )}
+            {renderMilestoneDiamonds(
+              groupMilestonesInRange,
+              groupLanes,
+              group.isPrimary || allowExternalEdits,
+              !group.isPrimary,
+            )}
+          </div>
+        </td>
+      </tr>
     );
   };
+
+  const renderMilestoneHeaderRow = (slot: Extract<ChartRowSlot, { kind: 'milestone-header' }>) => (
+    <tr key={slot.rowKey} data-milestone-row role="row" aria-rowindex={shouldVirtualizeRows ? 2 : undefined}>
+      {visibleColumns.map((key, i) => {
+        const stickyLeft = stickyColumnInfo.offsets[key];
+        const isSticky = stickyLeft !== undefined;
+        const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
+        const isFirstCol = i === 0;
+
+        return (
+          <td
+            key={key}
+            data-column-key={key}
+            data-frozen={isSticky ? 'true' : undefined}
+            className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky ${
+              key === 'task' ? 'px-[18px]' : 'px-3'
+            } ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
+              isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
+            }`}
+            style={{
+              width: effectiveColWidths[key],
+              minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
+              maxWidth: effectiveColWidths[key],
+              left: isSticky ? stickyLeft : undefined,
+              top: headerHeight,
+              height: slot.height,
+            }}
+          >
+            {key === 'task' && (
+              <div className="flex items-center min-w-0">
+                <span className="text-[12px] font-semibold text-text-secondary uppercase tracking-wider truncate">
+                  Milestones
+                </span>
+              </div>
+            )}
+          </td>
+        );
+      })}
+      <td
+        className="p-0 border-b-2 border-border-primary align-middle bg-bg-primary sticky z-[7]"
+        style={{
+          top: headerHeight,
+          height: slot.height,
+        }}
+      >
+        <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
+          <div
+            data-timeline-background
+            className="absolute inset-0 cursor-grab"
+            style={geometry.gridBackgroundStyle()}
+          />
+          <NonWorkSpanOverlays spans={companyNonWorkSpans} daysOff={daysOff} geometry={geometry} pointerEventsNone />
+          {todayMarker?.showCell && (
+            <div
+              data-today-cell="true"
+              className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
+              style={{ left: todayMarker.left, width: todayMarker.width }}
+            />
+          )}
+          {todayMarker?.showLine && (
+            <div
+              data-today-line
+              className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
+              style={{ left: todayMarker.lineLeft }}
+            />
+          )}
+          {renderMilestoneDiamonds(slot.milestones, slot.lanes, true)}
+        </div>
+      </td>
+    </tr>
+  );
 
   const thBase =
     'h-[52px] text-[11px] font-bold uppercase tracking-[0.07em] text-text-muted text-left border-b-2 border-border-primary bg-bg-header relative select-none border-r border-border-primary';
@@ -2573,98 +2469,10 @@ export default function GanttChart({
             </tr>
           </thead>
           <tbody ref={tbodyRef}>
-            {!isProjectScope ? (
+            {shouldVirtualizeRows ? (
               <>
-                {unifiedRows.map((row) => renderUnifiedRow(row))}
-                {projectGroups
-                  .filter((g) => !g.isPrimary && g.tasks.some((t) => t.isExternal))
-                  .map((group) => {
-                    const groupVisibleRows = collapsedProjects.has(group.id)
-                      ? []
-                      : group.tasks.filter((t) => t.isExternal).map((t) => taskToRow(t, t.id, 0, 0, false, false));
-                    return renderProjectGroup(group, groupVisibleRows);
-                  })}
-              </>
-            ) : !isGroupedByProject ? (
-              <>
-                <tr data-milestone-row role="row" aria-rowindex={shouldVirtualizeRows ? 2 : undefined}>
-                  {visibleColumns.map((key, i) => {
-                    const stickyLeft = stickyColumnInfo.offsets[key];
-                    const isSticky = stickyLeft !== undefined;
-                    const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
-                    const isFirstCol = i === 0;
-
-                    return (
-                      <td
-                        key={key}
-                        data-column-key={key}
-                        data-frozen={isSticky ? 'true' : undefined}
-                        className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky ${
-                          key === 'task' ? 'px-[18px]' : 'px-3'
-                        } ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
-                          isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
-                        }`}
-                        style={{
-                          width: effectiveColWidths[key],
-                          minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
-                          maxWidth: effectiveColWidths[key],
-                          left: isSticky ? stickyLeft : undefined,
-                          top: headerHeight,
-                          height: MILESTONE_ROW_HEIGHT,
-                        }}
-                      >
-                        {key === 'task' && (
-                          <div className="flex items-center min-w-0">
-                            <span className="text-[12px] font-semibold text-text-secondary uppercase tracking-wider truncate">
-                              Milestones
-                            </span>
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td
-                    className="p-0 border-b-2 border-border-primary align-middle bg-bg-primary sticky z-[7]"
-                    style={{
-                      top: headerHeight,
-                      height: MILESTONE_ROW_HEIGHT,
-                    }}
-                  >
-                    <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
-                      {/* Background grid for panning and visual continuity */}
-                      <div
-                        data-timeline-background
-                        className="absolute inset-0 cursor-grab"
-                        style={geometry.gridBackgroundStyle()}
-                      />
-                      <NonWorkSpanOverlays
-                        spans={companyNonWorkSpans}
-                        daysOff={daysOff}
-                        geometry={geometry}
-                        pointerEventsNone
-                      />
-                      {todayMarker?.showCell && (
-                        <div
-                          data-today-cell="true"
-                          className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                          style={{ left: todayMarker.left, width: todayMarker.width }}
-                        />
-                      )}
-
-                      {/* Today line marker */}
-                      {todayMarker?.showLine && (
-                        <div
-                          data-today-line
-                          className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                          style={{ left: todayMarker.lineLeft }}
-                        />
-                      )}
-
-                      {/* Staggered milestone diamonds and labels */}
-                      {renderMilestoneDiamonds(milestonesInRange, milestoneLanes, true)}
-                    </div>
-                  </td>
-                </tr>
+                {chartLayout.rowSlots[0]?.kind === 'milestone-header' &&
+                  renderMilestoneHeaderRow(chartLayout.rowSlots[0])}
                 {topPadPx > 0 && (
                   <tr aria-hidden="true" data-virtual-spacer="top">
                     <td
@@ -2673,9 +2481,9 @@ export default function GanttChart({
                     />
                   </tr>
                 )}
-                {(shouldVirtualizeRows ? unifiedRows.slice(startIdx, endIdx) : unifiedRows).map((row) =>
-                  renderUnifiedRow(row),
-                )}
+                {chartLayout.rowSlots
+                  .slice(1 + startIdx, 1 + endIdx)
+                  .map((slot) => (slot.kind === 'row' ? renderUnifiedRow(slot.row) : null))}
                 {bottomPadPx > 0 && (
                   <tr aria-hidden="true" data-virtual-spacer="bottom">
                     <td
@@ -2686,11 +2494,14 @@ export default function GanttChart({
                 )}
               </>
             ) : (
-              projectGroups.map((group) => {
-                const isGroupCollapsed = collapsedProjects.has(group.id);
-                const groupTaskUuids = new Set(group.tasks.map((t) => t.uuid));
-                const groupVisibleRows = isGroupCollapsed ? [] : unifiedRows.filter((r) => groupTaskUuids.has(r.uuid));
-                return renderProjectGroup(group, groupVisibleRows);
+              chartLayout.rowSlots.map((slot) => {
+                if (slot.kind === 'milestone-header') {
+                  return renderMilestoneHeaderRow(slot);
+                }
+                if (slot.kind === 'project-group') {
+                  return renderProjectGroup(slot);
+                }
+                return renderUnifiedRow(slot.row);
               })
             )}
           </tbody>
@@ -2718,11 +2529,11 @@ export default function GanttChart({
           edges={dependencyEdges}
           containerRef={innerRef}
           depViolations={depViolations}
-          bars={arrowLayout.bars}
-          obstacles={arrowLayout.obstacles}
+          bars={chartLayout.bars}
+          obstacles={chartLayout.obstacles}
           timelineLeft={geometry.fixedColsWidth}
           contentWidth={geometry.contentWidth}
-          contentHeight={arrowLayout.contentHeight}
+          contentHeight={chartLayout.contentHeight}
           fixedColsWidth={geometry.fixedColsWidth}
           activeBarDrag={activeBarDrag}
           selectedArrow={activeSelectedArrow}
