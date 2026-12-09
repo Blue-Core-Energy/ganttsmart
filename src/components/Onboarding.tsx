@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Lightbulb, Sparkles } from 'lucide-react';
 import ModalDialog from './ModalDialog';
 
 interface Props {
@@ -7,7 +8,7 @@ interface Props {
 
 const steps = [
   {
-    title: 'Welcome to GanttSmart! 🎉',
+    title: 'Welcome to GanttSmart!',
     description:
       'Your Gantt chart companion for Linear. Visualize project timelines, track progress, and manage tasks — all in one view.',
     tip: null,
@@ -67,14 +68,21 @@ export default function Onboarding({ onComplete }: Props) {
       </div>
 
       {/* Content */}
-      <h2 id="onboarding-dialog-title" className="text-lg font-bold text-text-primary mb-3 text-center">
+      <h2
+        id="onboarding-dialog-title"
+        className="text-lg font-bold text-text-primary mb-3 text-center flex items-center justify-center gap-2"
+      >
         {current.title}
+        {step === 0 && <Sparkles size={18} strokeWidth={1.5} className="text-accent shrink-0" aria-hidden="true" />}
       </h2>
       <p className="text-sm text-text-secondary leading-relaxed text-center mb-4">{current.description}</p>
 
       {current.tip && (
         <div className="bg-accent/10 border border-accent/20 rounded-md px-4 py-2.5 mb-6">
-          <p className="text-xs text-accent">💡 {current.tip}</p>
+          <p className="text-xs text-accent flex items-start gap-2">
+            <Lightbulb size={14} strokeWidth={1.5} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{current.tip}</span>
+          </p>
         </div>
       )}
 
@@ -85,7 +93,7 @@ export default function Onboarding({ onComplete }: Props) {
           onClick={onComplete}
           className="text-xs text-text-muted hover:text-text-secondary transition-colors cursor-pointer"
         >
-          Skip tour
+          Skip Tour
         </button>
 
         <div className="flex gap-2">
