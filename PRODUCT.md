@@ -36,7 +36,7 @@ GanttSmart provides the interactive timeline and schedule layer on top of Blue C
 ## Brand Commitments
 
 - **Product Name:** GanttSmart (Blue Core Energy internal engineering tool).
-- **Visual Character:** Linear-native precision without decorative bloat—calm dark-first surfaces with a matching high-contrast light mode and print stylesheet.
+- **Voice & Tone:** Concise, technical, and action-oriented Title Case labels without marketing filler.
 
 ## Evidence on Hand
 

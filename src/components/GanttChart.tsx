@@ -380,7 +380,7 @@ export default function GanttChart({
       const baseMin = getColumnDef(key).minWidth;
       // Preserve room for 12-char project/initiative slug badges outside project scope and 9-char issue IDs inside it
       if (key === 'id') return Math.min(colWidths[key], isProjectScope ? 90 : 120);
-      // Keep full ISO-compact dates ("Dec 13, 2026", "~Jan 23, 2027") unclipped at 1024px
+      // Keep compact display dates ("Dec 13, 2026", "~Jan 23, 2027") unclipped at 1024px
       if (key === 'due' || key === 'start') return Math.min(colWidths[key], 108);
       return baseMin;
     };

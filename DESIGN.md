@@ -31,19 +31,25 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 600
     lineHeight: 1.35
-    letterSpacing: "-0.011em"
+    letterSpacing: "-0.025em"
   body:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: "-0.011em"
+  control:
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: "-0.011em"
   label:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
     fontSize: "0.6875rem"
-    fontWeight: 600
+    fontWeight: 700
     lineHeight: 1.2
-    letterSpacing: "0.04em"
+    letterSpacing: "0.07em"
   mono:
     fontFamily: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace"
     fontSize: "0.6875rem"
@@ -52,6 +58,7 @@ typography:
     letterSpacing: "0.02em"
 rounded:
   sm: "4px"
+  chip: "5px"
   md: "6px"
   lg: "8px"
   pill: "9999px"
@@ -65,7 +72,7 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "#ffffff"
-    typography: "{typography.body}"
+    typography: "{typography.control}"
     rounded: "{rounded.md}"
     padding: "6px 12px"
   button-primary-hover:
@@ -73,26 +80,27 @@ components:
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.text-secondary}"
-    typography: "{typography.body}"
+    typography: "{typography.control}"
     rounded: "{rounded.md}"
-    padding: "6px 10px"
-    height: "28px"
+    padding: "0 10px"
+    height: "32px"
   button-ghost-hover:
     backgroundColor: "{colors.bg-hover}"
     textColor: "{colors.text-primary}"
   input-search:
     backgroundColor: "{colors.bg-card}"
     textColor: "{colors.text-primary}"
-    typography: "{typography.body}"
+    typography: "{typography.control}"
     rounded: "{rounded.md}"
     padding: "0 8px 0 24px"
     height: "28px"
   chip-filter:
-    backgroundColor: "{colors.bg-secondary}"
-    textColor: "{colors.text-secondary}"
-    typography: "{typography.label}"
-    rounded: "{rounded.sm}"
-    padding: "4px 8px"
+    backgroundColor: "rgba(94, 106, 210, 0.1)"
+    textColor: "{colors.primary}"
+    typography: "{typography.control}"
+    rounded: "{rounded.chip}"
+    padding: "0 4px 0 8px"
+    height: "24px"
   gantt-bar-in-progress:
     backgroundColor: "{colors.state-in-progress}"
     textColor: "#ffffff"
@@ -105,6 +113,8 @@ components:
     rounded: "{rounded.lg}"
     padding: "16px"
 ---
+
+# Design System: GanttSmart
 
 ## Overview
 
@@ -148,22 +158,24 @@ A full light-theme polarity (`#f7f8fa` canvas, `#fbfbfc` chrome, `#ffffff` cards
 **Display & Body Font:** Inter (with `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`)
 **Label/Mono Font:** JetBrains Mono (with `ui-monospace, 'SF Mono', Menlo, monospace`)
 
-**Character:** Compact, neutral Neo-grotesque sans-serif using Inter optical alternates (`cv02`, `cv03`, `cv04`, `cv11`) and tight `-0.011em` tracking, paired with JetBrains Mono for tabular issue IDs, slug badges, durations, and sync timestamps.
+**Character:** Compact, neutral Neo-grotesque sans-serif using Inter optical alternates (`cv02`, `cv03`, `cv04`, `cv11`) and tight `-0.011em` body tracking (`-0.025em` `tracking-tight` on the header brand mark), paired with JetBrains Mono for tabular issue IDs, slug badges, durations, and sync timestamps.
 
 ### Hierarchy
-- **Headline / Brand** (600, `14px`, `1.35`, `-0.011em`): App title, modal titles, and section headings (`16px`–`18px` inside slide-over headers).
-- **Body / Row Title** (400–500, `13px`, `1.4`, `-0.011em`): Task titles, table cell values, menu items, and detail descriptions.
-- **Bar & Ruler Label** (600, `11px`, `1.0`–`1.2`): Task bar labels, column headers (uppercase `0.04em`), issue IDs, and day-ruler numbers (`9.5px` weekday sub-labels inside `28px` columns).
-- **Monospace Slug Badge** (600, `10px`, `1.2`, `0.04em`): Project and initiative slug chips sized to fit cleanly inside the `120px` `ID` column.
+- **Headline / Brand** (600, `14px`, `1.35`, `-0.025em`): App brand mark, modal titles, and slide-over section headers (`16px`–`18px`).
+- **Body / Row Title** (400–500, `13px`, `1.4`, `-0.011em`): Task titles, table cell values, and detail descriptions.
+- **Control & Menu Text** (500, `12px`, `1.3`, `-0.011em`): Header ghost buttons, compact dialog primary actions, and search input copy.
+- **Table Column Header** (700, `11px`, `1.2`, `0.07em`, uppercase): Frozen and scrollable `<th>` schedule headers (`GanttChart.tsx`).
+- **Bar & Ruler Label** (600, `11px`, `1.0`–`1.2`): Task bar labels (`font-semibold`), issue IDs, active filter chips (`font-medium`), and day-ruler numbers (`9.5px` weekday sub-labels inside `28px` columns).
+- **Compact Micro-Labels & Slug Chips** (500–600, `10px`, `1.2`, `0.04em`): Project and initiative monospace slug chips (sized to fit inside `120px` `ID` columns) plus legacy compact metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and `GanttRow` milestone/count badges.
 
-**The 11px Readability Floor Rule.** Interactive labels, dialog section headers, issue IDs, and bar titles stay at `11px` or larger; sub-`11px` sizing (`9.5px`–`10px`) is permitted only for day-ruler weekday sub-labels inside `28px` columns and monospace project/initiative slug badges.
+**The 11px Readability Floor Rule.** New interactive labels, issue IDs, dialog section headers, and bar titles target an `11px` minimum; sub-`11px` sizing is scoped strictly to day-ruler weekday sub-labels (`9.5px` inside `28px` columns), monospace project/initiative slug chips (`10px`), and existing compact `10px` metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and inline milestone pills.
 
 ## Layout
 
 GanttSmart uses a full-viewport (`100dvh`) locked application shell: a fixed `52px` top header bar, an optional filter/breadcrumb strip above, and a single scrollable split-pane schedule container (`#gantt-export-target`) holding frozen left-side table columns (`ID`, `Issue`/`Item`, `Assignee`, `Status`, `Due`, plus optional `Start`, `Duration`, `Priority`, `Sub-issues`, `Blocked by`, `Blocks`) alongside the horizontally scrollable timeline grid.
 
 - **Row & Bar Rhythm:** Unified `44px` row height (`ROW_HEIGHT = 44`, matching `MILESTONE_ROW_HEIGHT = 44`), `28px` bar height (`BAR_HEIGHT = 28`), and `28px` default day column width (`DEFAULT_DAY_WIDTH = 28`).
-- **Narrow-Desktop Column Pinning:** On viewports `≤1215px` (such as `1024×900`), visible columns scale proportionally toward their minimums when all fit within `65%` of the viewport width (keeping an `ID` floor of `120px` in Workspace/Initiative views), falling back to `ID + Issue` pinned at `800px` and below.
+- **Narrow-Desktop Column Pinning:** On viewports `≤1215px` (such as `1024×900`), visible columns scale proportionally toward their minimums when all fit within `65%` of the viewport width (keeping a `120px` `ID` floor in Workspace/Initiative views and a `108px` `Start`/`Due` floor so compact display dates never clip), falling back to `ID + Issue` pinned at `800px` and below.
 - **Scale Virtualization:** Flat project schedules exceeding `60` rows window rendered `<tr>` rows with a `±15`-row overscan buffer and height-preserving spacer rows, automatically expanding synchronously for printing and PNG/PDF export.
 
 **The Viewport-Split Rule.** Frozen schedule columns may never consume more than `65%` (`MAX_FROZEN_WIDTH_RATIO`) of the viewport width; preserve horizontal timeline breathing room first and unpin trailing columns when budgets tighten.
@@ -175,7 +187,7 @@ Surface hierarchy relies primarily on tonal stepping (`#08090a` canvas → `#161
 ### Shadow Vocabulary
 - **Sticky Freeze Divider** (`box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.2)`): Separates the last frozen table column from scrolled timeline content.
 - **Gantt Bar Bevel** (`box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.18)`): Adds subtle tactile separation above timeline gridlines.
-- **Overlay & Modal Depth** (`box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.35), 0 8px 10px -6px rgba(0, 0, 0, 0.25)` with `backdrop-blur-sm` scrim): Elevates popovers, drawers, and modal dialogs above the dense grid.
+- **Overlay & Modal Depth** (`box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)` via `shadow-xl` with `backdrop-blur-sm` scrim): Elevates popovers, drawers, and modal dialogs above the dense grid.
 
 **The Hairline-First Rule.** Static layout containers separate via `1px` borders and subtle surface steps; never apply heavy drop shadows to table rows, headers, or inline cards at rest.
 
@@ -183,25 +195,26 @@ Surface hierarchy relies primarily on tonal stepping (`#08090a` canvas → `#161
 
 The geometric language is crisp and rectangular with restrained corner radii so rows, bars, and dense cells align cleanly without visual mushiness:
 - **Gantt Bars & Badges:** `4px` radius (`rounded-[4px]`), diagonal `135deg` two-stop state gradient, `50%` top specular sheen, and a `3px` right-edge resize indicator revealed on hover or row focus (`opacity: 0 → 1`).
-- **Buttons, Inputs & Filter Chips:** `6px` radius (`rounded-md`) on compact `28px`-tall controls; `8px` radius (`rounded-lg`) on modal and popover containers.
+- **Chips & Filter Toggles:** `5px` radius (`rounded-[5px]`) on active filter chips and toggle pills in `FilterBar`.
+- **Buttons & Inputs:** `6px` radius (`rounded-md`) on compact `28px`–`32px` controls; `8px` radius (`rounded-lg`) on modal and popover containers.
 - **Milestones & Status Indicators:** `45°`-rotated `10px`–`12px` diamond markers for milestones (`#f59e0b` explicit, hollow/dashed for derived `~` dates); `9999px` circles exclusively for user avatars, connection dots, and health status dots.
 
 ## Components
 
 ### Buttons
 - **Shape:** Subtle rectangular curve (`6px` radius) with `≥24×24px` minimum hit area.
-- **Primary:** Solid Linear Indigo (`#5e6ad2`) fill, `#ffffff` text, `6px 12px` padding; darkens to `#525ec9` on hover.
-- **Ghost / Header Action:** Transparent surface, `--color-text-secondary` text, `28px` height (`6px 10px` padding), `6px` gap between `14px` (`strokeWidth: 1.5`) Lucide icon and label; shifts to `--color-bg-hover` and `--color-text-primary` on hover.
+- **Primary:** Solid Linear Indigo (`#5e6ad2`) fill, `#ffffff` text, weight `500` (`font-medium`); standard inline/panel actions use `6px 12px` (`px-3 py-1.5`) or `4px 10px` (`px-2.5 py-1`) at `12px` (`text-xs`), while modal CTAs (`Onboarding`, `ErrorBoundary`) use `8px 16px`–`20px` at `14px` (`text-sm`). Darkens to `#525ec9` (`bg-accent-light`) on hover (or `opacity: 0.9` in Onboarding).
+- **Ghost / Header Action:** Transparent surface, `--color-text-secondary` text, `32px` height (`h-8`), `0 10px` padding (`px-2.5`), `12px` medium text (`text-xs font-medium`), `6px` gap between `14px` (`strokeWidth: 1.5`) Lucide icon and label; shifts to `--color-bg-hover` and `--color-text-primary` on hover.
 - **Hover / Focus:** `150ms ease` color/background transitions and `2px` `--color-accent` `:focus-visible` outline with `2px` offset.
 
 ### Chips
-- **Style:** `--color-bg-secondary` fill, `1px` `--color-border-primary` stroke, `4px` radius, `11px` semibold label (`4px 8px` padding).
-- **State:** Active filter chips carry a subtle `--color-accent/15` tint and `--color-accent` text; clear buttons provide a `24×24px` hit target.
+- **Active Filter Chip (`ActiveChip`):** `24px` height (`h-6`), `0 4px 0 8px` padding (`pl-2 pr-1`), `5px` radius (`rounded-[5px]`), `rgba(94, 106, 210, 0.1)` (`bg-accent/10`) fill, `1px solid rgba(94, 106, 210, 0.3)` (`border-accent/30`) border, `11px` medium (`font-medium`) `--color-accent` text, and a `24×24px` clear button.
+- **Toggle Chip (`FilterBar` toggles):** `28px` height (`h-7`), `0 10px` padding (`px-2.5`), `5px` radius (`rounded-[5px]`), `11px` medium text; neutral `--color-bg-card` / `--color-border-primary` at rest, shifting to tinted `--color-low` or `--color-cross-project` borders when active.
 
 ### Cards / Containers
 - **Corner Style:** `8px` radius (`rounded-lg`) for modal dialogs and floating popovers; square flush panels with `1px` left border for slide-over drawers.
 - **Background:** `--color-bg-card` (`#101114` dark / `#ffffff` light).
-- **Shadow Strategy:** `0 20px 25px -5px rgba(0, 0, 0, 0.35)` overlay elevation over a `rgba(0, 0, 0, 0.5)` blurred backdrop.
+- **Shadow Strategy:** `0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)` (`shadow-xl`) overlay elevation over a `rgba(0, 0, 0, 0.5)` blurred backdrop.
 - **Border:** `1px solid var(--color-border-secondary)`.
 - **Internal Padding:** `16px` header/body rhythm (`24px` for onboarding/empty states).
 
@@ -215,7 +228,7 @@ The geometric language is crisp and rectangular with restrained corner radii so 
 
 ### Gantt Schedule Bar & Table Row
 - **Schedule Row:** `44px` tall `<tr>` (`tabIndex={0}`), opaque sticky cells on the left, subtle `3%` accent hover tint (`4%` on focus-within), and `65%` child-cell opacity on completed (`Done`) rows restored to `100%` on hover/focus.
-- **Task Bar:** `28px` tall (`BAR_HEIGHT = 28`), `135deg` state gradient, `11px` bold white label, optional sub-issue progress fill, left/right dependency connection dots, and dashed border (never reduced-opacity text) on implicit-due or read-only external bars.
+- **Task Bar:** `28px` tall (`BAR_HEIGHT = 28`), `135deg` state gradient, `11px` semibold (`600`) white label, optional sub-issue progress fill, left/right dependency connection dots, and dashed border (never reduced-opacity text) on implicit-due or read-only external bars.
 
 ## Do's and Don'ts
 

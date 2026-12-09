@@ -96,11 +96,18 @@
       }
     },
     "typographyMeta": {
-      "headline": { "displayName": "Headline", "purpose": "App title, modal titles, and slide-over section headers." },
-      "body": { "displayName": "Body", "purpose": "Task titles, table cells, menus, and description copy." },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "App brand mark, modal titles, and slide-over section headers."
+      },
+      "body": { "displayName": "Body", "purpose": "Task titles, table cells, and detail descriptions." },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Header ghost buttons, compact primary buttons, and search inputs."
+      },
       "label": {
         "displayName": "Label",
-        "purpose": "Column headers, bar titles, filter chips, and day-ruler numbers."
+        "purpose": "Table column headers (`11px` uppercase bold) and bar labels (`11px` semibold)."
       },
       "mono": {
         "displayName": "Monospace",
@@ -120,8 +127,8 @@
       },
       {
         "name": "overlay-modal",
-        "value": "0 20px 25px -5px rgba(0, 0, 0, 0.35), 0 8px 10px -6px rgba(0, 0, 0, 0.25)",
-        "purpose": "Elevates dialogs, popovers, and drawers above the schedule grid."
+        "value": "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+        "purpose": "Elevates dialogs, popovers, and drawers (`shadow-xl`) above the schedule grid."
       }
     ],
     "motion": [
@@ -148,17 +155,17 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Primary confirmation and submit CTA in dialogs and onboarding.",
+      "description": "Primary confirmation and submit CTA in panels and dialogs.",
       "html": "<button type=\"button\" class=\"ds-btn-primary\">Save Changes</button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; min-height: 28px; border: 0; border-radius: 6px; background: var(--color-accent, #5e6ad2); color: #fff; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 0.15s ease, box-shadow 0.15s ease; } .ds-btn-primary:hover { background: var(--color-accent-light, #525ec9); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; min-height: 28px; border: 0; border-radius: 6px; background: var(--color-accent, #5e6ad2); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 0.15s ease, box-shadow 0.15s ease; } .ds-btn-primary:hover { background: var(--color-accent-light, #525ec9); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
     },
     {
       "name": "Ghost Header Button",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Compact 28px toolbar action with 14px 1.5-stroke Lucide icon and label.",
+      "description": "32px header toolbar action with 14px 1.5-stroke Lucide icon and 12px medium label.",
       "html": "<button type=\"button\" class=\"ds-btn-ghost\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16\"/><path d=\"M16 16h5v5\"/></svg><span>Sync</span></button>",
-      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary, #a1a7b3); font-size: 13px; font-weight: 500; cursor: pointer; transition: color 0.15s ease, background-color 0.15s ease; } .ds-btn-ghost:hover { background: var(--color-bg-hover, #1f2127); color: var(--color-text-primary, #f7f8f8); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary, #a1a7b3); font-size: 12px; font-weight: 500; cursor: pointer; transition: color 0.15s ease, background-color 0.15s ease; } .ds-btn-ghost:hover { background: var(--color-bg-hover, #1f2127); color: var(--color-text-primary, #f7f8f8); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 2px; }"
     },
     {
       "name": "Inline Search Input",
@@ -173,8 +180,8 @@
       "kind": "chip",
       "refersTo": "chip-filter",
       "description": "Active schedule filter indicator chip in FilterBar with 24x24px clear trigger.",
-      "html": "<span class=\"ds-chip\">Status: In Progress <button type=\"button\" class=\"ds-chip-clear\" aria-label=\"Clear status filter\"><svg width=\"10\" height=\"10\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></span>",
-      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 4px; border: 1px solid var(--color-border-primary, #22242a); background: var(--color-bg-secondary, #181a1f); color: var(--color-text-secondary, #a1a7b3); font-size: 11px; font-weight: 600; } .ds-chip-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 4px; background: transparent; color: var(--color-text-muted, #9ba1ae); cursor: pointer; } .ds-chip-clear:hover { background: var(--color-bg-hover, #1f2127); color: var(--color-text-primary, #f7f8f8); } .ds-chip-clear:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 1px; }"
+      "html": "<span class=\"ds-chip\">Status: In Progress <button type=\"button\" class=\"ds-chip-clear\" aria-label=\"Clear status filter\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--color-accent, #5e6ad2) 30%, transparent); background: color-mix(in srgb, var(--color-accent, #5e6ad2) 10%, transparent); color: var(--color-accent, #5e6ad2); font-size: 11px; font-weight: 500; } .ds-chip-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: -4px; border: 0; border-radius: 4px; background: transparent; color: var(--color-accent, #5e6ad2); cursor: pointer; } .ds-chip-clear:hover { background: color-mix(in srgb, var(--color-accent, #5e6ad2) 20%, transparent); } .ds-chip-clear:focus-visible { outline: 2px solid var(--color-accent, #5e6ad2); outline-offset: 1px; }"
     },
     {
       "name": "Gantt Schedule Bar",
@@ -188,9 +195,9 @@
       "name": "Modal / Slide-Over Surface",
       "kind": "card",
       "refersTo": "dialog-card",
-      "description": "Elevated 8px-radius dialog surface with 1px secondary border and overlay shadow.",
+      "description": "Elevated 8px-radius dialog surface with 1px secondary border and shadow-xl overlay depth.",
       "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Days Off</div><p class=\"ds-card-body\">Shared team closures and personal time off skip workday calculations.</p></div>",
-      "css": ".ds-card { max-width: 360px; padding: 16px; border-radius: 8px; border: 1px solid var(--color-border-secondary, #2e313a); background: var(--color-bg-card, #101114); color: var(--color-text-primary, #f7f8f8); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.35), 0 8px 10px -6px rgba(0,0,0,0.25); } .ds-card-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; } .ds-card-body { font-size: 13px; color: var(--color-text-secondary, #a1a7b3); margin: 0; }"
+      "css": ".ds-card { max-width: 360px; padding: 16px; border-radius: 8px; border: 1px solid var(--color-border-secondary, #2e313a); background: var(--color-bg-card, #101114); color: var(--color-text-primary, #f7f8f8); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1); } .ds-card-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; } .ds-card-body { font-size: 13px; color: var(--color-text-secondary, #a1a7b3); margin: 0; }"
     }
   ],
   "narrative": {
@@ -215,7 +222,7 @@
       },
       {
         "name": "The 11px Readability Floor Rule",
-        "body": "Interactive labels, dialog section headers, issue IDs, and bar titles stay at `11px` or larger; sub-`11px` sizing (`9.5px`–`10px`) is permitted only for day-ruler weekday sub-labels inside `28px` columns and monospace project/initiative slug badges.",
+        "body": "New interactive labels, issue IDs, dialog section headers, and bar titles target an `11px` minimum; sub-`11px` sizing is scoped strictly to day-ruler weekday sub-labels (`9.5px` inside `28px` columns), monospace project/initiative slug chips (`10px`), and existing compact `10px` metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and inline milestone pills.",
         "section": "typography"
       },
       {
