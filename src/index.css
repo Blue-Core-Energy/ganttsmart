@@ -6,6 +6,17 @@
   color-scheme: dark;
 }
 
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
+[role='dialog'],
+[role='dialog'] .overflow-y-auto {
+  overscroll-behavior: contain;
+}
+
 /* ---- Theme tokens — dark default via @media not print; light & print share the 24 shared tokens below ---- */
 @theme {
   --color-bg-primary: #08090a;
