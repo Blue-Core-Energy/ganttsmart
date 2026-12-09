@@ -122,6 +122,14 @@ export default memo(function Header({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        requestAnimationFrame(() => {
+          if (accountRef.current && !accountRef.current.contains(document.activeElement)) {
+            closeAccountMenu();
+          }
+        });
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
