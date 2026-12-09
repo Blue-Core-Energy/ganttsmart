@@ -379,7 +379,14 @@ test.describe('GanttSmart GCP app', () => {
 
     // Inline schedule the unassigned milestone
     const msRow = page.locator('[data-unscheduled-milestone="ms-unassigned"]');
-    await msRow.locator('input[type="date"]').fill(scheduleTargetDate);
+    await msRow.getByRole('button', { name: 'Target date for Unassigned Milestone' }).click();
+    const popover = page.locator('[data-popover="due-date"][data-popover-task="ms-unassigned"]');
+    await expect(popover).toBeVisible();
+    const targetDayBtn = popover.locator(`[data-day="${scheduleTargetDate}"] button`);
+    if ((await targetDayBtn.count()) === 0) {
+      await popover.getByRole('button', { name: /next month/i }).click();
+    }
+    await targetDayBtn.click();
     await msRow.getByRole('button', { name: 'Schedule' }).click();
 
     await expect
