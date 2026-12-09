@@ -82,10 +82,10 @@
     --color-state-done: #15803d;
     --color-state-overdue: #ef4444;
     --color-state-overdue-dark: #b91c1c;
-    --color-state-in-progress: #2563eb;
+    --color-state-in-progress: #3062e0;
     --color-state-late-start: #b45309;
     --color-state-late-start-dark: #92400e;
-    --color-state-not-started: #52525b;
+    --color-state-not-started: #686873;
   }
 }
 

@@ -238,7 +238,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
     const lightColours = await chartColours();
     expect(darkColours.priority).toBe('rgb(249, 115, 22)'); // --color-high, dark theme
-    expect(lightColours.priority).toBe('rgb(234, 88, 12)'); // --color-high, light theme
+    expect(lightColours.priority).toBe('rgb(194, 65, 12)'); // --color-high, light theme
     expect(lightColours.bar).not.toBe(darkColours.bar);
 
     expect(errors).toEqual([]);
@@ -998,7 +998,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // Done wins over a missed due date; overdue wins over being in progress
     await expect(bar('ENG-300')).toHaveClass(/\bbar-done\b/);
-    expect(await bar('ENG-300').evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('rgb(34, 197, 94)');
+    expect(await bar('ENG-300').evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('rgb(21, 128, 61)');
     await expect(bar('ENG-301')).toHaveClass(/\bbar-overdue\b/);
     await expect(bar('ENG-302')).toHaveClass(/\bbar-in-progress\b/);
     await expect(bar('ENG-303')).toHaveClass(/\bbar-late-start\b/);
@@ -1018,9 +1018,9 @@ test.describe('GanttSmart GCP app', () => {
       }),
     );
     expect(backgrounds[0]).toContain('rgb(239, 68, 68)'); // overdue red
-    expect(backgrounds[1]).toContain('rgb(59, 130, 246)'); // in-progress blue
-    expect(backgrounds[2]).toContain('rgb(245, 158, 11)'); // late-start amber
-    expect(backgrounds[3]).toContain('rgb(161, 161, 170)'); // not-started grey
+    expect(backgrounds[1]).toContain('rgb(48, 98, 224)'); // in-progress blue
+    expect(backgrounds[2]).toContain('rgb(180, 83, 9)'); // late-start amber
+    expect(backgrounds[3]).toContain('rgb(104, 104, 115)'); // not-started grey
     expect(new Set(backgrounds).size).toBe(4);
     // ...and the in-progress blue stays clear of the accent purple used for selection
     expect(backgrounds[1]).not.toContain('rgb(94, 106, 210)');
