@@ -1537,8 +1537,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
 
 describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () => {
   it('deletes selected arrow on Delete/Backspace (ignoring inputs) and snaps/tints connection-drag preview without clobbering ring-2 ring-accent', async () => {
-    const prevElementFromPointDesc = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       cb(0);
@@ -1634,9 +1632,6 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       if (!body || !barA || !barB || !barC) return;
 
       body.getBoundingClientRect = () => rectFor(0, 1200, 0, 400);
-      barA.getBoundingClientRect = () => rectFor(300, 380, 100, 124);
-      barB.getBoundingClientRect = () => rectFor(440, 520, 144, 168);
-      barC.getBoundingClientRect = () => rectFor(600, 680, 188, 212);
 
       // Re-trigger arrow measurement after stubbing DOM rects
       await act(async () => {
@@ -1656,24 +1651,32 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       expect(barA.className).toContain('ring-accent');
 
       // 2. Drag connection dot from ENG-2 ("blocks") over ENG-1 (creates cycle ENG-2 -> ENG-1) and verify red tint + snapping,
-      // then move to ENG-3 (valid) and empty space, verifying barA keeps its React-managed ring-2 ring-accent!
+      // then move to ENG-3 (valid) and verify barA keeps its React-managed ring-2 ring-accent!
       const dotBBlocks = host.querySelector<HTMLElement>('[data-task-id="ENG-2"] [data-connect-dot="blocks"]');
       expect(dotBBlocks).not.toBeNull();
       if (!dotBBlocks) return;
 
-      let hoveredEl: Element | null = null;
-      document.elementFromPoint = () => hoveredEl;
+      // Derive model coordinates of barA and barC from fixed columns + bar wrapper style.left + row slot Y
+      const fixedCols = Array.from(host.querySelectorAll<HTMLTableCellElement>('thead th[data-column-key]')).reduce(
+        (sum, th) => sum + (parseFloat(th.style.width) || 0),
+        0,
+      );
+      const barALeft = fixedCols + parseFloat(barA.parentElement?.style.left ?? '0');
+      const barACenterY = MILESTONE_ROW_HEIGHT + 0 * ROW_HEIGHT + ROW_HEIGHT / 2;
+      const barCLeft = fixedCols + parseFloat(barC.parentElement?.style.left ?? '0');
+      const barCCenterY = MILESTONE_ROW_HEIGHT + 2 * ROW_HEIGHT + ROW_HEIGHT / 2;
 
       await act(async () => {
         await Promise.resolve();
-        dotBBlocks.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 524, clientY: 156 }));
+        dotBBlocks.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 524, clientY: 104 }));
       });
 
-      // Move over barA -> cycle (red) + snapped endpoint to barA.left (300)
-      hoveredEl = barA;
+      // Move over barA -> cycle (red) + snapped endpoint to barA.left
       await act(async () => {
         await Promise.resolve();
-        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 340, clientY: 112 }));
+        document.dispatchEvent(
+          new MouseEvent('mousemove', { bubbles: true, clientX: barALeft + 20, clientY: barACenterY }),
+        );
       });
 
       const previewPath = host.querySelector<SVGPathElement>('svg.z-\\[4\\] path:first-of-type');
@@ -1687,16 +1690,17 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       expect(barA.getAttribute('data-connect-cycle')).toBe('true');
       expect(barA.className).toContain('ring-urgent');
 
-      // Head tip snapped 3px short of barA left edge (300 - 3 = 297), centered at barA y (112)
+      // Head tip snapped 3px short of barA left edge, centered at barA y
       const headCoords = (previewHead.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
-      expect(headCoords[2]).toBe(297);
-      expect(headCoords[3]).toBe(112);
+      expect(headCoords[2]).toBe(barALeft - 3);
+      expect(headCoords[3]).toBe(barACenterY);
 
-      // Move over barC -> valid (accent) + snapped endpoint to barC.left (600) + barA keeps ring-2 ring-accent!
-      hoveredEl = barC;
+      // Move over barC -> valid (accent) + snapped endpoint to barC.left + barA keeps ring-2 ring-accent!
       await act(async () => {
         await Promise.resolve();
-        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 640, clientY: 200 }));
+        document.dispatchEvent(
+          new MouseEvent('mousemove', { bubbles: true, clientX: barCLeft + 20, clientY: barCCenterY }),
+        );
       });
       expect(previewPath.getAttribute('data-connect-cycle')).toBeNull();
       expect(previewPath.style.stroke).toBe('var(--color-accent)');
@@ -1705,14 +1709,15 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       expect(barC.className).toContain('ring-2');
       expect(barC.className).toContain('ring-accent');
       const headCoordsC = (previewHead.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
-      expect(headCoordsC[2]).toBe(597);
-      expect(headCoordsC[3]).toBe(200);
+      expect(headCoordsC[2]).toBe(barCLeft - 3);
+      expect(headCoordsC[3]).toBe(barCCenterY);
 
       // Cancel drag with Escape -> capture listener stops propagation so selectedArrow and barA's ring-2 ring-accent stay intact!
       await act(async () => {
         await Promise.resolve();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       });
+      expect(host.querySelector('svg[data-connect-preview]')).toBeNull();
       expect(barA.className).toContain('ring-2');
       expect(barA.className).toContain('ring-accent');
       expect(host.querySelector('path[data-arrow-source="ENG-1"][data-selected="true"]')).not.toBeNull();
@@ -1734,9 +1739,6 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       expect(onRemoveRelation).toHaveBeenCalledTimes(1);
       expect(onRemoveRelation).toHaveBeenCalledWith('ENG-1', 'ENG-2');
     } finally {
-      if (prevElementFromPointDesc) {
-        Object.defineProperty(document, 'elementFromPoint', prevElementFromPointDesc);
-      }
       await act(async () => {
         await Promise.resolve();
         root.unmount();
@@ -2605,7 +2607,6 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
         disconnect = vi.fn();
       },
     );
-    document.elementFromPoint = vi.fn(() => null);
 
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -2638,6 +2639,7 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
         dot.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 50 }));
         await Promise.resolve();
       });
+      expect(document.body.style.cursor).toBe('crosshair');
 
       // Start a second connect drag while the first is still active
       await act(async () => {
@@ -2646,15 +2648,20 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
         await Promise.resolve();
       });
 
-      const previewSvg = host.querySelector<SVGSVGElement>('svg[aria-hidden="true"]');
+      const previewSvg = host.querySelector<SVGSVGElement>('svg[data-connect-preview]');
+      expect(previewSvg).not.toBeNull();
       const paths = previewSvg ? Array.from(previewSvg.querySelectorAll('path')) : [];
-      expect(previewSvg?.style.display).not.toBe('none');
+      expect(paths).toHaveLength(2);
       expect(paths[0]?.getAttribute('d')).toBeTruthy();
+      expect(paths[1]?.getAttribute('d')).toBeTruthy();
 
       await act(async () => {
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 220, clientY: 80 }));
         await Promise.resolve();
       });
+
+      expect(host.querySelector('svg[data-connect-preview]')).toBeNull();
+      expect(document.body.style.cursor).toBe('');
     } finally {
       await act(async () => {
         await Promise.resolve();
