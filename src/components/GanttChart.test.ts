@@ -2977,7 +2977,9 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       const idTh1024 = host.querySelector<HTMLElement>('th[data-column-key="id"]');
       const taskTh1024 = host.querySelector<HTMLElement>('th[data-column-key="task"]');
       const assigneeTh1024 = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      const dueTh1024 = host.querySelector<HTMLElement>('th[data-column-key="due"]');
       expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(120);
+      expect(Number.parseInt(dueTh1024?.style.width ?? '0', 10)).toBe(108);
       expect(idTh1024?.getAttribute('data-frozen')).toBe('true');
       expect(assigneeTh1024?.getAttribute('data-frozen')).toBe('true');
 

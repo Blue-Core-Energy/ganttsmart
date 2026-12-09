@@ -68,7 +68,7 @@ None. All 17 objective findings (`F-01`–`F-17`) landed cleanly and passed unit
 
 ## Deferred Items & Cross-References
 
-- **Subjective / Out-of-Scope UX Proposals (`ux/proposals.md`):** `S-01` through `S-07` (timeline ruler density, 1024px column presets, keyboard bar-nudging, >50-row virtualization, copy/emoji polish, `PRODUCT.md`/`DESIGN.md` authoring).
+- **Subjective / Out-of-Scope UX Proposals (`ux/proposals.md`):** `S-01` through `S-07` subsequently implemented across follow-up PRs `#178` (`S-03`), `#179` (`S-05`), `#180` (`S-04` bar edge stripe & review follow-ups), `#184` (`S-01`, `S-02`, `S-04` row virtualization, `S-06`), and `S-07` (`PRODUCT.md`, `DESIGN.md`, `.impeccable/`, and refreshed `ux/shots/`).
 - **Closed Pre-Audit Issues Cross-Checked:**
   - `IT-249` (*Modal focus trapping & Escape phase*, Duplicate of `IT-216`): `ModalDialog` focus trap confirmed intact; remaining drawer gap in `SlideOverShell` resolved in `F-04`.
   - `IT-252` (*ColumnFilterPopover range DayPicker focus ring*, Duplicate of `IT-222`): `DAY_PICKER_RANGE_CLASSNAMES` focus ring confirmed intact; remaining prev/next button target size resolved in `F-08`.

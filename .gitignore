@@ -15,5 +15,9 @@ playwright/.cache
 .codex/
 skills-lock.json
 /audit/
+.impeccable/config.local.json
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
 *.py
 supabase/
