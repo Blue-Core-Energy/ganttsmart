@@ -61,6 +61,7 @@ import {
   loadColumnWidths,
   loadVisibleColumns,
   MAX_COLUMN_WIDTH,
+  MAX_FROZEN_WIDTH_RATIO,
   normalizeVisibleColumns,
   reconcileFiltersWithVisibleColumns,
   saveColumnWidths,
@@ -251,6 +252,9 @@ function ResizeHandle({
 
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_UNSCHEDULED_GROUPS: ReturnType<typeof buildUnscheduledProjectGroups> = [];
+const ROW_VIRTUALIZATION_THRESHOLD = 60;
+const ROW_VIRTUALIZATION_OVERSCAN = 15;
+const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 900;
 
 export default function GanttChart({
   tasks,
@@ -361,12 +365,35 @@ export default function GanttChart({
   const visibleColumns = selectedColumns;
   const colWidths = savedColWidths;
 
+  const effectiveColWidths = useMemo(() => {
+    if (viewportWidth <= 0 || viewportWidth > 1150) return colWidths;
+    const rawTotal = totalColumnWidth(visibleColumns, colWidths);
+    const targetMax = Math.floor(viewportWidth * MAX_FROZEN_WIDTH_RATIO);
+    if (rawTotal <= targetMax) return colWidths;
+
+    let totalSlack = 0;
+    for (const key of visibleColumns) {
+      totalSlack += Math.max(0, colWidths[key] - getColumnDef(key).minWidth);
+    }
+    if (totalSlack <= 0) return colWidths;
+
+    const excess = rawTotal - targetMax;
+    const keepSlackRatio = Math.max(0, (totalSlack - excess) / totalSlack);
+    const scaled: ColumnWidths = { ...colWidths };
+    for (const key of visibleColumns) {
+      const minW = getColumnDef(key).minWidth;
+      const slack = Math.max(0, colWidths[key] - minW);
+      scaled[key] = Math.max(minW, Math.floor(minW + slack * keepSlackRatio));
+    }
+    return scaled;
+  }, [viewportWidth, visibleColumns, colWidths]);
+
   const stickyColumnInfo = useMemo(
     () =>
-      computeStickyColumnOffsets(visibleColumns, colWidths, {
+      computeStickyColumnOffsets(visibleColumns, effectiveColWidths, {
         viewportWidth,
       }),
-    [visibleColumns, colWidths, viewportWidth],
+    [visibleColumns, effectiveColWidths, viewportWidth],
   );
 
   const ganttRef = useRef<HTMLDivElement>(null);
@@ -1094,7 +1121,7 @@ export default function GanttChart({
 
     const dataDays = daysBetween(chartStart, chartEnd);
 
-    const fixedCols = totalColumnWidth(visibleColumns, colWidths);
+    const fixedCols = totalColumnWidth(visibleColumns, effectiveColWidths);
     const targetViewportWidth =
       viewportWidth > 0 ? viewportWidth : typeof window !== 'undefined' ? window.innerWidth : 1200;
     const minDaysToFill = Math.ceil(Math.max(targetViewportWidth - fixedCols, 0) / dayWidth);
@@ -1130,7 +1157,7 @@ export default function GanttChart({
     projectGroups,
     today,
     visibleColumns,
-    colWidths,
+    effectiveColWidths,
     dayWidth,
     dateFrom,
     dateTo,
@@ -1402,7 +1429,7 @@ export default function GanttChart({
     [milestoneDrag, dayWidth, isMultiYear, today],
   );
 
-  const fixedColsWidth = totalColumnWidth(visibleColumns, colWidths);
+  const fixedColsWidth = totalColumnWidth(visibleColumns, effectiveColWidths);
   geometryRef.current = { dayWidth, fixedColsWidth, chartStartMs: chartStart.getTime() };
 
   // Model-driven bar coordinates, cumulative row heights, and per-row obstacle rects for dependency arrows
@@ -1611,6 +1638,82 @@ export default function GanttChart({
       maxScrollLeft,
     });
   }, [dayWidth, chartStart, fixedColsWidth, totalDays]);
+
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onBeforePrint = () => {
+      setIsPrinting(true);
+    };
+    const onAfterPrint = () => {
+      setIsPrinting(false);
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
+
+  const shouldVirtualizeRows =
+    isProjectScope && !isGroupedByProject && unifiedRows.length > ROW_VIRTUALIZATION_THRESHOLD && !isPrinting;
+  const trackVirtualScroll = shouldVirtualizeRows && !loading && !error;
+  const [virtualViewport, setVirtualViewport] = useState({ scrollTop: 0, clientHeight: 0, rowsTop: 0 });
+
+  useEffect(() => {
+    if (!trackVirtualScroll) return;
+    const el = ganttRef.current;
+    if (!el) return;
+
+    const syncViewport = () => {
+      const unscheduledEl = el.querySelector<HTMLElement>('[data-testid="unscheduled-section"]');
+      const unscheduledHeight = unscheduledEl ? unscheduledEl.getBoundingClientRect().height : 0;
+      const nextRowsTop = unscheduledHeight + headerHeight + MILESTONE_ROW_HEIGHT;
+      const nextScrollTop = el.scrollTop;
+      const nextClientHeight = el.clientHeight;
+      setVirtualViewport((prev) =>
+        Math.floor(prev.scrollTop / ROW_HEIGHT) === Math.floor(nextScrollTop / ROW_HEIGHT) &&
+        prev.clientHeight === nextClientHeight &&
+        prev.rowsTop === nextRowsTop
+          ? prev
+          : { scrollTop: nextScrollTop, clientHeight: nextClientHeight, rowsTop: nextRowsTop },
+      );
+    };
+
+    syncViewport();
+    el.addEventListener('scroll', syncViewport, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncViewport) : null;
+    ro?.observe(el);
+    if (innerRef.current) ro?.observe(innerRef.current);
+
+    return () => {
+      el.removeEventListener('scroll', syncViewport);
+      ro?.disconnect();
+    };
+  }, [trackVirtualScroll, headerHeight]);
+
+  const { startIdx, endIdx, topPadPx, bottomPadPx } = useMemo(() => {
+    if (!shouldVirtualizeRows) {
+      return { startIdx: 0, endIdx: unifiedRows.length, topPadPx: 0, bottomPadPx: 0 };
+    }
+    const effectiveHeight =
+      virtualViewport.clientHeight > 0 ? virtualViewport.clientHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT;
+    const rowsTop = virtualViewport.rowsTop > 0 ? virtualViewport.rowsTop : headerHeight + MILESTONE_ROW_HEIGHT;
+    const visibleTop = Math.max(0, virtualViewport.scrollTop - rowsTop);
+    const visibleBottom = Math.max(0, virtualViewport.scrollTop + effectiveHeight - rowsTop);
+    const rawStart = Math.floor(visibleTop / ROW_HEIGHT);
+    const rawEnd = Math.ceil(visibleBottom / ROW_HEIGHT);
+    const start = Math.min(unifiedRows.length, Math.max(0, rawStart - ROW_VIRTUALIZATION_OVERSCAN));
+    const end = Math.min(unifiedRows.length, Math.max(start, rawEnd + ROW_VIRTUALIZATION_OVERSCAN));
+    return {
+      startIdx: start,
+      endIdx: end,
+      topPadPx: start * ROW_HEIGHT,
+      bottomPadPx: (unifiedRows.length - end) * ROW_HEIGHT,
+    };
+  }, [shouldVirtualizeRows, unifiedRows.length, virtualViewport, headerHeight]);
 
   // Early returns — after all hooks
   if (loading) {
@@ -1891,7 +1994,7 @@ export default function GanttChart({
         dayWidth={dayWidth}
         timeScale={timeScale}
         visibleColumns={visibleColumns}
-        colWidths={colWidths}
+        colWidths={effectiveColWidths}
         stickyOffsets={stickyColumnInfo.offsets}
         lastFrozenColumn={stickyColumnInfo.lastFrozenKey}
         onRescheduleRow={onRescheduleRow}
@@ -1977,9 +2080,9 @@ export default function GanttChart({
                   isFirstCol ? 'border-l-2 border-l-transparent' : ''
                 } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
                 style={{
-                  width: colWidths[key],
-                  minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
-                  maxWidth: colWidths[key],
+                  width: effectiveColWidths[key],
+                  minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
+                  maxWidth: effectiveColWidths[key],
                   left: isSticky ? stickyLeft : undefined,
                   height: MILESTONE_ROW_HEIGHT,
                 }}
@@ -2216,9 +2319,9 @@ export default function GanttChart({
                       isSticky ? 'sticky top-0 z-[10]' : 'sticky top-0 z-[9]'
                     } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
                     style={{
-                      width: colWidths[key],
-                      minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
-                      maxWidth: colWidths[key],
+                      width: effectiveColWidths[key],
+                      minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
+                      maxWidth: effectiveColWidths[key],
                       left: isSticky ? stickyLeft : undefined,
                     }}
                     onContextMenu={togglePickerFromContextMenu}
@@ -2364,7 +2467,7 @@ export default function GanttChart({
                         <div
                           key={i}
                           data-header-current={d.isCurrent ? 'true' : undefined}
-                          className={`text-[10px] text-center py-1.5 shrink-0 border-r border-border-primary/60 overflow-hidden whitespace-nowrap ${
+                          className={`text-[11px] text-center py-1.5 shrink-0 border-r border-border-primary/60 overflow-hidden whitespace-nowrap ${
                             d.isCurrent
                               ? 'text-accent-text font-bold bg-accent/[0.08]'
                               : d.isWeekend
@@ -2380,7 +2483,7 @@ export default function GanttChart({
                           <div className="leading-none">{d.label}</div>
                           {d.sub !== undefined && (
                             <div
-                              className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent-text' : 'text-text-muted'}`}
+                              className={`text-[9.5px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent-text' : 'text-text-muted'}`}
                             >
                               {d.sub}
                             </div>
@@ -2426,9 +2529,9 @@ export default function GanttChart({
                           isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
                         }`}
                         style={{
-                          width: colWidths[key],
-                          minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
-                          maxWidth: colWidths[key],
+                          width: effectiveColWidths[key],
+                          minWidth: Math.min(getColumnDef(key).minWidth, effectiveColWidths[key]),
+                          maxWidth: effectiveColWidths[key],
                           left: isSticky ? stickyLeft : undefined,
                           top: headerHeight,
                           height: MILESTONE_ROW_HEIGHT,
@@ -2486,7 +2589,23 @@ export default function GanttChart({
                     </div>
                   </td>
                 </tr>
-                {unifiedRows.map(renderUnifiedRow)}
+                {topPadPx > 0 && (
+                  <tr aria-hidden="true" data-virtual-spacer="top">
+                    <td
+                      colSpan={visibleColumns.length + 1}
+                      style={{ height: topPadPx, padding: 0, border: 0, lineHeight: 0, fontSize: 0 }}
+                    />
+                  </tr>
+                )}
+                {(shouldVirtualizeRows ? unifiedRows.slice(startIdx, endIdx) : unifiedRows).map(renderUnifiedRow)}
+                {bottomPadPx > 0 && (
+                  <tr aria-hidden="true" data-virtual-spacer="bottom">
+                    <td
+                      colSpan={visibleColumns.length + 1}
+                      style={{ height: bottomPadPx, padding: 0, border: 0, lineHeight: 0, fontSize: 0 }}
+                    />
+                  </tr>
+                )}
               </>
             ) : (
               projectGroups.map((group) => {

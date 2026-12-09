@@ -930,7 +930,7 @@ const GanttRow = memo(function GanttRow({
               ? 'Off track'
               : undefined;
       const badge = (
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-accent/12 text-accent border border-accent/25 shrink-0">
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tracking-[0.02em] px-1 py-0.5 rounded bg-accent/12 text-accent border border-accent/25 shrink-0">
           {healthDotClass && (
             <span
               data-health-dot={item.health}
@@ -961,7 +961,7 @@ const GanttRow = memo(function GanttRow({
 
     if (item.kind === 'project') {
       const badge = (
-        <span className="inline-flex items-center font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-bg-hover text-text-secondary border border-border-secondary shrink-0">
+        <span className="inline-flex items-center font-mono text-[11px] font-semibold tracking-[0.02em] px-1 py-0.5 rounded bg-bg-hover text-text-secondary border border-border-secondary shrink-0">
           {item.id || 'PROJ'}
         </span>
       );
@@ -987,7 +987,7 @@ const GanttRow = memo(function GanttRow({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className={`font-mono text-[10px] tracking-[0.03em] hover:text-accent hover:underline shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+        className={`font-mono text-[11px] tracking-[0.03em] hover:text-accent hover:underline shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -996,7 +996,7 @@ const GanttRow = memo(function GanttRow({
       </a>
     ) : (
       <span
-        className={`font-mono text-[10px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+        className={`font-mono text-[11px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
       >
         {item.id}
       </span>
@@ -1944,7 +1944,7 @@ const GanttRow = memo(function GanttRow({
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 data-connect-cycle={connectHighlight === 'cycle' ? 'true' : undefined}
-                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
+                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[11px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
                   connectHighlight === 'cycle'
                     ? 'ring-2 ring-urgent ring-offset-1 ring-offset-bg-card brightness-105 shadow-lg'
                     : connectHighlight === 'valid' || isHighlighted

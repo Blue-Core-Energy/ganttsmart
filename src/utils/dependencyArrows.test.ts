@@ -155,7 +155,7 @@ describe('buildArrowPath', () => {
     // Compact gutter gap (dx = 18 < 22): exits +10 (to 110), steps 4px in divider (to 106), enters +12 (to 118)
     const compactGap = buildArrowPath({ fromX: 100, fromY: 50, toX: 118, toY: 94 });
     // Horizontal gutter run length = 4px => radius clamped to 4 / 2 = 2px
-    expect(compactGap).toContain('Q 110 70, 108 70 Q 106 70, 106 72');
+    expect(compactGap).toContain('Q 110 72, 108 72 Q 106 72, 106 74');
   });
 
   it('routes around through the row-divider lane beside the source row when the target starts first', () => {
@@ -193,9 +193,9 @@ describe('buildArrowPath', () => {
       buildArrowPath({ fromX: 100, fromY: 50, toX: 100 + ARROW_DIRECT_MIN_GAP, toY: 90 }, { cornerRadius: 0 }),
     ).toBe('M 100 50 H 110 V 90 H 122');
 
-    // At dx = 21 (just below 22): compact gutter step through row divider (y = 70), no edge hugging
+    // At dx = 21 (just below 22): compact gutter step through row divider (y = 72), no edge hugging
     expect(buildArrowPath({ fromX: 100, fromY: 50, toX: 121, toY: 90 }, { cornerRadius: 0 })).toBe(
-      'M 100 50 H 110 V 70 H 109 V 90 H 121',
+      'M 100 50 H 110 V 72 H 109 V 90 H 121',
     );
 
     // 12 <= dx < 22 clearance: previously hugged source edge (toX - 12 near fromX); now always clears EXIT_STUB and ENTRY_STUB
