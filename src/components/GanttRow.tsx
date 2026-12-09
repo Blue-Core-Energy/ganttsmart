@@ -1194,7 +1194,7 @@ const GanttRow = memo(function GanttRow({
               }}
               className={`w-full flex items-center gap-2 text-[11.5px] min-w-0 text-left cursor-pointer outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent rounded ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
             >
-              <Avatar name={item.assignee} size="sm" />
+              <Avatar name={item.assignee} size="sm" as="span" omitTitle />
               <span className="truncate">{item.assignee}</span>
             </button>
             {menu === 'assignee' && (
@@ -1290,7 +1290,7 @@ const GanttRow = memo(function GanttRow({
             formattedStart
           )
         ) : (
-          <span className="text-text-muted">—</span>
+          <span className={isDone ? 'text-text-primary' : 'text-text-muted'}>—</span>
         );
         if (canDragStart) {
           return (
@@ -1300,6 +1300,7 @@ const GanttRow = memo(function GanttRow({
               value={item.startDate}
               title={startTitle}
               tooltip={implicitStartTooltip}
+              color={isDone ? 'var(--color-text-primary)' : undefined}
               maxDate={item.due || undefined}
               onClear={
                 hasStartDate && !item.isStartImplicit
@@ -1323,7 +1324,7 @@ const GanttRow = memo(function GanttRow({
             {(tipProps) => (
               <span
                 data-start-cell={cellAttrId}
-                className="text-[11.5px] font-mono tabular-nums text-text-secondary whitespace-nowrap"
+                className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
                 title={implicitStartTooltip ? undefined : startTitle}
                 {...tipProps}
               >
@@ -1350,7 +1351,7 @@ const GanttRow = memo(function GanttRow({
               : 'Estimated from child dates because no explicit target date is set in Linear.'
             : undefined;
         const dueLabel = !hasRealDue ? (
-          <span className="text-text-muted">—</span>
+          <span className={isDone ? 'text-text-primary' : 'text-text-muted'}>—</span>
         ) : item.isDueImplicit ? (
           <span className="italic">~{formattedDue}</span>
         ) : (
@@ -1397,7 +1398,10 @@ const GanttRow = memo(function GanttRow({
       case 'duration': {
         if (item.isUnscheduledExternal || !hasDueDate || item.isDuePlaceholder) {
           return (
-            <span data-duration-cell={cellAttrId} className="text-[11.5px] text-text-muted">
+            <span
+              data-duration-cell={cellAttrId}
+              className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+            >
               —
             </span>
           );
@@ -1469,7 +1473,7 @@ const GanttRow = memo(function GanttRow({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
                     }}
-                    className="-mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums text-text-secondary whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className={`-mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
                   >
                     {workdays ?? 0}d
                   </button>
@@ -1482,7 +1486,7 @@ const GanttRow = memo(function GanttRow({
               {(tipProps) => (
                 <span
                   data-duration-cell={cellAttrId}
-                  className="text-[11.5px] font-mono tabular-nums text-text-secondary whitespace-nowrap"
+                  className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
                   {...tipProps}
                 >
                   {workdays ?? 0}d
@@ -1498,6 +1502,7 @@ const GanttRow = memo(function GanttRow({
               kind="start"
               cellAttr="duration"
               value={null}
+              color={isDone ? 'var(--color-text-primary)' : undefined}
               title="No start date — click to set start date and calculate duration"
               maxDate={item.due}
               onChange={(iso) => {
@@ -1506,14 +1511,14 @@ const GanttRow = memo(function GanttRow({
                 void triggerRescheduleStart(iso);
               }}
             >
-              <span className="text-text-muted">—</span>
+              <span className={isDone ? 'text-text-primary' : 'text-text-muted'}>—</span>
             </SingleDatePicker>
           );
         }
         return (
           <span
             data-duration-cell={cellAttrId}
-            className="text-[11.5px] font-mono tabular-nums text-text-muted whitespace-nowrap"
+            className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
             title="No start date"
           >
             —
@@ -1586,7 +1591,9 @@ const GanttRow = memo(function GanttRow({
             className="flex items-center gap-1.5 min-w-0"
             title={`${item.completedChildren} of ${item.totalChildren} subtasks complete`}
           >
-            <span className="text-[11px] font-mono tabular-nums text-text-secondary shrink-0">
+            <span
+              className={`text-[11px] font-mono tabular-nums shrink-0 ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
+            >
               {item.completedChildren}/{item.totalChildren}
             </span>
             <span className="h-1 flex-1 min-w-[16px] rounded-full bg-bg-hover overflow-hidden">
@@ -1594,7 +1601,7 @@ const GanttRow = memo(function GanttRow({
             </span>
           </div>
         ) : (
-          <span className="text-[11.5px] text-text-muted">—</span>
+          <span className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>—</span>
         );
 
       case 'blockedBy':
@@ -1604,7 +1611,7 @@ const GanttRow = memo(function GanttRow({
         if (!isIssueRow) {
           return (
             <div {...cellAttr} className="flex items-center min-w-0">
-              <span className="text-[11.5px] text-text-muted">—</span>
+              <span className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>—</span>
             </div>
           );
         }
@@ -1628,15 +1635,21 @@ const GanttRow = memo(function GanttRow({
 
         const depContent =
           ids.length === 0 ? (
-            <span className="text-[11.5px] text-text-muted">—</span>
+            <span className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>—</span>
           ) : (
             <span className="block truncate font-mono text-[11.5px]">
               {ids.map((id, idx) => {
                 const isViolated = isBlockedBy && (depViolationSet?.has(id) ?? false);
                 return (
                   <Fragment key={id}>
-                    {idx > 0 && <span className="text-text-muted">, </span>}
-                    <span className={isViolated ? 'text-high font-medium' : 'text-text-secondary'}>{id}</span>
+                    {idx > 0 && <span className={isDone ? 'text-text-primary' : 'text-text-muted'}>, </span>}
+                    <span
+                      className={
+                        isViolated ? 'text-high font-medium' : isDone ? 'text-text-primary' : 'text-text-secondary'
+                      }
+                    >
+                      {id}
+                    </span>
                   </Fragment>
                 );
               })}
@@ -1940,17 +1953,7 @@ const GanttRow = memo(function GanttRow({
                         ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent'
                         : ''
                 } ${scheduleStateClass(barState)} ${
-                  isRowDragging
-                    ? 'opacity-40'
-                    : isAnyDrag
-                      ? '!transition-none opacity-80'
-                      : isDone
-                        ? 'opacity-65 group-hover/row:opacity-100 group-focus-within/row:opacity-100'
-                        : item.isExternal && isExternalReadOnly
-                          ? 'opacity-80 hover:opacity-95'
-                          : item.isDueImplicit
-                            ? 'opacity-75'
-                            : ''
+                  isRowDragging ? 'opacity-40' : isAnyDrag ? '!transition-none opacity-80' : ''
                 } ${canDragDue || canDragStart ? (isMoving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
                 style={{
                   left: 0,

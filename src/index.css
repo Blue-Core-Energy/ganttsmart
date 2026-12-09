@@ -31,6 +31,7 @@
   --color-text-muted: #9ba1ae;
   --color-accent: #5e6ad2;
   --color-accent-light: #525ec9;
+  --color-accent-text: #4653c0;
   --color-urgent: #dc2626;
   --color-urgent-dark: #991b1b;
   --color-high: #c2410c;
@@ -52,14 +53,14 @@
   /* Schedule state — what a Gantt bar's colour means (see src/utils/scheduleState.ts). Four of
      these match a priority colour today; they are kept separate on purpose, because the two
      scales mean different things and are free to drift apart. */
-  --color-state-done: #15803d;
-  --color-state-done-dark: #14532d;
+  --color-state-done: #3f7856;
+  --color-state-done-dark: #2d5a40;
   --color-state-overdue: #dc2626;
   --color-state-overdue-dark: #991b1b;
   --color-state-in-progress: #2563eb;
   --color-state-in-progress-dark: #1d4ed8;
-  --color-state-late-start: #b45309;
-  --color-state-late-start-dark: #92400e;
+  --color-state-late-start: #a14608;
+  --color-state-late-start-dark: #7c2d12;
   --color-state-not-started: #52525b;
   --color-state-not-started-dark: #3f3f46;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -90,12 +91,12 @@
     --color-cross-project: #8b5cf6;
     --color-day-off-company: #f472b6;
     --color-day-off-person: #14b8a6;
-    --color-state-done: #15803d;
-    --color-state-overdue: #ef4444;
+    --color-state-done: #3f7856;
+    --color-state-overdue: #dc2626;
     --color-state-overdue-dark: #b91c1c;
     --color-state-in-progress: #3062e0;
-    --color-state-late-start: #b45309;
-    --color-state-late-start-dark: #92400e;
+    --color-state-late-start: #a14608;
+    --color-state-late-start-dark: #7c2d12;
     --color-state-not-started: #686873;
   }
 }
@@ -172,16 +173,18 @@ body {
 }
 
 /* Default transitions on interactive elements */
-button,
-select,
-input,
-a {
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.1s ease;
+@layer base {
+  button,
+  select,
+  input,
+  a {
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      transform 0.1s ease;
+  }
 }
 
 /* Scrollbar — thinner, more refined */
@@ -212,7 +215,7 @@ a {
   left: 0;
   right: 0;
   height: 50%;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 4px 4px 0 0;
   pointer-events: none;
 }
@@ -232,6 +235,11 @@ a {
 .bar-done {
   --bar-color: var(--color-state-done);
   --bar-color-dark: var(--color-state-done-dark);
+}
+.group:hover .bar-done,
+.group:focus-within .bar-done {
+  --bar-color: #15803d;
+  --bar-color-dark: #14532d;
 }
 .bar-overdue {
   --bar-color: var(--color-state-overdue);
@@ -269,7 +277,7 @@ a {
 }
 
 html.light .gantt-bar::before {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 /* Focus-visible for keyboard accessibility */
@@ -325,6 +333,10 @@ tr:focus-visible {
 
   .transition-transform {
     transition-duration: 0s !important;
+  }
+
+  .active\:scale-95:active {
+    transform: none !important;
   }
 }
 

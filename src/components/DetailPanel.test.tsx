@@ -436,6 +436,7 @@ describe('DetailPanel', () => {
       await act(async () => {
         await Promise.resolve();
         openDetailPanel(makeTask({ id: 'ENG-TRAP' }));
+        vi.advanceTimersByTime(50);
       });
 
       const dialog = container?.querySelector<HTMLElement>('[role="dialog"]') ?? null;

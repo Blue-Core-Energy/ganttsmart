@@ -54,14 +54,17 @@ interface AvatarProps {
   name: string;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  as?: 'div' | 'span';
+  omitTitle?: boolean;
 }
 
-export function Avatar({ name, size = 'md', className = '' }: AvatarProps) {
+export function Avatar({ name, size = 'md', className = '', as: Tag = 'div', omitTitle = false }: AvatarProps) {
   const { initials, bgColor } = getAvatarProps(name);
   const s = SIZES[size];
 
   return (
-    <div
+    <Tag
+      data-avatar=""
       className={`inline-flex items-center justify-center rounded-full shrink-0 font-semibold text-white select-none ${className}`}
       style={{
         width: s.container,
@@ -70,9 +73,9 @@ export function Avatar({ name, size = 'md', className = '' }: AvatarProps) {
         backgroundColor: bgColor,
         lineHeight: 1,
       }}
-      title={name.trim() || undefined}
+      title={omitTitle ? undefined : name.trim() || undefined}
     >
       {initials}
-    </div>
+    </Tag>
   );
 }

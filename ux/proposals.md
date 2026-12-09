@@ -7,7 +7,7 @@ These items were surfaced during the `IT-260` audit and intentionally deferred f
 ## Proposals
 
 ### S-01 — Timeline day-ruler sub-label sizing (`8px` weekday & `10px` day numbers)
-- **Location:** `src/components/GanttChart.tsx:2354,2370`
+- **Location:** `src/components/GanttChart.tsx:2363-2375`
 - **Screenshot:** `ux/shots/gantt-1440x900-dark.png`, `ux/shots/gantt-1024x900-light.png`
 - **Proposal:** Increase default `dayWidth` slightly (e.g., `28px` → `34px`) or switch to single-letter weekday abbreviations (`W`, `T`, `F`) so day numbers and weekday sub-labels can scale up to `11px` without clipping.
 - **Reason deferred:** Raising font size on `28px` columns alters horizontal timeline density and visible date span per viewport.

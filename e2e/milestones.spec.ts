@@ -161,7 +161,7 @@ test.describe('GanttSmart GCP app', () => {
     expect(opacities.cell).toBe('1');
     expect(Number(opacities.cellContent)).toBeCloseTo(0.65, 2);
     expect(opacities.chartWrapper).toBe('1');
-    expect(Number(opacities.barOpacity)).toBeCloseTo(0.65, 2);
+    expect(opacities.barOpacity).toBe('1');
 
     // Hovering restores full contrast on the contents
     await doneTaskCell.hover();

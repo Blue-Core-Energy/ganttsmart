@@ -9,16 +9,16 @@
 
 | # | Dimension | Before | After | Key Change |
 |---|---|---|---|---|
-| 1 | Accessibility | 2 / 4 | **4 / 4** | Fixed all live WCAG AA contrast failures (`0` `low-contrast` findings across dark/light CDP scans), layered `*:focus-visible`, added `SlideOverShell` Tab trap, `<main>`/skip-link/`<h1>`, `role="status"`/`role="alert"` announcements, semantic cell `<button>`s, ≥24×24px targets, and targeted `prefers-reduced-motion` |
+| 1 | Accessibility | 2 / 4 | **4 / 4** | Fixed all live WCAG AA contrast failures (`0` `low-contrast` findings across dark/light CDP scans plus opaque muted Done bars and high-contrast Done-row cell text), layered `*:focus-visible`, added `SlideOverShell` Tab trap, `<main>`/skip-link/`<h1>`, `role="status"`/`role="alert"` announcements, semantic cell `<button>`s, ≥24×24px targets, and targeted `prefers-reduced-motion` |
 | 2 | Performance | 3 / 4 | **3 / 4** | Replaced all 8 `transition-all` rules with explicit transition properties; row virtualization (>50 items) deferred to `ux/proposals.md` (`S-04`) |
-| 3 | Theming | 3 / 4 | **4 / 4** | Upgraded dark & light semantic tokens (`--color-text-muted`, `--color-text-secondary`, `--color-success`, `--color-done-due`, `--color-accent-text`, bar state tokens, and 13-color avatar palette) so both themes achieve ≥4.5:1 AA contrast |
+| 3 | Theming | 3 / 4 | **4 / 4** | Upgraded dark & light semantic tokens (`--color-text-muted`, `--color-text-secondary`, `--color-success`, `--color-done-due`, `--color-accent-text`, bar state tokens, and 12-color avatar palette + Unassigned) so both themes achieve ≥4.5:1 AA contrast |
 | 4 | Responsive Design | 3 / 4 | **4 / 4** | Added `overscroll-behavior: contain` on scrollable `[role="dialog"]` modals/drawers, fine-pointer `overscroll-behavior: none` on `html`, and ≥24×24px interactive targets across 1024–1920px viewports |
 | 5 | Implementation Integrity | 3 / 4 | **3 / 4** | Added explicit `type="button"`, typographic `…`, `autoComplete="off"` / `spellCheck={false}` on search/ID inputs, and Account menu `Tab` dismissal; `PRODUCT.md`/`DESIGN.md` deferred (`S-07`) |
 | **Total** | | **14 / 20** (Good) | **18 / 20** (**Excellent**) | **+4 points across Accessibility, Theming, and Responsive Design** |
 
 ### Post-Fix Verification Evidence
 
-- **Unit & DOM tests (`npm test`):** 89 test files, 1,187 passed (25 skipped).
+- **Unit & DOM tests (`npm test`):** 89 test files, 1,188 passed (25 skipped).
 - **Lint (`npm run lint`):** 0 errors, 0 warnings (`eslint . --max-warnings 0`).
 - **Build & Typecheck (`npm run build && npm run build:server && npm run typecheck:e2e`):** Clean.
 - **Playwright Chrome E2E (`npx playwright test --project=chrome`):** 57 / 57 passed.

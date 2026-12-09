@@ -1614,7 +1614,6 @@ export default function GanttChart({
       <div
         role="status"
         aria-live="polite"
-        aria-busy="true"
         className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center"
       >
         <div className="text-center text-text-secondary">
@@ -2363,7 +2362,7 @@ export default function GanttChart({
                           data-header-current={d.isCurrent ? 'true' : undefined}
                           className={`text-[10px] text-center py-1.5 shrink-0 border-r border-border-primary/60 overflow-hidden whitespace-nowrap ${
                             d.isCurrent
-                              ? 'font-bold bg-accent/[0.08]'
+                              ? 'text-accent-text font-bold bg-accent/[0.08]'
                               : d.isWeekend
                                 ? 'bg-bg-hover/40 text-text-muted'
                                 : 'text-text-muted'
@@ -2372,12 +2371,13 @@ export default function GanttChart({
                           title={d.dayOff}
                           style={{
                             width: d.days * dayWidth,
-                            ...(d.isCurrent ? { color: 'var(--color-accent-text)' } : undefined),
                           }}
                         >
                           <div className="leading-none">{d.label}</div>
                           {d.sub !== undefined && (
-                            <div className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? '' : 'text-text-muted'}`}>
+                            <div
+                              className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent-text' : 'text-text-muted'}`}
+                            >
                               {d.sub}
                             </div>
                           )}

@@ -21,8 +21,14 @@ function getTabbableElements(container: HTMLElement): HTMLElement[] {
     } else if (el.tabIndex < 0) {
       return false;
     }
-    const style = window.getComputedStyle(el);
-    return style.display !== 'none' && style.visibility !== 'hidden';
+    let cur: HTMLElement | null = el;
+    while (cur) {
+      const style = window.getComputedStyle(cur);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      if (cur === container) break;
+      cur = cur.parentElement;
+    }
+    return true;
   });
 }
 
@@ -44,7 +50,7 @@ export function SlideOverShell({ open, visible, panelRef, labelledBy, onClose, c
     }
   }, [open, panelRef]);
 
-  // Close on Escape and trap Tab inside the drawer (ignoring portalled popovers like SingleDatePicker)
+  // Close on Escape and trap Tab inside the drawer while visible (ignoring portalled popovers)
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -54,9 +60,9 @@ export function SlideOverShell({ open, visible, panelRef, labelledBy, onClose, c
         onClose();
         return;
       }
-      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && panelRef.current) {
+      if (e.key === 'Tab' && visible && !e.altKey && !e.ctrlKey && !e.metaKey && panelRef.current) {
         const targetEl = e.target instanceof Element ? e.target : null;
-        if (targetEl?.closest('[data-popover]') || document.querySelector('[data-popover]')) return;
+        if (targetEl?.closest('[data-popover]')) return;
         const container = panelRef.current;
         const tabbables = getTabbableElements(container);
         if (tabbables.length === 0) {
@@ -84,7 +90,7 @@ export function SlideOverShell({ open, visible, panelRef, labelledBy, onClose, c
     return () => {
       document.removeEventListener('keydown', handler, true);
     };
-  }, [open, onClose, panelRef]);
+  }, [open, visible, onClose, panelRef]);
 
   // Close on click outside (ignoring portalled popovers such as SingleDatePicker)
   useEffect(() => {
