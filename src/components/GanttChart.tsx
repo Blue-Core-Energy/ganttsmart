@@ -1622,7 +1622,7 @@ export default function GanttChart({
             aria-hidden="true"
             className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin"
           />
-          <div className="text-sm">Fetching issues from Linear...</div>
+          <div className="text-sm">Fetching issues from Linear…</div>
           <p className="text-xs text-text-muted mt-1">This may take a few seconds</p>
         </div>
       </div>

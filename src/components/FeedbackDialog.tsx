@@ -413,7 +413,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                     onChange={(e) => {
                       setTryingToDo(e.target.value);
                     }}
-                    placeholder="Describe the workflow or goal..."
+                    placeholder="Describe the workflow or goal…"
                     className={textareaCls}
                   />
                 </div>
@@ -428,7 +428,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                     onChange={(e) => {
                       setGettingInTheWay(e.target.value);
                     }}
-                    placeholder="Describe the friction or limitation..."
+                    placeholder="Describe the friction or limitation…"
                     className={textareaCls}
                   />
                 </div>
@@ -443,7 +443,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                     onChange={(e) => {
                       setWouldHelp(e.target.value);
                     }}
-                    placeholder="Describe the ideal solution or capability..."
+                    placeholder="Describe the ideal solution or capability…"
                     className={textareaCls}
                   />
                 </div>
@@ -461,7 +461,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                     onChange={(e) => {
                       setWhatHappened(e.target.value);
                     }}
-                    placeholder="Describe the bug or unexpected behavior..."
+                    placeholder="Describe the bug or unexpected behavior…"
                     className={textareaCls}
                   />
                 </div>
@@ -476,7 +476,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                     onChange={(e) => {
                       setStepsToReproduce(e.target.value);
                     }}
-                    placeholder="1. Open project...&#10;2. Click..."
+                    placeholder="1. Open project…&#10;2. Click…"
                     className={textareaCls}
                   />
                 </div>
