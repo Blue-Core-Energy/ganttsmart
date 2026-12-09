@@ -11,6 +11,7 @@ export default function SessionExpired({ message = DEFAULT_MESSAGE }: { message?
       <div className="bg-bg-card border border-border-secondary rounded-lg shadow-xl p-8 max-w-[480px] w-full text-center">
         <p className="text-[15px] text-text-primary mb-6 leading-relaxed">{message}</p>
         <button
+          type="button"
           onClick={() => {
             window.location.reload();
           }}

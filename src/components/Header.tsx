@@ -204,7 +204,7 @@ export default memo(function Header({
         )}
 
         {/* Refresh */}
-        <button onClick={onRefresh} className={ghostBtn} title="Refresh (R)">
+        <button type="button" onClick={onRefresh} className={ghostBtn} title="Refresh (R)">
           {loading ? (
             <span className="inline-block w-3.5 h-3.5 border-2 border-text-muted border-t-accent rounded-full animate-spin" />
           ) : (
