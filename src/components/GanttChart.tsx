@@ -2997,7 +2997,6 @@ export default function GanttChart({
           timelineLeft={fixedColsWidth}
           contentWidth={fixedColsWidth + totalDays * dayWidth}
           contentHeight={arrowLayout.contentHeight}
-          dayWidth={dayWidth}
           fixedColsWidth={fixedColsWidth}
           activeBarDrag={activeBarDrag}
           selectedArrow={activeSelectedArrow}

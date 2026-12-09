@@ -3,7 +3,6 @@ import {
   buildArrowGeometry,
   buildBarRectIndex,
   formatArrowTooltip,
-  isValidBarRect,
   resolveBarPair,
   routeDependencyArrows,
   type BarRect,
@@ -34,8 +33,8 @@ interface Props {
   edges: DependencyEdge[];
   containerRef: React.RefObject<HTMLDivElement | null>;
   depViolations?: Map<string, string[]>;
-  /** Model-driven bar coordinates (eliminates DOM getBoundingClientRect scans) */
-  bars?: readonly BarRect[];
+  /** Model-driven bar coordinates */
+  bars: readonly BarRect[];
   /** Per-row obstacle rects (bars, narrow-bar labels, milestone pills) */
   obstacles?: readonly ObstacleRect[];
   /** Left X edge of the timeline area (`fixedColsWidth`); used for `minX` clamping and SVG `clipPath` */
@@ -44,8 +43,6 @@ interface Props {
   contentWidth?: number;
   /** Explicit SVG height matching model cumulative row heights */
   contentHeight?: number;
-  /** Layout drivers — ensure DOM-fallback arrows recompute on zoom or column changes */
-  dayWidth?: number;
   fixedColsWidth?: number;
   /** Active bar drag state updated via `rAF` for smooth live arrow tracking */
   activeBarDrag?: ActiveBarDrag | null;
@@ -212,7 +209,6 @@ export default memo(function DependencyArrows({
   timelineLeft,
   contentWidth,
   contentHeight,
-  dayWidth,
   fixedColsWidth,
   activeBarDrag,
   selectedArrow,
@@ -221,8 +217,6 @@ export default memo(function DependencyArrows({
   hoveredTaskId,
   isConnecting = false,
 }: Props) {
-  const isModelDriven = bars !== undefined;
-  const [domArrows, setDomArrows] = useState<(RoutedDependencyArrow & Arrow)[]>([]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [isLightTheme, setIsLightTheme] = useState(readIsLightTheme);
   const [domHoveredTask, setDomHoveredTask] = useState<{ id: string; rowKey: string | null } | null>(null);
@@ -290,8 +284,7 @@ export default memo(function DependencyArrows({
   const minX = effectiveTimelineLeft !== undefined ? effectiveTimelineLeft + 2 : undefined;
 
   // Synchronous model-driven routing (zero DOM scans, zero 1-frame zoom lag, smooth rAF drag tracking)
-  const modelArrows = useMemo(() => {
-    if (!bars) return null;
+  const arrows = useMemo(() => {
     if (edges.length === 0) return [];
 
     const xBase = effectiveTimelineLeft ?? 0;
@@ -315,71 +308,9 @@ export default memo(function DependencyArrows({
     });
   }, [bars, edges, activeBarDrag, effectiveTimelineLeft, depViolations, minX, obstacles]);
 
-  // DOM fallback measurement (only when `bars` is omitted, e.g. standalone component tests)
-  const computeDomArrows = useCallback(() => {
-    if (isModelDriven || (dayWidth ?? 0) < 0 || (fixedColsWidth ?? 0) < 0) return;
-    const container = containerRef.current;
-    if (!container) return;
-
-    const containerRect = container.getBoundingClientRect();
-    const collectedBars: BarRect[] = [];
-    let idx = 0;
-    for (const el of container.querySelectorAll('[data-task-bar]')) {
-      const id = el.getAttribute('data-task-bar');
-      if (!id) continue;
-      const rect = el.getBoundingClientRect();
-      const left = rect.left - containerRect.left;
-      const right = rect.right - containerRect.left;
-      const top = rect.top - containerRect.top;
-      const bottom = rect.bottom - containerRect.top;
-      if (!isValidBarRect({ left, right, top, bottom })) continue;
-
-      const rowKey =
-        el.getAttribute('data-bar-row-key') ??
-        el.closest('[data-row-key]')?.getAttribute('data-row-key') ??
-        `${id}#${String(idx++)}`;
-      collectedBars.push({
-        rowKey,
-        id,
-        left,
-        right,
-        top,
-        bottom,
-        centerY: (top + bottom) / 2,
-      });
-    }
-
-    const rawArrows = buildRawArrows(edges, collectedBars, depViolations);
-    const routed = routeDependencyArrows(rawArrows, {
-      ...(minX !== undefined ? { minX } : {}),
-      ...(obstacles !== undefined ? { obstacles } : {}),
-    });
-    setDomArrows(routed);
-
-    const table = container.querySelector('table');
-    const computedWidth = contentWidth ?? (table ? table.offsetWidth : container.clientWidth);
-    const computedHeight = contentHeight ?? (table ? table.offsetHeight : container.clientHeight);
-    setSize({ width: computedWidth, height: computedHeight });
-  }, [
-    isModelDriven,
-    edges,
-    containerRef,
-    depViolations,
-    contentWidth,
-    contentHeight,
-    dayWidth,
-    fixedColsWidth,
-    minX,
-    obstacles,
-  ]);
-
   useLayoutEffect(() => {
-    if (isModelDriven && contentWidth !== undefined && contentHeight !== undefined) {
+    if (contentWidth !== undefined && contentHeight !== undefined) {
       return;
-    }
-
-    if (!isModelDriven) {
-      computeDomArrows();
     }
 
     const container = containerRef.current;
@@ -396,9 +327,7 @@ export default memo(function DependencyArrows({
       );
     };
 
-    if (isModelDriven) {
-      updateSizeOnly();
-    }
+    updateSizeOnly();
 
     let rafId: number | null = null;
     let scheduled = false;
@@ -408,8 +337,7 @@ export default memo(function DependencyArrows({
       rafId = requestAnimationFrame(() => {
         scheduled = false;
         rafId = null;
-        if (isModelDriven) updateSizeOnly();
-        else computeDomArrows();
+        updateSizeOnly();
       });
     };
 
@@ -425,9 +353,7 @@ export default memo(function DependencyArrows({
       observer?.disconnect();
       window.removeEventListener('resize', scheduleRecompute);
     };
-  }, [isModelDriven, computeDomArrows, containerRef, contentWidth, contentHeight]);
-
-  const arrows = modelArrows ?? domArrows;
+  }, [containerRef, contentWidth, contentHeight]);
 
   const matchesHoveredBar = useCallback(
     (a: Arrow): boolean => {
