@@ -427,6 +427,7 @@ export default function GanttChart({
   colScaleDisabledRef.current = colScaleDisabled;
   const preDragWidthsRef = useRef<ColumnWidths>(savedColWidths);
   const preDragScaleDisabledRef = useRef(false);
+  const didResizeMoveRef = useRef(false);
   const baseWidthsRef = useRef<ColumnWidths>(savedColWidths);
   /** Mirrors savedColWidths for the resize handlers, which persist on mouseup */
   const liveWidthsRef = useRef<ColumnWidths>(savedColWidths);
@@ -766,6 +767,7 @@ export default function GanttChart({
 
   // Column resize handlers — store base on drag start, apply delta, persist on mouseup, revert on Escape
   const handleResizeStart = useCallback(() => {
+    didResizeMoveRef.current = false;
     preDragWidthsRef.current = { ...liveWidthsRef.current };
     preDragScaleDisabledRef.current = colScaleDisabledRef.current;
     const visible = { ...effectiveColWidthsRef.current };
@@ -774,6 +776,8 @@ export default function GanttChart({
   }, []);
 
   const handleResizeColumn = useCallback((col: ColumnKey, delta: number) => {
+    if (delta === 0 && !didResizeMoveRef.current) return;
+    didResizeMoveRef.current = true;
     // Update the ref now rather than inside a state updater: React may defer the updater past
     // the mouseup, and the persisted widths would then miss the last move.
     if (!colScaleDisabledRef.current) {
@@ -789,6 +793,10 @@ export default function GanttChart({
   }, []);
 
   const handleResizeEnd = useCallback(() => {
+    if (!didResizeMoveRef.current) {
+      liveWidthsRef.current = { ...preDragWidthsRef.current };
+      return;
+    }
     saveColumnWidths(liveWidthsRef.current);
   }, []);
 
