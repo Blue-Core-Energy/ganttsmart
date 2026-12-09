@@ -12,6 +12,15 @@ import { areGanttRowPropsEqual } from './ganttRowCompare';
 const makeIssueRow = (overrides: Partial<Task> = {}, rowOverrides: Partial<GanttRowItem> = {}): GanttRowItem =>
   buildIssueRow(makeTask(overrides), rowOverrides);
 
+const noopRowInlineEdit: RowInlineEditHandlers = {
+  loadWorkflowStates: vi.fn(() => Promise.resolve([])),
+  loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+  loadProjectStatuses: vi.fn(() => Promise.resolve([])),
+  setStatus: vi.fn(() => Promise.resolve()),
+  setAssignee: vi.fn(() => Promise.resolve()),
+  renameRow: vi.fn(() => Promise.resolve()),
+};
+
 const defaultProps = {
   chartStart: new Date('2026-05-01T00:00:00'),
   totalDays: 30,
@@ -19,6 +28,17 @@ const defaultProps = {
   dayWidth: 20,
   visibleColumns: DEFAULT_VISIBLE_COLUMNS,
   colWidths: DEFAULT_COLUMN_WIDTHS,
+  onRescheduleRow: vi.fn(() => Promise.resolve()),
+  onRescheduleStartRow: vi.fn(() => Promise.resolve()),
+  onRescheduleRangeRow: vi.fn(() => Promise.resolve()),
+  rowInlineEdit: noopRowInlineEdit,
+  onMilestoneMouseDown: vi.fn(),
+  onMilestoneClick: vi.fn(),
+  onMilestoneKeyReschedule: vi.fn(),
+  onConnectStart: vi.fn(),
+  onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
+  onRemoveRelation: vi.fn(() => Promise.resolve()),
+  onReorder: vi.fn(),
 };
 
 describe('GanttRow - Task column hierarchy indent', () => {
@@ -118,15 +138,6 @@ describe('GanttRow - External task Issue cell', () => {
   });
 });
 
-const noopRowInlineEdit: RowInlineEditHandlers = {
-  loadWorkflowStates: vi.fn(() => Promise.resolve([])),
-  loadAssignableUsers: vi.fn(() => Promise.resolve([])),
-  loadProjectStatuses: vi.fn(() => Promise.resolve([])),
-  setStatus: vi.fn(() => Promise.resolve()),
-  setAssignee: vi.fn(() => Promise.resolve()),
-  renameRow: vi.fn(() => Promise.resolve()),
-};
-
 describe('GanttRow - Duration cell', () => {
   it('renders Nd as an editable button when startDate and onRescheduleRow are present', () => {
     // 2026-05-05 (Tue) to 2026-05-15 (Fri) = 9 workdays
@@ -186,6 +197,7 @@ describe('GanttRow - Duration cell', () => {
         ...defaultProps,
         row,
         visibleColumns: ['id', 'task', 'duration'],
+        isExternalReadOnly: true,
       }),
     );
 
@@ -287,29 +299,6 @@ describe('GanttRow - Blocked by and Blocks cells', () => {
     expect(html).not.toContain('Edit blocked issues for EXT-5');
     expect(html).toContain('partial links');
   });
-
-  it('renders non-interactive dependency cells when relation handlers are omitted', () => {
-    const row = makeIssueRow({
-      blockedBy: ['ENG-10'],
-      blocks: [],
-    });
-
-    const html = renderToStaticMarkup(
-      createElement(GanttRow, {
-        ...defaultProps,
-        row,
-        visibleColumns: ['id', 'task', 'blockedBy', 'blocks'],
-        taskByIdMap,
-        rowInlineEdit: noopRowInlineEdit,
-      }),
-    );
-
-    expect(html).toContain('data-blocked-by-cell="ENG-1"');
-    expect(html).toContain('data-blocks-cell="ENG-1"');
-    expect(html).not.toContain('Edit blockers for ENG-1');
-    expect(html).not.toContain('Edit blocked issues for ENG-1');
-    expect(html).toContain('>—</span>');
-  });
 });
 
 describe('GanttRow - Bi-directional connection dots and narrow-bar label offset', () => {
@@ -391,11 +380,12 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
     expect(htmlWithoutBlocks).toContain('group-hover/row:translate-x-[14px]');
     expect(htmlWithoutBlocks).toContain('bg-bg-card/95 border border-border-primary/70 rounded px-1.5');
 
-    // Read-only (no connect dots): +6px without hover shift, still with pill styling
+    // Read-only (external read-only, no connect dots): +6px without hover shift, still with pill styling
     const htmlReadOnly = renderToStaticMarkup(
       createElement(GanttRow, {
         ...defaultProps,
         row: withBlocks,
+        isExternalReadOnly: true,
       }),
     );
     expect(htmlReadOnly).toContain('left:206px');

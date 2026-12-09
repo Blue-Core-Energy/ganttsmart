@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeRow as buildRow, makeTask } from '@/test/factories';
-import type { GanttRowItem, Task } from '@/types';
+import type { GanttRowItem, RowInlineEditHandlers, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
 import type { GanttRowProps } from './GanttRow';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
@@ -67,6 +67,15 @@ const STABLE_STICKY_OFFSETS = { id: 0 };
 const STABLE_ON_RESCHEDULE_ROW = vi.fn();
 const STABLE_ON_RESCHEDULE_START_ROW = vi.fn();
 const STABLE_ON_RESCHEDULE_RANGE_ROW = vi.fn();
+const STABLE_ROW_INLINE_EDIT: RowInlineEditHandlers = {
+  loadWorkflowStates: vi.fn(),
+  loadAssignableUsers: vi.fn(),
+  loadProjectStatuses: vi.fn(),
+  setStatus: vi.fn(),
+  setAssignee: vi.fn(),
+  setPriority: vi.fn(),
+  renameRow: vi.fn(),
+};
 const STABLE_ON_OPEN_DETAIL = vi.fn();
 const STABLE_ON_MILESTONE_MOUSE_DOWN = vi.fn();
 const STABLE_ON_MILESTONE_CLICK = vi.fn();
@@ -97,6 +106,7 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     onRescheduleRow: STABLE_ON_RESCHEDULE_ROW,
     onRescheduleStartRow: STABLE_ON_RESCHEDULE_START_ROW,
     onRescheduleRangeRow: STABLE_ON_RESCHEDULE_RANGE_ROW,
+    rowInlineEdit: STABLE_ROW_INLINE_EDIT,
     onOpenDetail: STABLE_ON_OPEN_DETAIL,
     showInlineMilestones: false,
     onMilestoneMouseDown: STABLE_ON_MILESTONE_MOUSE_DOWN,

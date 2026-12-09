@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeFilters, makeIssueRow as buildIssueRow, makeTask as buildTask } from '@/test/factories';
-import type { ActiveScope, GanttRowItem, Milestone, Task } from '@/types';
+import type { ActiveScope, GanttRowItem, Milestone, RowInlineEditHandlers, Task } from '@/types';
 import type { ColumnKey } from '@/utils/scheduleColumns';
 
 const { computeTaskIndentSpy } = vi.hoisted(() => ({
@@ -33,6 +33,15 @@ const noopSync = () => undefined;
 const noopRelationById = () =>
   Promise.resolve({ added: [] as string[], failed: [] as Array<{ id: string; reason: string }> });
 const noopMilestoneDate = () => Promise.resolve(true);
+const STABLE_ROW_INLINE_EDIT: RowInlineEditHandlers = {
+  loadWorkflowStates: () => Promise.resolve([]),
+  loadAssignableUsers: () => Promise.resolve([]),
+  loadProjectStatuses: () => Promise.resolve([]),
+  setStatus: noopAsync,
+  setAssignee: noopAsync,
+  setPriority: noopAsync,
+  renameRow: noopAsync,
+};
 
 const makeTask = (index: number, overrides: Partial<Task> = {}): Task =>
   buildTask({
@@ -73,6 +82,7 @@ function buildProps(
     onRescheduleRow: noopAsync,
     onRescheduleStartRow: noopAsync,
     onRescheduleRangeRow: noopAsync,
+    rowInlineEdit: STABLE_ROW_INLINE_EDIT,
     onCreateRelation: noopAsync,
     onCreateRelationsByIdentifiers: noopRelationById,
     onRemoveRelation: noopAsync,
