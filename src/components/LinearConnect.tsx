@@ -41,9 +41,9 @@ export default function LinearConnect({ userEmail, error, onConnect, onSignOut }
   };
 
   return (
-    <div className="fixed inset-0 bg-bg-primary flex items-center justify-center z-200">
+    <main className="fixed inset-0 bg-bg-primary flex items-center justify-center z-200">
       <div className="bg-bg-card border border-border-secondary rounded-lg shadow-xl p-8 max-w-[480px] w-full text-center">
-        <h2 className="text-xl font-bold text-text-primary mb-2">Connect to Linear</h2>
+        <h1 className="text-xl font-bold text-text-primary mb-2">Connect to Linear</h1>
         <p className="text-[13px] text-text-secondary mb-2 leading-relaxed">
           Signed in as <strong className="text-text-primary">{userEmail}</strong>
         </p>
@@ -96,6 +96,6 @@ export default function LinearConnect({ userEmail, error, onConnect, onSignOut }
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

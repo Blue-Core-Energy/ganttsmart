@@ -1628,7 +1628,7 @@ export default function GanttChart({
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-urgent/10 flex items-center justify-center">
             <CircleAlert size={24} strokeWidth={1.5} className="text-urgent" aria-hidden="true" />
           </div>
-          <h3 className="text-base font-semibold text-text-primary mb-2">Something went wrong</h3>
+          <h2 className="text-base font-semibold text-text-primary mb-2">Something went wrong</h2>
           <p className="text-sm text-text-secondary mb-1 max-w-md mx-auto">{error}</p>
           {onRetry && (
             <button
@@ -1655,9 +1655,9 @@ export default function GanttChart({
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
             <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
           </div>
-          <h3 className="text-base font-semibold text-text-primary mb-2">
+          <h2 className="text-base font-semibold text-text-primary mb-2">
             {isProjectScope ? 'No tasks to display' : 'No items to display'}
-          </h3>
+          </h2>
           <p className="text-sm text-text-secondary max-w-sm mx-auto mb-4">
             {isProjectScope
               ? "This could mean your current filters don't match any tasks, or the selected project has no issues yet."
@@ -1723,9 +1723,9 @@ export default function GanttChart({
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
               <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
             </div>
-            <h3 className="text-base font-semibold text-text-primary mb-2">
+            <h2 className="text-base font-semibold text-text-primary mb-2">
               {isProjectScope ? 'No issues with dates yet' : 'No items with dates yet'}
-            </h3>
+            </h2>
             <p className="text-sm text-text-secondary max-w-md mx-auto">
               {totalUnscheduledTasks > 0
                 ? isProjectScope

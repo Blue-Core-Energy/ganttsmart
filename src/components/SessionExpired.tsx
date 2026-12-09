@@ -6,7 +6,8 @@ const DEFAULT_MESSAGE = 'Your session expired. Reload to sign in again.';
  */
 export default function SessionExpired({ message = DEFAULT_MESSAGE }: { message?: string }) {
   return (
-    <div className="fixed inset-0 bg-bg-primary flex items-center justify-center z-200">
+    <main className="fixed inset-0 bg-bg-primary flex items-center justify-center z-200">
+      <h1 className="sr-only">Session expired</h1>
       <div className="bg-bg-card border border-border-secondary rounded-lg shadow-xl p-8 max-w-[480px] w-full text-center">
         <p className="text-[15px] text-text-primary mb-6 leading-relaxed">{message}</p>
         <button
@@ -18,6 +19,6 @@ export default function SessionExpired({ message = DEFAULT_MESSAGE }: { message?
           Reload
         </button>
       </div>
-    </div>
+    </main>
   );
 }
