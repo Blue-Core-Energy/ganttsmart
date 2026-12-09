@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CircleMinus, Folder, Layers, X } from 'lucide-react';
 import type { ActiveScope, InitiativeHealth, InitiativeNode, ProjectNode } from '@/types';
+import { compact } from '@/utils/compact';
 import { buildInitiativeHierarchy } from '@/utils/initiativeTree';
 import { buildBreadcrumbSegments } from '@/utils/workspaceTree';
 
@@ -8,7 +9,7 @@ interface Props {
   activeScope: ActiveScope;
   initiatives: InitiativeNode[];
   projects: ProjectNode[];
-  preferredInitiativePath?: string[];
+  preferredInitiativePath?: string[] | undefined;
   onSelectScope: (scope: ActiveScope, initiativePath?: string[]) => void;
   placeholder?: string;
 }
@@ -275,12 +276,14 @@ export default function FolderBreadcrumb({
       if (visited.has(node.id)) return;
       visited.add(node.id);
       const path = [...ancestorIds, node.id];
-      ordered.push({
-        init: node,
-        depth,
-        path,
-        ...(ancestorNames.length > 0 ? { subtitle: ancestorNames.join(' / ') } : {}),
-      });
+      ordered.push(
+        compact({
+          init: node,
+          depth,
+          path,
+          subtitle: ancestorNames.length > 0 ? ancestorNames.join(' / ') : undefined,
+        }),
+      );
       const nextNames = [...ancestorNames, node.name];
       for (const child of childrenByParent.get(node.id) ?? []) {
         visit(child, depth + 1, nextNames, path);
@@ -305,16 +308,18 @@ export default function FolderBreadcrumb({
           const hay = `${init.name} ${init.slugId || ''}`.toLowerCase();
           return hay.includes(trimmed);
         })
-        .map(({ init, depth, path, subtitle }) => ({
-          kind: 'initiative' as const,
-          id: init.id,
-          name: init.name,
-          ...(subtitle !== undefined ? { subtitle } : {}),
-          depth: trimmed ? 0 : depth,
-          health: init.health,
-          childCount: childCountByInitId.get(init.id) ?? 0,
-          initiativePath: path,
-        }));
+        .map(({ init, depth, path, subtitle }) =>
+          compact({
+            kind: 'initiative' as const,
+            id: init.id,
+            name: init.name,
+            subtitle,
+            depth: trimmed ? 0 : depth,
+            health: init.health,
+            childCount: childCountByInitId.get(init.id) ?? 0,
+            initiativePath: path,
+          }),
+        );
 
       return { specialItems: noneItems, subInitiativeItems: matchedInits, projectItems: [] as DropdownItem[] };
     }

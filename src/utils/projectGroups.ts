@@ -1,4 +1,5 @@
 import type { Milestone, ProjectSummary, Task } from '@/types';
+import { compact } from './compact';
 import { externalProjectKey } from './crossProject';
 import { classifyMilestones, type ClassifiedMilestone } from './milestones';
 
@@ -161,13 +162,15 @@ export function buildProjectGroups({
     const groupUnscheduledTasks = unscheduledByProject.get(id) ?? [];
     const startDate = extMeta?.startDate ?? null;
     const targetDate = extMeta?.targetDate ?? null;
-    const classified = classifyMilestones({
-      milestones: extMeta?.milestones ?? [],
-      tasks: groupTasks,
-      unscheduledTasks: groupUnscheduledTasks,
-      projectTargetDate: targetDate,
-      ...(today !== undefined ? { today } : {}),
-    });
+    const classified = classifyMilestones(
+      compact({
+        milestones: extMeta?.milestones ?? [],
+        tasks: groupTasks,
+        unscheduledTasks: groupUnscheduledTasks,
+        projectTargetDate: targetDate,
+        today,
+      }),
+    );
     const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, groupTasks, classified.scheduled);
     externalGroups.push({
       id,
@@ -238,13 +241,15 @@ export function buildUnscheduledProjectGroups({
     const groupUnscheduledTasks = unscheduledByProject.get(id) ?? [];
     const startDate = extMeta?.startDate ?? null;
     const targetDate = extMeta?.targetDate ?? null;
-    const classified = classifyMilestones({
-      milestones: extMeta?.milestones ?? [],
-      tasks: groupTasks,
-      unscheduledTasks: groupUnscheduledTasks,
-      projectTargetDate: targetDate,
-      ...(today !== undefined ? { today } : {}),
-    });
+    const classified = classifyMilestones(
+      compact({
+        milestones: extMeta?.milestones ?? [],
+        tasks: groupTasks,
+        unscheduledTasks: groupUnscheduledTasks,
+        projectTargetDate: targetDate,
+        today,
+      }),
+    );
     if (groupUnscheduledTasks.length === 0 && classified.unscheduled.length === 0) continue;
 
     const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, groupTasks, classified.scheduled);

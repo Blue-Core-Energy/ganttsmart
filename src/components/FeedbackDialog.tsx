@@ -11,6 +11,7 @@ import {
   type FeedbackType,
 } from '@/utils/feedback';
 import { isSafeUrl } from '@/utils/url';
+import { compact } from '@/utils/compact';
 import ModalDialog from './ModalDialog';
 import { toastSuccess } from './toastStore';
 
@@ -111,10 +112,12 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
       includeContext,
       ...(includeContext
         ? {
-            appContext: collectSafeAppContext({
-              backendMode: 'gcp',
-              ...(projectName !== undefined ? { projectName } : {}),
-            }),
+            appContext: collectSafeAppContext(
+              compact({
+                backendMode: 'gcp',
+                projectName,
+              }),
+            ),
           }
         : {}),
     });

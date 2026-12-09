@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Milestone, Task } from '@/types';
+import { compact } from '@/utils/compact';
 import { formatDateShort, parseIsoLocal } from '@/utils/date';
 import { stripMarkdown } from '@/utils/markdown';
 import { isTaskDone } from '@/utils/tasks';
@@ -80,13 +81,13 @@ export default function MilestonePanel() {
     liveEntry?.milestone.isTargetImplicit ?? (liveEntry?.milestone.targetDate ? false : milestone.isTargetImplicit);
   const resolvedDerivedCount = liveEntry?.milestone.derivedIssueCount ?? milestone.derivedIssueCount;
   const currentMilestone: Milestone = liveEntry
-    ? {
+    ? compact({
         ...milestone,
         ...liveEntry.milestone,
-        ...(resolvedEffectiveTarget !== undefined ? { effectiveTargetDate: resolvedEffectiveTarget } : {}),
-        ...(resolvedIsImplicit !== undefined ? { isTargetImplicit: resolvedIsImplicit } : {}),
-        ...(resolvedDerivedCount !== undefined ? { derivedIssueCount: resolvedDerivedCount } : {}),
-      }
+        effectiveTargetDate: resolvedEffectiveTarget,
+        isTargetImplicit: resolvedIsImplicit,
+        derivedIssueCount: resolvedDerivedCount,
+      })
     : milestone;
 
   const currentIssues = getMilestonePanelIssues(currentMilestone.id) ?? issues;

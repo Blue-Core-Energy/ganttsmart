@@ -13,18 +13,18 @@ interface Props {
   /** Current date, YYYY-MM-DD or null */
   value: string | null;
   title: string;
-  color?: string;
+  color?: string | undefined;
   /** Disables dates strictly after this YYYY-MM-DD */
-  maxDate?: string | null;
+  maxDate?: string | null | undefined;
   /** Disables dates strictly before this YYYY-MM-DD */
-  minDate?: string | null;
+  minDate?: string | null | undefined;
   disabled?: boolean;
   ariaLabel?: string;
   popoverLabel?: string;
-  tooltip?: string;
+  tooltip?: string | undefined;
   className?: string;
   onChange: (isoDate: string) => void;
-  onClear?: () => void;
+  onClear?: (() => void) | undefined;
   children: ReactNode;
 }
 

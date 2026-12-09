@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { backend } from '@/backend';
 import { toastError } from '@/components/toastStore';
 import type { NewDayOff, DayOff } from '@/types';
 import { sortDaysOff } from '@/utils/daysOff';
+import { useLatestRef } from '@/utils/useLatestRef';
 
 function sameDaysOff(a: readonly DayOff[], b: readonly DayOff[]): boolean {
   if (a.length !== b.length) return false;
@@ -31,8 +32,7 @@ function sameDaysOff(a: readonly DayOff[], b: readonly DayOff[]): boolean {
 export function useDaysOff() {
   const [entries, setEntries] = useState<DayOff[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
+  const entriesRef = useLatestRef(entries);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,18 +71,21 @@ export function useDaysOff() {
   }, []);
 
   /** Removes an entry right away, putting it back if the backend refuses. */
-  const remove = useCallback(async (id: string): Promise<void> => {
-    const removed = entriesRef.current.find((e) => e.id === id);
-    setEntries((prev) => prev.filter((e) => e.id !== id));
-    try {
-      await backend.daysOff.remove(id);
-    } catch (e) {
-      if (removed) {
-        setEntries((prev) => sortDaysOff([...prev.filter((item) => item.id !== removed.id), removed]));
+  const remove = useCallback(
+    async (id: string): Promise<void> => {
+      const removed = entriesRef.current.find((e) => e.id === id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+      try {
+        await backend.daysOff.remove(id);
+      } catch (e) {
+        if (removed) {
+          setEntries((prev) => sortDaysOff([...prev.filter((item) => item.id !== removed.id), removed]));
+        }
+        toastError(`Failed to remove entry: ${(e as Error).message}`);
       }
-      toastError(`Failed to remove entry: ${(e as Error).message}`);
-    }
-  }, []);
+    },
+    [entriesRef],
+  );
 
   return { entries, loaded, add, remove };
 }

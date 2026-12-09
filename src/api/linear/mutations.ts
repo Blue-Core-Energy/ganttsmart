@@ -20,6 +20,7 @@ import {
   type ScheduleCommentNode,
 } from './scheduleMarkdown';
 import type { DateResolution, InitiativeStatus } from '@/types';
+import { compact } from '@/utils/compact';
 
 /**
  * Write schedule dates to the issue's GanttSmart schedule comment (updated in place when one exists,
@@ -43,12 +44,14 @@ function writeIssueSchedule(
     if (!issue) throw new Error('Linear issue not found.');
 
     const existing = pickScheduleComment(issue.comments?.nodes ?? []);
-    const current = resolveIssueSchedule({
-      ...(issue.description !== undefined ? { description: issue.description } : {}),
-      ...(issue.dueDate !== undefined ? { dueDate: issue.dueDate } : {}),
-      ...(issue.updatedAt !== undefined ? { issueUpdatedAt: issue.updatedAt } : {}),
-      comment: existing,
-    });
+    const current = resolveIssueSchedule(
+      compact({
+        description: issue.description,
+        dueDate: issue.dueDate,
+        issueUpdatedAt: issue.updatedAt,
+        comment: existing,
+      }),
+    );
 
     const nextStartDate = patch.startDate !== undefined ? patch.startDate : current.startDate;
     const nextDueDate = patch.dueDate !== undefined ? patch.dueDate : current.dueDate;

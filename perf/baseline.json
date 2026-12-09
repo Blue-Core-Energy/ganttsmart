@@ -111,14 +111,14 @@
     }
   },
   "currentBaseline": {
-    "commit": "98962c6",
+    "commit": "6b9bf7e",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 307318,
-    "initialLoadGzip": 88401,
+    "initialLoadGzip": 88023,
     "chunks": {
       "App.js": {
-        "raw": 14194,
-        "gzip": 4994
+        "raw": 14225,
+        "gzip": 5011
       },
       "DaysOffDialog.js": {
         "raw": 6651,
@@ -129,20 +129,24 @@
         "gzip": 4093
       },
       "FeedbackDialog.js": {
-        "raw": 12688,
-        "gzip": 3615
+        "raw": 12716,
+        "gzip": 3626
       },
       "GanttView.js": {
-        "raw": 333246,
-        "gzip": 90320
+        "raw": 331488,
+        "gzip": 89920
       },
       "MilestonePanel.js": {
-        "raw": 5938,
-        "gzip": 2299
+        "raw": 5928,
+        "gzip": 2314
       },
       "NotFound.js": {
         "raw": 1062,
         "gzip": 486
+      },
+      "compact.js": {
+        "raw": 117,
+        "gzip": 121
       },
       "detailPanelStore.js": {
         "raw": 6053,

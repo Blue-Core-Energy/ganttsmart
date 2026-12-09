@@ -31,6 +31,7 @@ import {
   type Task,
   type WorkflowState,
 } from '@/types';
+import { compact } from '@/utils/compact';
 import { isIgnoredIssueState, type IssueStateLike } from '@/utils/issues';
 import { normalizeInitiativeStatusType, normalizeProjectStatusType } from '@/utils/scheduleState';
 import { sortTasks } from '@/utils/tasks';
@@ -884,22 +885,22 @@ export async function fetchIssues(
               let entry = externalCandidates.get(related.id);
               if (!entry) {
                 entry = {
-                  node: {
+                  node: compact({
                     id: related.id,
                     identifier: related.identifier,
                     title: related.title,
-                    ...(related.description !== undefined ? { description: related.description } : {}),
-                    ...(related.dueDate !== undefined ? { dueDate: related.dueDate } : {}),
-                    ...(related.url !== undefined ? { url: related.url } : {}),
-                    ...(related.priority !== undefined ? { priority: related.priority } : {}),
-                    ...(related.completedAt !== undefined ? { completedAt: related.completedAt } : {}),
-                    ...(related.canceledAt !== undefined ? { canceledAt: related.canceledAt } : {}),
-                    ...(related.state !== undefined ? { state: related.state } : {}),
-                    ...(related.assignee !== undefined ? { assignee: related.assignee } : {}),
-                    ...(related.team !== undefined ? { team: related.team } : {}),
-                    ...(related.projectMilestone !== undefined ? { projectMilestone: related.projectMilestone } : {}),
-                    ...(related.project !== undefined ? { project: related.project } : {}),
-                  },
+                    description: related.description,
+                    dueDate: related.dueDate,
+                    url: related.url,
+                    priority: related.priority,
+                    completedAt: related.completedAt,
+                    canceledAt: related.canceledAt,
+                    state: related.state,
+                    assignee: related.assignee,
+                    team: related.team,
+                    projectMilestone: related.projectMilestone,
+                    project: related.project,
+                  }),
                   blocksLocalIds: new Set<string>(),
                   blockedByLocalIds: new Set<string>(),
                 };
@@ -990,12 +991,14 @@ export async function fetchIssues(
 
   function scheduleOf(n: { id: string; description?: string | null; dueDate?: string | null }): ResolvedSchedule {
     const source = scheduleSources.get(n.id);
-    return resolveIssueSchedule({
-      ...(n.description !== undefined ? { description: n.description } : {}),
-      ...(n.dueDate !== undefined ? { dueDate: n.dueDate } : {}),
-      ...(source?.issueUpdatedAt !== undefined ? { issueUpdatedAt: source.issueUpdatedAt } : {}),
-      ...(source?.comment !== undefined ? { comment: source.comment } : {}),
-    });
+    return resolveIssueSchedule(
+      compact({
+        description: n.description,
+        dueDate: n.dueDate,
+        issueUpdatedAt: source?.issueUpdatedAt,
+        comment: source?.comment,
+      }),
+    );
   }
 
   const activeIssueNodes =
@@ -1203,12 +1206,14 @@ export async function fetchIssueByIdentifier(
   }
 
   const comment = pickScheduleComment(node.comments?.nodes ?? []);
-  const schedule = resolveIssueSchedule({
-    ...(node.description !== undefined ? { description: node.description } : {}),
-    ...(node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
-    ...(node.updatedAt !== undefined ? { issueUpdatedAt: node.updatedAt } : {}),
-    comment,
-  });
+  const schedule = resolveIssueSchedule(
+    compact({
+      description: node.description,
+      dueDate: node.dueDate,
+      issueUpdatedAt: node.updatedAt,
+      comment,
+    }),
+  );
 
   const isLocal = Boolean(currentProjectId && node.project?.id === currentProjectId);
   const projectTargetDate = node.project?.targetDate ?? null;

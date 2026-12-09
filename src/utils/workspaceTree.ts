@@ -1,4 +1,5 @@
 import type { ActiveScope, Filters, GanttRowItem, InitiativeNode, ProjectNode, ProjectSummary, Task } from '@/types';
+import { compact } from './compact';
 import { filterExternalTasks, mergeTasksWithExternalOrder } from './crossProject';
 import { buildInitiativeHierarchy } from './initiativeTree';
 import {
@@ -83,11 +84,13 @@ export function buildBreadcrumbSegments(
     if (chain.length === 0) {
       return [{ scope: { kind: 'workspace', id: '' }, label: 'Initiative' }];
     }
-    return chain.map((init) => ({
-      scope: { kind: 'initiative', id: init.id },
-      label: init.name,
-      ...(init.slugId !== undefined ? { slugId: init.slugId } : {}),
-    }));
+    return chain.map((init) =>
+      compact({
+        scope: { kind: 'initiative' as const, id: init.id },
+        label: init.name,
+        slugId: init.slugId,
+      }),
+    );
   }
 
   const project = projectsById.get(activeScope.id);
@@ -108,11 +111,13 @@ export function buildBreadcrumbSegments(
   if (parentInitId) {
     const chain = getInitiativeAncestorChain(parentInitId, initiativesById);
     for (const init of chain) {
-      segments.push({
-        scope: { kind: 'initiative', id: init.id },
-        label: init.name,
-        ...(init.slugId !== undefined ? { slugId: init.slugId } : {}),
-      });
+      segments.push(
+        compact({
+          scope: { kind: 'initiative' as const, id: init.id },
+          label: init.name,
+          slugId: init.slugId,
+        }),
+      );
     }
   } else {
     segments.push({ scope: { kind: 'none', id: '' }, label: 'None' });
@@ -259,16 +264,16 @@ export function taskToRow(
   isUnscheduled = false,
   isAutoExpanded = false,
 ): GanttRowItem {
-  return {
+  return compact({
     rowKey,
-    kind: 'issue',
+    kind: 'issue' as const,
     id: task.id,
     uuid: task.uuid,
     title: task.title,
     description: task.description,
     startDate: task.startDate,
     due: isUnscheduled ? '' : task.due,
-    ...(task.isDueImplicit !== undefined ? { isDueImplicit: task.isDueImplicit } : {}),
+    isDueImplicit: task.isDueImplicit,
     ...(isUnscheduled ? { isUnscheduled: true } : {}),
     status: task.status,
     statusType: task.statusType,
@@ -290,10 +295,10 @@ export function taskToRow(
     progress: task.progress,
     totalChildren: task.totalChildren,
     completedChildren: task.completedChildren,
-    ...(task.completedAt !== undefined ? { completedAt: task.completedAt } : {}),
-    ...(task.isExternal !== undefined ? { isExternal: task.isExternal } : {}),
-    ...(task.isUnscheduledExternal !== undefined ? { isUnscheduledExternal: task.isUnscheduledExternal } : {}),
-  };
+    completedAt: task.completedAt,
+    isExternal: task.isExternal,
+    isUnscheduledExternal: task.isUnscheduledExternal,
+  });
 }
 
 function projectToRow(

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import FilterBar from '@/components/FilterBar';
@@ -48,6 +48,7 @@ import type {
 import { readRequestedScope, syncScopeQueryParam } from '@/utils/projectDeepLink';
 import { loadVisibleColumns, type ColumnKey } from '@/utils/scheduleColumns';
 import { hasActiveRowFilters } from '@/utils/tasks';
+import { useLatestRef } from '@/utils/useLatestRef';
 
 const DetailPanel = lazy(() => import('@/components/DetailPanel'));
 const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
@@ -174,23 +175,20 @@ export default function GanttView({
   } = useLinearData(onLinearAuthError, initialRequestedScope);
 
   // Keep ?project= / ?initiative= / ?scope=workspace|none synchronized in the URL
-  const searchParamsRef = useRef(searchParams);
-  searchParamsRef.current = searchParams;
+  const searchParamsRef = useLatestRef(searchParams);
 
   useEffect(() => {
     if (activeScope.kind !== 'workspace' && activeScope.kind !== 'none' && !activeScope.id) return;
     const next = syncScopeQueryParam(activeScope, searchParamsRef.current);
     if (next) setSearchParams(next, { replace: true });
-  }, [activeScope, setSearchParams]);
+  }, [activeScope, setSearchParams, searchParamsRef]);
 
   const [selectedColumns, setSelectedColumns] = useState<ColumnKey[]>(loadVisibleColumns);
 
   // Shared days off calendar. Adding an entry snaps affected tasks off the new days.
   const daysOff = useDaysOff();
-  const daysOffEntriesRef = useRef(daysOff.entries);
-  daysOffEntriesRef.current = daysOff.entries;
-  const daysOffAddRef = useRef(daysOff.add);
-  daysOffAddRef.current = daysOff.add;
+  const daysOffEntriesRef = useLatestRef(daysOff.entries);
+  const daysOffAddRef = useLatestRef(daysOff.add);
 
   const [showDaysOff, setShowDaysOff] = useState(false);
   const openDaysOff = useCallback(() => {
@@ -212,7 +210,7 @@ export default function GanttView({
           toastError(`Added ${added.label}, but failed to adjust tasks: ${message}`);
         });
     },
-    [snapTasksToDaysOff],
+    [snapTasksToDaysOff, daysOffAddRef, daysOffEntriesRef],
   );
 
   const handleSwitchScope = useCallback(() => {
@@ -290,27 +288,27 @@ export default function GanttView({
     ],
   );
 
-  const allKnownTasksRef = useRef(allKnownTasks);
-  allKnownTasksRef.current = allKnownTasks;
-  const projectsByIdRef = useRef(projectsById);
-  projectsByIdRef.current = projectsById;
-  const initiativesByIdRef = useRef(initiativesById);
-  initiativesByIdRef.current = initiativesById;
+  const allKnownTasksRef = useLatestRef(allKnownTasks);
+  const projectsByIdRef = useLatestRef(projectsById);
+  const initiativesByIdRef = useLatestRef(initiativesById);
 
-  const handleOpenRowDetail = useCallback((row: GanttRowItem) => {
-    if (row.kind === 'issue') {
-      const task = allKnownTasksRef.current.find((t) => t.uuid === row.uuid);
-      if (task) openDetailPanel({ kind: 'issue', data: task });
-      return;
-    }
-    if (row.kind === 'project') {
-      const proj = projectsByIdRef.current.get(row.uuid);
-      if (proj) openDetailPanel({ kind: 'project', data: proj });
-      return;
-    }
-    const init = initiativesByIdRef.current.get(row.uuid);
-    if (init) openDetailPanel({ kind: 'initiative', data: init });
-  }, []);
+  const handleOpenRowDetail = useCallback(
+    (row: GanttRowItem) => {
+      if (row.kind === 'issue') {
+        const task = allKnownTasksRef.current.find((t) => t.uuid === row.uuid);
+        if (task) openDetailPanel({ kind: 'issue', data: task });
+        return;
+      }
+      if (row.kind === 'project') {
+        const proj = projectsByIdRef.current.get(row.uuid);
+        if (proj) openDetailPanel({ kind: 'project', data: proj });
+        return;
+      }
+      const init = initiativesByIdRef.current.get(row.uuid);
+      if (init) openDetailPanel({ kind: 'initiative', data: init });
+    },
+    [allKnownTasksRef, projectsByIdRef, initiativesByIdRef],
+  );
 
   // Register host mounts for lazy DetailPanel and MilestonePanel so clicks before chunk load are buffered
   useEffect(() => mountDetailPanelHost(), []);
