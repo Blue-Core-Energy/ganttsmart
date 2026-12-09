@@ -455,6 +455,9 @@ describe('ColumnFilterPopover', () => {
     expect(popover).not.toBeNull();
     expect(popover?.textContent).toContain('August 2025');
     expect(popover?.textContent).toContain('Aug 10, 2025 – Jan 15, 2026');
+    const dayBtn = popover?.querySelector('td button');
+    expect(dayBtn?.className).toContain('focus-visible:ring-accent');
+    expect(dayBtn?.className).toContain('disabled:cursor-not-allowed');
     const clearBtn = popover?.querySelector('button[aria-label="Clear date range filter"]');
     expect(clearBtn).not.toBeNull();
 

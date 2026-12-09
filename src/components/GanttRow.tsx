@@ -28,7 +28,7 @@ import {
   moveTaskDatesPreservingWorkdays,
   parseIsoLocal,
 } from '@/utils/date';
-import { buildNonWorkSpans, calendarFor, formatDayOffRange } from '@/utils/daysOff';
+import { buildNonWorkSpans, calendarFor } from '@/utils/daysOff';
 import {
   assignMilestoneLanes,
   classifyMilestones,
@@ -43,12 +43,15 @@ import {
   scheduleStateClass,
 } from '@/utils/scheduleState';
 import { isTaskDone } from '@/utils/tasks';
+import { timelineGridBackgroundStyle } from '@/utils/timelineGrid';
 import { findWorkflowStateForTask, sortWorkflowStatesForMenu } from '@/utils/workflowStates';
+import { useDragGesture } from '@/hooks/useDragGesture';
 import type { ActiveBarDrag } from './DependencyArrows';
 import CellMenu, { type CellMenuOption } from './CellMenu';
 import DependencyCellPopover from './DependencyCellPopover';
 import { openDetailPanel } from './detailPanelStore';
 import InfoTooltip from './InfoTooltip';
+import NonWorkSpanOverlays from './NonWorkSpanOverlays';
 import PriorityIcon from './PriorityIcon';
 import SingleDatePicker from './SingleDatePicker';
 import StatusIcon from './StatusIcon';
@@ -251,7 +254,7 @@ const GanttRow = memo(function GanttRow({
   const [isMoving, setIsMoving] = useState(false);
   const moveRef = useRef<{ startX: number } | null>(null);
   const didDragRef = useRef(false);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const startDragGesture = useDragGesture();
   const dragRafRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -264,8 +267,6 @@ const GanttRow = memo(function GanttRow({
   }, []);
 
   const isAnyDrag = isDragging || isDraggingStart || isMoving;
-
-  useEffect(() => () => dragCleanupRef.current?.(), []);
 
   // Inline cell editing: status/assignee/dependency dropdowns (portaled menus), title rename, duration edit
   const [menu, setMenu] = useState<'status' | 'assignee' | 'priority' | 'blockedBy' | 'blocks' | null>(null);
@@ -655,11 +656,8 @@ const GanttRow = memo(function GanttRow({
       if (!dueDate) return;
       e.preventDefault();
       e.stopPropagation();
-      dragCleanupRef.current?.();
       dragRef.current = { startX: e.clientX };
       setIsDragging(true);
-      const prevCursor = document.body.style.cursor;
-      document.body.style.cursor = 'col-resize';
 
       const resetState = () => {
         setIsDragging(false);
@@ -668,53 +666,33 @@ const GanttRow = memo(function GanttRow({
         clearBarDragReport();
       };
 
-      const cleanup = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = prevCursor;
-        dragCleanupRef.current = null;
-      };
+      startDragGesture({
+        cursor: 'col-resize',
+        onMove: (ev) => {
+          if (!dragRef.current) return;
+          const delta = ev.clientX - dragRef.current.startX;
+          setDragDelta(delta);
+          scheduleBarDragReport(delta, 0, 0, false);
+        },
+        onCancel: resetState,
+        onEnd: (ev) => {
+          const delta = dragRef.current ? ev.clientX - dragRef.current.startX : 0;
+          const days = Math.round(delta / dayWidth);
 
-      const onMove = (ev: MouseEvent) => {
-        if (!dragRef.current) return;
-        const delta = ev.clientX - dragRef.current.startX;
-        setDragDelta(delta);
-        scheduleBarDragReport(delta, 0, 0, false);
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanup();
+          // Reset all drag state BEFORE the mutation to avoid double-applying the delta
           resetState();
-        }
-      };
 
-      const onUp = (ev: MouseEvent) => {
-        cleanup();
-        const delta = dragRef.current ? ev.clientX - dragRef.current.startX : 0;
-        const days = Math.round(delta / dayWidth);
-
-        // Reset all drag state BEFORE the mutation to avoid double-applying the delta
-        resetState();
-
-        if (days !== 0) {
-          const nd = new Date(dueDate);
-          nd.setDate(nd.getDate() + days);
-          const nextDue = formatIsoDate(nd);
-          if (item.startDate && nextDue < item.startDate) return;
-          void triggerReschedule(nextDue);
-        }
-      };
-
-      dragCleanupRef.current = cleanup;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
+          if (days !== 0) {
+            const nd = new Date(dueDate);
+            nd.setDate(nd.getDate() + days);
+            const nextDue = formatIsoDate(nd);
+            if (item.startDate && nextDue < item.startDate) return;
+            void triggerReschedule(nextDue);
+          }
+        },
+      });
     },
-    [dayWidth, dueDate, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport],
+    [dayWidth, dueDate, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport, startDragGesture],
   );
 
   // Start date drag (left edge)
@@ -722,11 +700,8 @@ const GanttRow = memo(function GanttRow({
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      dragCleanupRef.current?.();
       startDragRef.current = { startX: e.clientX };
       setIsDraggingStart(true);
-      const prevCursor = document.body.style.cursor;
-      document.body.style.cursor = 'col-resize';
 
       const resetState = () => {
         setIsDraggingStart(false);
@@ -735,53 +710,41 @@ const GanttRow = memo(function GanttRow({
         clearBarDragReport();
       };
 
-      const cleanup = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = prevCursor;
-        dragCleanupRef.current = null;
-      };
+      startDragGesture({
+        cursor: 'col-resize',
+        onMove: (ev) => {
+          if (!startDragRef.current) return;
+          const delta = ev.clientX - startDragRef.current.startX;
+          setStartDragDelta(delta);
+          scheduleBarDragReport(0, delta, 0, false);
+        },
+        onCancel: resetState,
+        onEnd: (ev) => {
+          const delta = startDragRef.current ? ev.clientX - startDragRef.current.startX : 0;
+          const days = Math.round(delta / dayWidth);
 
-      const onMove = (ev: MouseEvent) => {
-        if (!startDragRef.current) return;
-        const delta = ev.clientX - startDragRef.current.startX;
-        setStartDragDelta(delta);
-        scheduleBarDragReport(0, delta, 0, false);
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanup();
+          // Reset all drag state BEFORE the mutation
           resetState();
-        }
-      };
 
-      const onUp = (ev: MouseEvent) => {
-        cleanup();
-        const delta = startDragRef.current ? ev.clientX - startDragRef.current.startX : 0;
-        const days = Math.round(delta / dayWidth);
-
-        // Reset all drag state BEFORE the mutation
-        resetState();
-
-        if (days !== 0) {
-          const nd = new Date(barStartBaseDate);
-          nd.setDate(nd.getDate() + days);
-          const nextStart = formatIsoDate(nd);
-          if (item.due && nextStart > item.due) return;
-          void triggerRescheduleStart(nextStart);
-        }
-      };
-
-      dragCleanupRef.current = cleanup;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
+          if (days !== 0) {
+            const nd = new Date(barStartBaseDate);
+            nd.setDate(nd.getDate() + days);
+            const nextStart = formatIsoDate(nd);
+            if (item.due && nextStart > item.due) return;
+            void triggerRescheduleStart(nextStart);
+          }
+        },
+      });
     },
-    [dayWidth, barStartBaseDate, triggerRescheduleStart, item.due, scheduleBarDragReport, clearBarDragReport],
+    [
+      dayWidth,
+      barStartBaseDate,
+      triggerRescheduleStart,
+      item.due,
+      scheduleBarDragReport,
+      clearBarDragReport,
+      startDragGesture,
+    ],
   );
 
   // Whole bar move (shift both start and due dates while preserving workday duration)
@@ -790,12 +753,9 @@ const GanttRow = memo(function GanttRow({
       if (!dueDate) return;
       e.preventDefault();
       e.stopPropagation();
-      dragCleanupRef.current?.();
       moveRef.current = { startX: e.clientX };
       didDragRef.current = false;
       setIsMoving(true);
-      const prevCursor = document.body.style.cursor;
-      document.body.style.cursor = 'grabbing';
 
       const resetState = () => {
         setIsMoving(false);
@@ -804,55 +764,35 @@ const GanttRow = memo(function GanttRow({
         clearBarDragReport();
       };
 
-      const cleanup = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = prevCursor;
-        dragCleanupRef.current = null;
-      };
+      startDragGesture({
+        cursor: 'grabbing',
+        onMove: (ev) => {
+          if (!moveRef.current) return;
+          const delta = ev.clientX - moveRef.current.startX;
+          if (Math.abs(delta) > 3) didDragRef.current = true;
+          setMoveDelta(delta);
+          scheduleBarDragReport(0, 0, delta, true);
+        },
+        onCancel: resetState,
+        onEnd: (ev) => {
+          const delta = moveRef.current ? ev.clientX - moveRef.current.startX : 0;
+          const days = Math.round(delta / dayWidth);
 
-      const onMove = (ev: MouseEvent) => {
-        if (!moveRef.current) return;
-        const delta = ev.clientX - moveRef.current.startX;
-        if (Math.abs(delta) > 3) didDragRef.current = true;
-        setMoveDelta(delta);
-        scheduleBarDragReport(0, 0, delta, true);
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanup();
+          // Reset all drag state BEFORE mutations
           resetState();
-        }
-      };
 
-      const onUp = (ev: MouseEvent) => {
-        cleanup();
-        const delta = moveRef.current ? ev.clientX - moveRef.current.startX : 0;
-        const days = Math.round(delta / dayWidth);
-
-        // Reset all drag state BEFORE mutations
-        resetState();
-
-        if (days !== 0) {
-          const moved = isIssueRow
-            ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, days, calendar)
-            : { start: addDays(barStartBaseDate, days), due: addDays(dueDate, days) };
-          const nextDue = formatIsoDate(moved.due);
-          const nextStart = formatIsoDate(moved.start);
-          if (nextDue !== item.due || nextStart !== item.startDate || item.isDueImplicit) {
-            void triggerRescheduleRange(nextDue, nextStart);
+          if (days !== 0) {
+            const moved = isIssueRow
+              ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, days, calendar)
+              : { start: addDays(barStartBaseDate, days), due: addDays(dueDate, days) };
+            const nextDue = formatIsoDate(moved.due);
+            const nextStart = formatIsoDate(moved.start);
+            if (nextDue !== item.due || nextStart !== item.startDate || item.isDueImplicit) {
+              void triggerRescheduleRange(nextDue, nextStart);
+            }
           }
-        }
-      };
-
-      dragCleanupRef.current = cleanup;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
+        },
+      });
     },
     [
       dayWidth,
@@ -866,34 +806,15 @@ const GanttRow = memo(function GanttRow({
       item.isDueImplicit,
       scheduleBarDragReport,
       clearBarDragReport,
+      startDragGesture,
     ],
   );
 
   // CSS background grid style (eliminates per-day DOM nodes)
-  const timelineBackgroundStyle = useMemo<React.CSSProperties | undefined>(() => {
-    const lineColor = 'color-mix(in srgb, var(--color-border-primary) 30%, transparent)';
-    if (timeScale === 'day') {
-      const weekendColor = 'color-mix(in srgb, var(--color-bg-hover) 30%, transparent)';
-      const satOffsetPx = ((6 - chartStart.getDay() + 7) % 7) * dayWidth;
-      const lineStop = Math.max(0, dayWidth - 1);
-      return {
-        backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${String(lineStop)}px, ${lineColor} ${String(lineStop)}px, ${lineColor} ${String(dayWidth)}px), repeating-linear-gradient(to right, ${weekendColor} 0, ${weekendColor} ${String(2 * dayWidth)}px, transparent ${String(2 * dayWidth)}px, transparent ${String(7 * dayWidth)}px)`,
-        backgroundSize: `${String(dayWidth)}px 100%, ${String(7 * dayWidth)}px 100%`,
-        backgroundPosition: `0 0, ${String(satOffsetPx)}px 0`,
-      };
-    }
-    if (timeScale === 'week') {
-      const weekWidth = 7 * dayWidth;
-      const monOffsetPx = ((1 - chartStart.getDay() + 7) % 7) * dayWidth;
-      const lineStop = Math.max(0, weekWidth - 1);
-      return {
-        backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${String(lineStop)}px, ${lineColor} ${String(lineStop)}px, ${lineColor} ${String(weekWidth)}px)`,
-        backgroundSize: `${String(weekWidth)}px 100%`,
-        backgroundPosition: `${String(monOffsetPx)}px 0`,
-      };
-    }
-    return undefined;
-  }, [timeScale, chartStart, dayWidth]);
+  const timelineBackgroundStyle = useMemo(
+    () => timelineGridBackgroundStyle(chartStart, dayWidth, timeScale),
+    [chartStart, dayWidth, timeScale],
+  );
 
   // Days off shading: spans positioned over the grid (issues only for personal days off; company-wide for all)
   const nonWorkSpans = useMemo(
@@ -1994,23 +1915,12 @@ const GanttRow = memo(function GanttRow({
                 style={{ left: todayOffset * dayWidth, width: dayWidth }}
               />
             )}
-            {nonWorkSpans.map((span) => {
-              const entry = daysOff?.find((e) => e.id === span.id);
-              return (
-                <div
-                  key={span.id}
-                  data-day-off={span.label}
-                  data-day-off-scope={span.scope}
-                  className={`absolute top-0 bottom-0 ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
-                  style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
-                  title={
-                    span.scope === 'person'
-                      ? `${span.label} · ${item.assignee} out${entry ? ` · ${formatDayOffRange(entry)}` : ''}`
-                      : `${span.label}${entry ? ` · ${formatDayOffRange(entry)}` : ''}`
-                  }
-                />
-              );
-            })}
+            <NonWorkSpanOverlays
+              spans={nonWorkSpans}
+              {...(daysOff ? { daysOff } : {})}
+              dayWidth={dayWidth}
+              {...(isIssueRow ? { assigneeName: item.assignee } : {})}
+            />
           </div>
 
           {/* Today marker at week/month scale (cells are too coarse to highlight) */}
