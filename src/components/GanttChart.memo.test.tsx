@@ -70,8 +70,6 @@ function buildProps(
     unscheduledRows: [],
     onDayWidthChange: noopSync,
     onReschedule: noopAsync,
-    onRescheduleStart: noopAsync,
-    onRescheduleRange: noopAsync,
     onRescheduleRow: noopAsync,
     onRescheduleStartRow: noopAsync,
     onRescheduleRangeRow: noopAsync,

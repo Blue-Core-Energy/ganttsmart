@@ -8,7 +8,7 @@ import { registerMilestonePanelHandlers } from './milestonePanelStore';
 import { registerDetailPanelHandlers } from './detailPanelStore';
 import { makeFilters, makeIssueRow, makeMilestone, makeRow, makeTask as buildTask } from '@/test/factories';
 import { MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
-import type { InlineEditHandlers, Milestone, Task } from '@/types';
+import type { Milestone, RowInlineEditHandlers, Task } from '@/types';
 
 const makeTask = (overrides: Partial<Task> = {}): Task =>
   buildTask({ startDate: '2026-05-01', status: 'In Progress', statusType: 'started', ...overrides });
@@ -655,12 +655,13 @@ describe('GanttChart project grouping (IT-172)', () => {
 });
 
 describe('GanttChart dependency columns and connection dots', () => {
-  const inlineEdit: InlineEditHandlers = {
+  const rowInlineEdit: RowInlineEditHandlers = {
     loadWorkflowStates: vi.fn().mockResolvedValue([]),
     loadAssignableUsers: vi.fn().mockResolvedValue([]),
+    loadProjectStatuses: vi.fn().mockResolvedValue([]),
     setStatus: vi.fn().mockResolvedValue(undefined),
     setAssignee: vi.fn().mockResolvedValue(undefined),
-    renameTask: vi.fn().mockResolvedValue(undefined),
+    renameRow: vi.fn().mockResolvedValue(undefined),
   };
 
   it('passes taskByIdMap and dependency handlers cleanly and renders duration, blockedBy, and blocks columns', () => {
@@ -698,7 +699,7 @@ describe('GanttChart dependency columns and connection dots', () => {
           error: '',
           dayWidth: 30,
           selectedColumns: ['id', 'task', 'duration', 'blockedBy', 'blocks'],
-          inlineEdit,
+          rowInlineEdit,
           onCreateRelation: vi.fn().mockResolvedValue(undefined),
           onCreateRelationsByIdentifiers: vi.fn().mockResolvedValue({ added: [], failed: [] }),
           onRemoveRelation: vi.fn().mockResolvedValue(undefined),

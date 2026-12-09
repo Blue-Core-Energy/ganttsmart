@@ -38,7 +38,6 @@ import type { ThemePreference } from '@/hooks/useTheme';
 import type {
   GanttRowItem,
   InitiativeStatus,
-  InlineEditHandlers,
   NewDayOff,
   ProjectStatus,
   ProjectSummary,
@@ -64,9 +63,9 @@ export default function GanttView({
   theme,
   setTheme,
 }: {
-  onDisconnectLinear: () => void | Promise<void>;
-  onLinearAuthError: () => Promise<void>;
-  onSignOut: () => void;
+  onDisconnectLinear: () => unknown;
+  onLinearAuthError: () => unknown;
+  onSignOut: () => unknown;
   theme: ThemePreference;
   setTheme: (next: ThemePreference) => void;
 }) {
@@ -96,10 +95,6 @@ export default function GanttView({
       cancelled = true;
     };
   }, []);
-
-  const handleLinearAuthError = useCallback(() => {
-    void onLinearAuthError();
-  }, [onLinearAuthError]);
 
   const {
     initiatives,
@@ -152,8 +147,6 @@ export default function GanttView({
     zoomIn,
     zoomOut,
     reschedule,
-    rescheduleStart,
-    rescheduleRange,
     rescheduleNode,
     rescheduleNodeStart,
     rescheduleNodeRange,
@@ -178,7 +171,7 @@ export default function GanttView({
     createRelationsByIdentifiers,
     removeRelation,
     reorderTask,
-  } = useLinearData(handleLinearAuthError, initialRequestedScope);
+  } = useLinearData(onLinearAuthError, initialRequestedScope);
 
   // Keep ?project= / ?initiative= / ?scope=workspace|none synchronized in the URL
   const searchParamsRef = useRef(searchParams);
@@ -191,60 +184,6 @@ export default function GanttView({
   }, [activeScope, setSearchParams]);
 
   const [selectedColumns, setSelectedColumns] = useState<ColumnKey[]>(loadVisibleColumns);
-
-  const handleReschedule = useCallback(
-    async (taskUuid: string, newDueDate: string) => {
-      await reschedule(taskUuid, newDueDate);
-    },
-    [reschedule],
-  );
-
-  const handleRescheduleStart = useCallback(
-    async (taskUuid: string, newStartDate: string | null) => {
-      await rescheduleStart(taskUuid, newStartDate);
-    },
-    [rescheduleStart],
-  );
-
-  const handleRescheduleRange = useCallback(
-    async (taskUuid: string, newDueDate: string, newStartDate: string | null) => {
-      await rescheduleRange(taskUuid, newDueDate, newStartDate);
-    },
-    [rescheduleRange],
-  );
-
-  const handleRescheduleRow = useCallback(
-    async (row: GanttRowItem, newDueDate: string) => {
-      if (row.kind === 'issue') {
-        await reschedule(row.uuid, newDueDate);
-      } else {
-        await rescheduleNode(row, newDueDate);
-      }
-    },
-    [reschedule, rescheduleNode],
-  );
-
-  const handleRescheduleStartRow = useCallback(
-    async (row: GanttRowItem, newStartDate: string | null) => {
-      if (row.kind === 'issue') {
-        await rescheduleStart(row.uuid, newStartDate);
-      } else {
-        await rescheduleNodeStart(row, newStartDate);
-      }
-    },
-    [rescheduleStart, rescheduleNodeStart],
-  );
-
-  const handleRescheduleRangeRow = useCallback(
-    async (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => {
-      if (row.kind === 'issue') {
-        await rescheduleRange(row.uuid, newDueDate, newStartDate);
-      } else {
-        await rescheduleNodeRange(row, newDueDate, newStartDate);
-      }
-    },
-    [rescheduleRange, rescheduleNodeRange],
-  );
 
   // Shared days off calendar. Adding an entry snaps affected tasks off the new days.
   const daysOff = useDaysOff();
@@ -290,26 +229,6 @@ export default function GanttView({
     };
   }, [daysOff.entries]);
 
-  const inlineEdit = useMemo<InlineEditHandlers>(
-    () => ({
-      loadWorkflowStates: loadTeamWorkflowStates,
-      loadAssignableUsers,
-      setStatus: async (taskUuid, state) => {
-        await setTaskStatus(taskUuid, state);
-      },
-      setAssignee: async (taskUuid, user) => {
-        await setTaskAssignee(taskUuid, user);
-      },
-      setPriority: async (taskUuid, priorityVal) => {
-        await setTaskPriority(taskUuid, priorityVal);
-      },
-      renameTask: async (taskUuid, title) => {
-        await renameTask(taskUuid, title);
-      },
-    }),
-    [loadTeamWorkflowStates, loadAssignableUsers, setTaskStatus, setTaskAssignee, setTaskPriority, renameTask],
-  );
-
   const rowInlineEdit = useMemo<RowInlineEditHandlers>(
     () => ({
       loadWorkflowStates: loadTeamWorkflowStates,
@@ -317,7 +236,7 @@ export default function GanttView({
       loadProjectStatuses: loadProjectStatusList,
       setStatus: async (row, stateOrStatus) => {
         if (row.kind === 'issue') {
-          await inlineEdit.setStatus(row.uuid, stateOrStatus as WorkflowState);
+          await setTaskStatus(row.uuid, stateOrStatus as WorkflowState);
         } else if (row.kind === 'project') {
           await setProjectStatus(row.uuid, stateOrStatus as ProjectStatus);
         } else {
@@ -326,7 +245,7 @@ export default function GanttView({
       },
       setAssignee: async (row, user) => {
         if (row.kind === 'issue') {
-          await inlineEdit.setAssignee(row.uuid, user);
+          await setTaskAssignee(row.uuid, user);
         } else if (row.kind === 'project') {
           await setProjectLead(row.uuid, user);
         } else {
@@ -335,7 +254,7 @@ export default function GanttView({
       },
       setPriority: async (row, priorityVal) => {
         if (row.kind === 'issue') {
-          await inlineEdit.setPriority?.(row.uuid, priorityVal);
+          await setTaskPriority(row.uuid, priorityVal);
         } else if (row.kind === 'project') {
           await setProjectPriority(row.uuid, priorityVal);
         } else {
@@ -344,7 +263,7 @@ export default function GanttView({
       },
       renameRow: async (row, title) => {
         if (row.kind === 'issue') {
-          await inlineEdit.renameTask(row.uuid, title);
+          await renameTask(row.uuid, title);
         } else if (row.kind === 'project') {
           await renameProject(row.uuid, title);
         } else {
@@ -356,7 +275,10 @@ export default function GanttView({
       loadTeamWorkflowStates,
       loadAssignableUsers,
       loadProjectStatusList,
-      inlineEdit,
+      setTaskStatus,
+      setTaskAssignee,
+      setTaskPriority,
+      renameTask,
       setProjectStatus,
       setInitiativeStatus,
       setProjectLead,
@@ -588,21 +510,12 @@ export default function GanttView({
     localStorage.setItem('gantt_onboarding_done', '1');
   };
 
-  const handleAddProjectLinkToLinear = useCallback(() => {
-    void addProjectLinkToLinear();
-  }, [addProjectLinkToLinear]);
-
-  const handleLoadAllScopeProjects = useCallback(() => {
-    void loadAllScopeProjects();
-  }, [loadAllScopeProjects]);
-
   return (
     <div className="h-screen flex flex-col bg-bg-primary overflow-hidden print:h-auto print:block print:overflow-visible">
       {showOnboarding && <Onboarding onComplete={completeOnboarding} />}
 
       <Header
         projectName={projectName}
-        entityName={projectName}
         loading={loading}
         lastSynced={lastSynced}
         userName={userName}
@@ -619,7 +532,7 @@ export default function GanttView({
         linearProjectUrl={linearProjectUrl}
         isLinkedInLinear={isLinkedInLinear}
         linkingToLinear={linkingToLinear}
-        onAddToLinear={handleAddProjectLinkToLinear}
+        onAddToLinear={addProjectLinkToLinear}
         onOpenDaysOff={openDaysOff}
         daysOffCount={daysOff.entries.length}
       />
@@ -635,7 +548,7 @@ export default function GanttView({
         statusColumnHidden={!selectedColumns.includes('status')}
         unloadedProjectCount={activeScope.kind !== 'project' ? unloadedProjectIds.length : 0}
         loadingAllProjects={loadingAllProjects}
-        onLoadAllProjects={handleLoadAllScopeProjects}
+        onLoadAllProjects={loadAllScopeProjects}
       />
 
       <div className="flex-1 min-h-0 overflow-hidden print:overflow-visible">
@@ -657,10 +570,7 @@ export default function GanttView({
           dayWidth={dayWidth}
           onDayWidthChange={setDayWidth}
           timeScale={timeScale}
-          onReschedule={handleReschedule}
-          onRescheduleStart={handleRescheduleStart}
-          onRescheduleRange={handleRescheduleRange}
-          inlineEdit={inlineEdit}
+          onReschedule={reschedule}
           allKnownTasks={allKnownTasks}
           onCreateRelation={createRelation}
           onCreateRelationsByIdentifiers={createRelationsByIdentifiers}
@@ -685,14 +595,14 @@ export default function GanttView({
           unscheduledRows={unscheduledRows}
           hiddenInto={hiddenInto}
           onToggleExpand={toggleExpanded}
-          onRescheduleRow={handleRescheduleRow}
-          onRescheduleStartRow={handleRescheduleStartRow}
-          onRescheduleRangeRow={handleRescheduleRangeRow}
+          onRescheduleRow={rescheduleNode}
+          onRescheduleStartRow={rescheduleNodeStart}
+          onRescheduleRangeRow={rescheduleNodeRange}
           rowInlineEdit={rowInlineEdit}
           onOpenRowDetail={handleOpenRowDetail}
           unloadedProjectCount={activeScope.kind !== 'project' ? unloadedProjectIds.length : 0}
           loadingAllProjects={loadingAllProjects}
-          onLoadAllProjects={handleLoadAllScopeProjects}
+          onLoadAllProjects={loadAllScopeProjects}
           onSwitchScope={handleSwitchScope}
         />
       </div>

@@ -633,12 +633,7 @@ describe('Header scope and FolderBreadcrumb integration (IT-185)', () => {
     await act(async () => {
       await Promise.resolve();
       root?.render(
-        <Header
-          {...headerProps}
-          activeScope={{ kind: 'initiative', id: 'init-1' }}
-          onSelectScope={onSelectScope}
-          entityName="Platform Modernization"
-        />,
+        <Header {...headerProps} activeScope={{ kind: 'initiative', id: 'init-1' }} onSelectScope={onSelectScope} />,
       );
     });
 

@@ -13,7 +13,7 @@ interface Props {
   statusColumnHidden?: boolean;
   unloadedProjectCount?: number;
   loadingAllProjects?: boolean;
-  onLoadAllProjects?: () => void;
+  onLoadAllProjects?: () => unknown;
 }
 
 // Icons

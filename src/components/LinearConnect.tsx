@@ -5,7 +5,7 @@ interface Props {
   /** Why the last connection attempt failed, if it did. */
   error?: string | null;
   onConnect: () => unknown;
-  onSignOut: () => void;
+  onSignOut: () => unknown;
 }
 
 export default function LinearConnect({ userEmail, error, onConnect, onSignOut }: Props) {

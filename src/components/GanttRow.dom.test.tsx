@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRow as buildRow } from '@/test/factories';
-import type { GanttRowItem, InlineEditHandlers } from '@/types';
+import type { GanttRowItem, RowInlineEditHandlers } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
 import GanttRow from './GanttRow';
 
@@ -47,14 +47,15 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
 
   it('opens DetailPanel on Enter and i, and starts inline title rename on F2 without conflicting with s or Alt+Arrow', async () => {
     const onOpenDetail = vi.fn();
-    const renameTask = vi.fn(() => Promise.resolve());
+    const renameRow = vi.fn(() => Promise.resolve());
     const onReorder = vi.fn();
-    const inlineEdit: InlineEditHandlers = {
+    const rowInlineEdit: RowInlineEditHandlers = {
       loadWorkflowStates: vi.fn(() => Promise.resolve([])),
       loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+      loadProjectStatuses: vi.fn(() => Promise.resolve([])),
       setStatus: vi.fn(() => Promise.resolve()),
       setAssignee: vi.fn(() => Promise.resolve()),
-      renameTask,
+      renameRow,
     };
 
     await act(async () => {
@@ -64,14 +65,14 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
           <GanttRow
             {...baseProps}
             row={makeRow({ rowKey: 'ENG-1', id: 'ENG-1', uuid: 'uuid-1' })}
-            inlineEdit={inlineEdit}
+            rowInlineEdit={rowInlineEdit}
             onOpenDetail={onOpenDetail}
             onReorder={onReorder}
           />
           <GanttRow
             {...baseProps}
             row={makeRow({ rowKey: 'ENG-2', id: 'ENG-2', uuid: 'uuid-2', title: 'Second Task' })}
-            inlineEdit={inlineEdit}
+            rowInlineEdit={rowInlineEdit}
             onOpenDetail={onOpenDetail}
             onReorder={onReorder}
           />
@@ -137,7 +138,7 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
       await Promise.resolve();
       titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    expect(renameTask).toHaveBeenCalledWith('uuid-1', 'Renamed Task');
+    expect(renameRow).toHaveBeenCalledWith(expect.objectContaining({ uuid: 'uuid-1' }), 'Renamed Task');
 
     // F2 followed by Escape cancels rename and restores focus to the row
     await act(async () => {
