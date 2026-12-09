@@ -69,36 +69,36 @@ export interface GanttRowProps {
   colWidths: ColumnWidths;
   stickyOffsets?: Partial<Record<ColumnKey, number>>;
   lastFrozenColumn?: ColumnKey;
-  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
-  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
-  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
-  /** Enables the status/assignee/priority dropdowns and double-click title rename (never for read-only rows) */
-  rowInlineEdit?: RowInlineEditHandlers;
+  onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
+  onRescheduleStartRow: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
+  onRescheduleRangeRow: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
+  /** Inline edit handlers for status, assignee, priority, and title (suppressed on read-only external rows) */
+  rowInlineEdit: RowInlineEditHandlers;
   onOpenDetail?: (row: GanttRowItem) => void;
   showInlineMilestones?: boolean;
-  onMilestoneMouseDown?: (
+  onMilestoneMouseDown: (
     e: React.MouseEvent,
     milestone: ClassifiedMilestone & { dayOffset: number },
     allowDrag: boolean,
   ) => void;
-  onMilestoneClick?: (milestone: ClassifiedMilestone) => void;
-  onMilestoneKeyReschedule?: (milestone: ClassifiedMilestone, deltaDays: number) => void;
+  onMilestoneClick: (milestone: ClassifiedMilestone) => void;
+  onMilestoneKeyReschedule: (milestone: ClassifiedMilestone, deltaDays: number) => void;
   activeMilestoneDrag?: { id: string; delta: number } | null;
   multiYear?: boolean;
-  onConnectStart?: (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => void;
+  onConnectStart: (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => void;
   getAllKnownTasks?: () => Task[];
   projectTasks?: Task[];
   taskByIdMap?: ReadonlyMap<string, Task>;
   getTaskByIdMap?: () => ReadonlyMap<string, Task> | undefined;
-  onCreateRelationsByIdentifiers?: (
+  onCreateRelationsByIdentifiers: (
     anchorTaskId: string,
     direction: 'blockedBy' | 'blocks',
     identifiers: string[],
   ) => Promise<{ added: string[]; failed: Array<{ id: string; reason: string }> }>;
-  onRemoveRelation?: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
+  onRemoveRelation: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
   isConnecting?: boolean;
   depViolation?: string[]; // list of blocker IDs whose schedule is violated
-  onReorder?: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
+  onReorder: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
   isExternalReadOnly?: boolean;
   isHighlighted?: boolean;
   connectHighlight?: 'valid' | 'cycle';
@@ -173,32 +173,24 @@ const GanttRow = memo(function GanttRow({
   const isIssueRow = item.kind === 'issue';
   const cellAttrId = isIssueRow ? item.id : item.rowKey;
 
-  const hasReschedule = Boolean(onRescheduleRow);
-  const hasRescheduleStart = Boolean(onRescheduleStartRow);
-  const hasRescheduleRange = Boolean(onRescheduleRangeRow);
-
-  const canDragDue = hasReschedule && !isExternalReadOnly && !item.isUnscheduledExternal;
-  const canDragStart = hasRescheduleStart && !isExternalReadOnly && !item.isUnscheduledExternal;
-  const canConnect = Boolean(onConnectStart) && isIssueRow && !isExternalReadOnly && !item.isExternal;
-  const canInlineEdit = Boolean(rowInlineEdit) && !isExternalReadOnly && !item.isUnscheduledExternal;
-  const canEditDeps =
-    Boolean(rowInlineEdit && onCreateRelationsByIdentifiers && onRemoveRelation) &&
-    isIssueRow &&
-    !isExternalReadOnly &&
-    !item.isExternal;
+  const canDragDue = !isExternalReadOnly && !item.isUnscheduledExternal;
+  const canDragStart = !isExternalReadOnly && !item.isUnscheduledExternal;
+  const canConnect = isIssueRow && !isExternalReadOnly && !item.isExternal;
+  const canInlineEdit = !isExternalReadOnly && !item.isUnscheduledExternal;
+  const canEditDeps = isIssueRow && !isExternalReadOnly && !item.isExternal;
 
   const triggerReschedule = useCallback(
-    (newDueDate: string) => onRescheduleRow?.(item, newDueDate),
+    (newDueDate: string) => onRescheduleRow(item, newDueDate),
     [onRescheduleRow, item],
   );
 
   const triggerRescheduleStart = useCallback(
-    (newStartDate: string | null) => onRescheduleStartRow?.(item, newStartDate),
+    (newStartDate: string | null) => onRescheduleStartRow(item, newStartDate),
     [onRescheduleStartRow, item],
   );
 
   const triggerRescheduleRange = useCallback(
-    (newDueDate: string, newStartDate: string | null) => onRescheduleRangeRow?.(item, newDueDate, newStartDate),
+    (newDueDate: string, newStartDate: string | null) => onRescheduleRangeRow(item, newDueDate, newStartDate),
     [onRescheduleRangeRow, item],
   );
 
@@ -260,7 +252,6 @@ const GanttRow = memo(function GanttRow({
   const moveRef = useRef<{ startX: number } | null>(null);
   const didDragRef = useRef(false);
   const dragCleanupRef = useRef<(() => void) | null>(null);
-  const milestoneDragTrackRef = useRef<{ startX: number; didDrag: boolean } | null>(null);
   const dragRafRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -339,14 +330,14 @@ const GanttRow = memo(function GanttRow({
     };
     if (kind === 'status') {
       if (item.kind === 'issue' && !teamStates) {
-        rowInlineEdit?.loadWorkflowStates(item.teamId).then(setTeamStates).catch(fail('statuses'));
+        rowInlineEdit.loadWorkflowStates(item.teamId).then(setTeamStates).catch(fail('statuses'));
       } else if (item.kind === 'project' && !projectStatuses) {
-        rowInlineEdit?.loadProjectStatuses().then(setProjectStatuses).catch(fail('statuses'));
+        rowInlineEdit.loadProjectStatuses().then(setProjectStatuses).catch(fail('statuses'));
       }
     }
     if (kind === 'assignee' && !teamUsers) {
       const teamIdForUsers = item.kind === 'issue' ? item.teamId : '';
-      rowInlineEdit?.loadAssignableUsers(teamIdForUsers).then(setTeamUsers).catch(fail('users'));
+      rowInlineEdit.loadAssignableUsers(teamIdForUsers).then(setTeamUsers).catch(fail('users'));
     }
   };
 
@@ -418,16 +409,16 @@ const GanttRow = memo(function GanttRow({
         onSelect={(val) => {
           if (item.kind === 'initiative') {
             const st = INITIATIVE_STATUSES.find((s) => s === val);
-            if (st) void rowInlineEdit?.setStatus(item, st);
+            if (st) void rowInlineEdit.setStatus(item, st);
             return;
           }
           if (item.kind === 'project') {
             const ps = projectStatuses?.find((s) => s.id === val);
-            if (ps) void rowInlineEdit?.setStatus(item, ps);
+            if (ps) void rowInlineEdit.setStatus(item, ps);
             return;
           }
           const state = teamStates?.find((st) => st.id === val);
-          if (state) void rowInlineEdit?.setStatus(item, state);
+          if (state) void rowInlineEdit.setStatus(item, state);
         }}
       />
     ) : null;
@@ -469,7 +460,7 @@ const GanttRow = memo(function GanttRow({
     }
     const next = titleDraft.trim();
     if (save && next && next !== item.title) {
-      void rowInlineEdit?.renameRow(item, next);
+      void rowInlineEdit.renameRow(item, next);
     }
   };
 
@@ -490,7 +481,7 @@ const GanttRow = memo(function GanttRow({
     if (restoreFocus) {
       requestAnimationFrame(() => durationButtonRef.current?.focus());
     }
-    if (!save || !hasReschedule || !itemStartDate) return;
+    if (!save || !itemStartDate) return;
     const raw = durationDraft.trim().replace(/d$/i, '').trim();
     if (!/^\d+$/.test(raw)) return;
     const n = Number(raw);
@@ -709,7 +700,7 @@ const GanttRow = memo(function GanttRow({
         // Reset all drag state BEFORE the mutation to avoid double-applying the delta
         resetState();
 
-        if (hasReschedule && days !== 0) {
+        if (days !== 0) {
           const nd = new Date(dueDate);
           nd.setDate(nd.getDate() + days);
           const nextDue = formatIsoDate(nd);
@@ -723,7 +714,7 @@ const GanttRow = memo(function GanttRow({
       document.addEventListener('mouseup', onUp);
       window.addEventListener('keydown', onKeyDown, true);
     },
-    [dayWidth, dueDate, hasReschedule, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport],
+    [dayWidth, dueDate, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport],
   );
 
   // Start date drag (left edge)
@@ -776,7 +767,7 @@ const GanttRow = memo(function GanttRow({
         // Reset all drag state BEFORE the mutation
         resetState();
 
-        if (hasRescheduleStart && days !== 0) {
+        if (days !== 0) {
           const nd = new Date(barStartBaseDate);
           nd.setDate(nd.getDate() + days);
           const nextStart = formatIsoDate(nd);
@@ -790,15 +781,7 @@ const GanttRow = memo(function GanttRow({
       document.addEventListener('mouseup', onUp);
       window.addEventListener('keydown', onKeyDown, true);
     },
-    [
-      dayWidth,
-      barStartBaseDate,
-      hasRescheduleStart,
-      triggerRescheduleStart,
-      item.due,
-      scheduleBarDragReport,
-      clearBarDragReport,
-    ],
+    [dayWidth, barStartBaseDate, triggerRescheduleStart, item.due, scheduleBarDragReport, clearBarDragReport],
   );
 
   // Whole bar move (shift both start and due dates while preserving workday duration)
@@ -860,17 +843,8 @@ const GanttRow = memo(function GanttRow({
             : { start: addDays(barStartBaseDate, days), due: addDays(dueDate, days) };
           const nextDue = formatIsoDate(moved.due);
           const nextStart = formatIsoDate(moved.start);
-          if (hasRescheduleRange) {
-            if (nextDue !== item.due || nextStart !== item.startDate || item.isDueImplicit) {
-              void triggerRescheduleRange(nextDue, nextStart);
-            }
-          } else {
-            if (hasReschedule && nextDue !== item.due) {
-              void triggerReschedule(nextDue);
-            }
-            if (hasRescheduleStart && nextStart !== item.startDate) {
-              void triggerRescheduleStart(nextStart);
-            }
+          if (nextDue !== item.due || nextStart !== item.startDate || item.isDueImplicit) {
+            void triggerRescheduleRange(nextDue, nextStart);
           }
         }
       };
@@ -886,11 +860,6 @@ const GanttRow = memo(function GanttRow({
       barStartBaseDate,
       isIssueRow,
       calendar,
-      hasReschedule,
-      hasRescheduleStart,
-      hasRescheduleRange,
-      triggerReschedule,
-      triggerRescheduleStart,
       triggerRescheduleRange,
       item.due,
       item.startDate,
@@ -1167,28 +1136,26 @@ const GanttRow = memo(function GanttRow({
         const indent = computeTaskIndent(effectiveDepth);
         return (
           <div className="flex items-center gap-2.5 min-w-0">
-            {onReorder && (
-              <span
-                className={`shrink-0 -ml-2 text-text-muted opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-                onMouseDown={() => {
-                  setRowDragEnabled(true);
-                }}
-                onMouseUp={() => {
-                  setRowDragEnabled(false);
-                }}
-                title="Drag to reorder (Alt+↑/↓)"
-                aria-hidden="true"
-              >
-                <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-                  <circle cx="3" cy="2.5" r="1.2" />
-                  <circle cx="7" cy="2.5" r="1.2" />
-                  <circle cx="3" cy="7" r="1.2" />
-                  <circle cx="7" cy="7" r="1.2" />
-                  <circle cx="3" cy="11.5" r="1.2" />
-                  <circle cx="7" cy="11.5" r="1.2" />
-                </svg>
-              </span>
-            )}
+            <span
+              className={`shrink-0 -ml-2 text-text-muted opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+              onMouseDown={() => {
+                setRowDragEnabled(true);
+              }}
+              onMouseUp={() => {
+                setRowDragEnabled(false);
+              }}
+              title="Drag to reorder (Alt+↑/↓)"
+              aria-hidden="true"
+            >
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+                <circle cx="3" cy="2.5" r="1.2" />
+                <circle cx="7" cy="2.5" r="1.2" />
+                <circle cx="3" cy="7" r="1.2" />
+                <circle cx="7" cy="7" r="1.2" />
+                <circle cx="3" cy="11.5" r="1.2" />
+                <circle cx="7" cy="11.5" r="1.2" />
+              </svg>
+            </span>
             <div
               className="min-w-0 flex-1 flex items-center gap-1"
               style={indent > 0 ? { paddingLeft: indent } : undefined}
@@ -1334,7 +1301,7 @@ const GanttRow = memo(function GanttRow({
                 onSelect={(id) => {
                   const user = id ? (teamUsers?.find((u) => u.id === id) ?? null) : null;
                   if (id && !user) return;
-                  void rowInlineEdit?.setAssignee(item, user);
+                  void rowInlineEdit.setAssignee(item, user);
                 }}
               />
             )}
@@ -1649,7 +1616,7 @@ const GanttRow = memo(function GanttRow({
       }
 
       case 'priority': {
-        const canEditPriority = canInlineEdit && Boolean(rowInlineEdit?.setPriority);
+        const canEditPriority = canInlineEdit && Boolean(rowInlineEdit.setPriority);
         const priorityBadge = (
           <span
             className={`flex w-fit items-center gap-1.5 text-[11px] font-medium py-[2px] px-2 rounded-[4px] ${priorityBadgeClasses[pCls] ?? ''}`}
@@ -1704,7 +1671,7 @@ const GanttRow = memo(function GanttRow({
                 onSelect={(id) => {
                   const val = Number(id);
                   if (!Number.isInteger(val)) return;
-                  void rowInlineEdit?.setPriority?.(item, val);
+                  void rowInlineEdit.setPriority?.(item, val);
                 }}
               />
             )}
@@ -1824,7 +1791,7 @@ const GanttRow = memo(function GanttRow({
                 </button>
               )}
             </InfoTooltip>
-            {menu === key && onCreateRelationsByIdentifiers && onRemoveRelation && (
+            {menu === key && (
               <DependencyCellPopover
                 task={popoverTask}
                 direction={key}
@@ -1901,7 +1868,7 @@ const GanttRow = memo(function GanttRow({
         setRowDragEnabled(false);
       }}
       onDragOver={(e) => {
-        if (!onReorder || !e.dataTransfer.types.includes(REORDER_MIME)) return;
+        if (!e.dataTransfer.types.includes(REORDER_MIME)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         const rect = e.currentTarget.getBoundingClientRect();
@@ -1912,7 +1879,7 @@ const GanttRow = memo(function GanttRow({
         setDropPosition(null);
       }}
       onDrop={(e) => {
-        if (!onReorder || !e.dataTransfer.types.includes(REORDER_MIME)) return;
+        if (!e.dataTransfer.types.includes(REORDER_MIME)) return;
         e.preventDefault();
         const rect = e.currentTarget.getBoundingClientRect();
         const placeAfter = e.clientY >= rect.top + rect.height / 2;
@@ -1949,7 +1916,7 @@ const GanttRow = memo(function GanttRow({
           toggleMenu('status');
         }
         // Alt+Arrow: move row up/down in the custom order
-        if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && onReorder) {
+        if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
           e.preventDefault();
           const rowEl = e.currentTarget;
           let sibling = (
@@ -2203,7 +2170,7 @@ const GanttRow = memo(function GanttRow({
                           tipMouseDown();
                           e.preventDefault();
                           e.stopPropagation();
-                          onConnectStart?.(item.id, 'blockedBy', e);
+                          onConnectStart(item.id, 'blockedBy', e);
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -2234,7 +2201,7 @@ const GanttRow = memo(function GanttRow({
                           tipMouseDown();
                           e.preventDefault();
                           e.stopPropagation();
-                          onConnectStart?.(item.id, 'blocks', e);
+                          onConnectStart(item.id, 'blocks', e);
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -2269,7 +2236,7 @@ const GanttRow = memo(function GanttRow({
 
           {/* Inline project milestone diamonds (project rows only, when enabled) */}
           {inlineMilestones.map((m) => {
-            const allowDrag = Boolean(onMilestoneMouseDown) && !isExternalReadOnly;
+            const allowDrag = !isExternalReadOnly;
             const isDraggingMilestone = activeMilestoneDrag?.id === m.id;
             const dragDelta = isDraggingMilestone ? activeMilestoneDrag.delta : 0;
             const lane = inlineMilestoneLanes.get(m.id) ?? 0;
@@ -2319,33 +2286,17 @@ const GanttRow = memo(function GanttRow({
                   }
                   onMouseDown={(e) => {
                     e.stopPropagation();
-                    milestoneDragTrackRef.current = { startX: e.clientX, didDrag: false };
-                    onMilestoneMouseDown?.(e, m, allowDrag);
-                  }}
-                  onMouseMove={(e) => {
-                    if (
-                      milestoneDragTrackRef.current &&
-                      Math.abs(e.clientX - milestoneDragTrackRef.current.startX) > 3
-                    ) {
-                      milestoneDragTrackRef.current.didDrag = true;
-                    }
+                    onMilestoneMouseDown(e, m, allowDrag);
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    const wasDrag = milestoneDragTrackRef.current?.didDrag ?? false;
-                    milestoneDragTrackRef.current = null;
-                    if (!wasDrag && !onMilestoneMouseDown) onMilestoneClick?.(m);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       e.stopPropagation();
-                      onMilestoneClick?.(m);
-                    } else if (
-                      allowDrag &&
-                      onMilestoneKeyReschedule &&
-                      (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-                    ) {
+                      onMilestoneClick(m);
+                    } else if (allowDrag && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
                       e.preventDefault();
                       e.stopPropagation();
                       onMilestoneKeyReschedule(m, e.key === 'ArrowRight' ? 1 : -1);

@@ -94,17 +94,17 @@ interface Props {
   timeScale?: TimeScale;
   /** Omit to render the timeline at a fixed zoom — e.g. exports and tests */
   onDayWidthChange?: (next: (current: number) => number) => void;
-  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  onReschedule: (taskUuid: string, newDueDate: string) => Promise<unknown>;
   allKnownTasks?: Task[];
-  onCreateRelation?: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
-  onCreateRelationsByIdentifiers?: (
+  onCreateRelation: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
+  onCreateRelationsByIdentifiers: (
     anchorTaskId: string,
     direction: 'blockedBy' | 'blocks',
     identifiers: string[],
   ) => Promise<{ added: string[]; failed: Array<{ id: string; reason: string }> }>;
-  onRemoveRelation?: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
-  onReorder?: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
-  onUpdateMilestoneDate?: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+  onRemoveRelation: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
+  onReorder: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
+  onUpdateMilestoneDate: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
   dateFrom?: string;
   dateTo?: string;
   externalTasksForViolations?: Task[];
@@ -148,11 +148,11 @@ interface Props {
   unscheduledRows?: GanttRowItem[];
   hiddenInto?: ReadonlyMap<string, string>;
   onToggleExpand?: (rowKey: string) => void;
-  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
-  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
-  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
-  /** Omit to keep status, assignee, and title read-only in the schedule table */
-  rowInlineEdit?: RowInlineEditHandlers;
+  onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
+  onRescheduleStartRow: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
+  onRescheduleRangeRow: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
+  /** Inline editing handlers for status, assignee, priority, and title */
+  rowInlineEdit: RowInlineEditHandlers;
   onOpenRowDetail?: (row: GanttRowItem) => void;
   unloadedProjectCount?: number;
   loadingAllProjects?: boolean;
@@ -638,7 +638,7 @@ export default function GanttChart({
         const targetBar = el?.closest(targetSelector) as HTMLElement | null;
         const targetId = targetBar?.getAttribute('data-task-bar');
 
-        if (targetId && targetId !== taskId && onCreateRelation) {
+        if (targetId && targetId !== taskId) {
           if (direction === 'blocks') {
             void onCreateRelation(taskId, targetId);
           } else {
@@ -1044,7 +1044,6 @@ export default function GanttChart({
 
   const handleRemoveArrow = useCallback(
     (sourceId: string, targetId: string) => {
-      if (!onRemoveRelation) return;
       const edge = dependencyEdges.find((e) => e.sourceId === sourceId && e.targetId === targetId);
       if (!edge) return;
       setSelectedArrow(null);
@@ -1062,12 +1061,7 @@ export default function GanttChart({
         setSelectedArrow(null);
         return;
       }
-      if (
-        (e.key === 'Delete' || e.key === 'Backspace') &&
-        !e.defaultPrevented &&
-        activeSelectedArrow &&
-        onRemoveRelation
-      ) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.defaultPrevented && activeSelectedArrow) {
         const target = e.target instanceof Element ? e.target : null;
         if (target?.closest('input, textarea, select, [contenteditable="true"], [data-inline-edit]')) return;
         if (target instanceof HTMLElement && target.isContentEditable) return;
@@ -1079,7 +1073,7 @@ export default function GanttChart({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeSelectedArrow, onRemoveRelation, handleRemoveArrow]);
+  }, [activeSelectedArrow, handleRemoveArrow]);
 
   const highlightedTaskIds = useMemo(() => {
     if (!activeSelectedArrow) return undefined;
@@ -1361,8 +1355,8 @@ export default function GanttChart({
 
       const issues = issuesByMilestoneRef.current.get(milestone.id) || [];
 
-      // Read-only (no update handler or non-editable external milestone): click still opens the drawer, no dragging.
-      if (!onUpdateMilestoneDate || !allowDrag) {
+      // Non-editable external milestone: click still opens the drawer, no dragging.
+      if (!allowDrag) {
         openMilestonePanel(milestone, issues, { isExternal });
         return;
       }
@@ -1460,7 +1454,7 @@ export default function GanttChart({
 
   const handleMilestoneKeyReschedule = useCallback(
     (milestone: ClassifiedMilestone, deltaDays: number) => {
-      if (!onUpdateMilestoneDate || deltaDays === 0) return;
+      if (deltaDays === 0) return;
       const anchorDate = milestone.effectiveTargetDate;
       if (!anchorDate) return;
       const nd = parseIsoLocal(anchorDate);
@@ -1883,7 +1877,7 @@ export default function GanttChart({
                       </div>
                       <UnscheduledList
                         tasks={group.unscheduledTasks}
-                        {...(group.isPrimary || allowExternalEdits ? (onReschedule ? { onReschedule } : {}) : {})}
+                        {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
                         {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
                         expanded
                       />
@@ -1896,11 +1890,7 @@ export default function GanttChart({
                       </div>
                       <UnscheduledMilestoneList
                         milestones={group.unscheduledMilestones}
-                        {...(group.isPrimary || allowExternalEdits
-                          ? onUpdateMilestoneDate
-                            ? { onUpdateMilestoneDate }
-                            : {}
-                          : {})}
+                        {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
                         isExternal={!group.isPrimary}
                         expanded
                       />
@@ -1920,7 +1910,7 @@ export default function GanttChart({
                     tasks={extraExternalUnscheduledTasks}
                     rows={unifiedUnscheduledRows}
                     {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
-                    {...(onRescheduleRow ? { onRescheduleRow } : {})}
+                    onRescheduleRow={onRescheduleRow}
                     {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
                     allowExternalEdits={allowExternalEdits}
                     expanded
@@ -2071,25 +2061,25 @@ export default function GanttChart({
         colWidths={colWidths}
         stickyOffsets={stickyColumnInfo.offsets}
         lastFrozenColumn={stickyColumnInfo.lastFrozenKey}
-        {...(onRescheduleRow ? { onRescheduleRow } : {})}
-        {...(onRescheduleStartRow ? { onRescheduleStartRow } : {})}
-        {...(onRescheduleRangeRow ? { onRescheduleRangeRow } : {})}
-        {...(rowInlineEdit ? { rowInlineEdit } : {})}
+        onRescheduleRow={onRescheduleRow}
+        onRescheduleStartRow={onRescheduleStartRow}
+        onRescheduleRangeRow={onRescheduleRangeRow}
+        rowInlineEdit={rowInlineEdit}
         {...(onOpenRowDetail ? { onOpenDetail: onOpenRowDetail } : {})}
         showInlineMilestones={!isProjectScope}
         onMilestoneMouseDown={handleMilestoneMouseDown}
         onMilestoneClick={handleMilestoneClick}
-        {...(onUpdateMilestoneDate ? { onMilestoneKeyReschedule: handleMilestoneKeyReschedule } : {})}
+        onMilestoneKeyReschedule={handleMilestoneKeyReschedule}
         activeMilestoneDrag={rowMilestoneDrag}
-        {...(onCreateRelation && row.kind === 'issue' ? { onConnectStart: handleConnectStart } : {})}
-        {...(onCreateRelationsByIdentifiers ? { onCreateRelationsByIdentifiers } : {})}
-        {...(onRemoveRelation ? { onRemoveRelation } : {})}
+        onConnectStart={handleConnectStart}
+        onCreateRelationsByIdentifiers={onCreateRelationsByIdentifiers}
+        onRemoveRelation={onRemoveRelation}
         isConnecting={isConnecting}
         {...(() => {
           const v = row.kind === 'issue' ? depViolations.get(row.id) : undefined;
           return v ? { depViolation: v } : {};
         })()}
-        {...(onReorder ? { onReorder } : {})}
+        onReorder={onReorder}
         isExternalReadOnly={Boolean(row.isExternal && !allowExternalEdits)}
         isHighlighted={Boolean(highlightedTaskIds?.has(barKey) || highlightedTaskIds?.has(row.rowKey))}
         {...(connectTarget?.id === barKey ? { connectHighlight: connectTarget.isCycle ? 'cycle' : 'valid' } : {})}
@@ -2207,7 +2197,7 @@ export default function GanttChart({
                         </div>
                         <UnscheduledList
                           tasks={group.unscheduledTasks}
-                          {...(group.isPrimary || allowExternalEdits ? (onReschedule ? { onReschedule } : {}) : {})}
+                          {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
                           {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
                         />
                       </div>
@@ -2219,11 +2209,7 @@ export default function GanttChart({
                         </div>
                         <UnscheduledMilestoneList
                           milestones={group.unscheduledMilestones}
-                          {...(group.isPrimary || allowExternalEdits
-                            ? onUpdateMilestoneDate
-                              ? { onUpdateMilestoneDate }
-                              : {}
-                            : {})}
+                          {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
                           isExternal={!group.isPrimary}
                         />
                       </div>
@@ -2241,7 +2227,7 @@ export default function GanttChart({
                         tasks={extraExternalUnscheduledTasks}
                         rows={unifiedUnscheduledRows}
                         {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
-                        {...(onRescheduleRow ? { onRescheduleRow } : {})}
+                        onRescheduleRow={onRescheduleRow}
                         {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
                         allowExternalEdits={allowExternalEdits}
                       />
@@ -2692,12 +2678,7 @@ export default function GanttChart({
                                   style={{ left: summaryLeft, width: summaryWidth }}
                                 />
                               )}
-                              {renderMilestoneDiamonds(
-                                groupMilestonesInRange,
-                                groupLanes,
-                                Boolean(onUpdateMilestoneDate) && allowExternalEdits,
-                                true,
-                              )}
+                              {renderMilestoneDiamonds(groupMilestonesInRange, groupLanes, allowExternalEdits, true)}
                             </div>
                           </td>
                         </tr>
@@ -2788,7 +2769,7 @@ export default function GanttChart({
                       )}
 
                       {/* Staggered milestone diamonds and labels */}
-                      {renderMilestoneDiamonds(milestonesInRange, milestoneLanes, Boolean(onUpdateMilestoneDate))}
+                      {renderMilestoneDiamonds(milestonesInRange, milestoneLanes, true)}
                     </div>
                   </td>
                 </tr>
@@ -2975,7 +2956,7 @@ export default function GanttChart({
                           {renderMilestoneDiamonds(
                             groupMilestonesInRange,
                             groupLanes,
-                            Boolean(onUpdateMilestoneDate) && (group.isPrimary || allowExternalEdits),
+                            group.isPrimary || allowExternalEdits,
                             !group.isPrimary,
                           )}
                         </div>
@@ -3021,7 +3002,7 @@ export default function GanttChart({
           activeBarDrag={activeBarDrag}
           selectedArrow={activeSelectedArrow}
           onSelectArrow={handleSelectArrow}
-          {...(onRemoveRelation ? { onRemoveArrow: handleRemoveArrow } : {})}
+          onRemoveArrow={handleRemoveArrow}
           isConnecting={isConnecting}
         />
 
