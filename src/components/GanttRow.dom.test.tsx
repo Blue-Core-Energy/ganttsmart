@@ -294,8 +294,7 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
       { id: 'do-1', label: 'Midweek Off', startDate: '2026-05-13', endDate: '2026-05-13', assigneeName: null },
     ];
 
-    // Row 1: Fri May 8 -> Tue May 12 (3 workdays); Shift+ArrowRight skips Sat/Sun -> Mon May 11 -> Wed May 13 (skipping Wed May 13 off -> Thu May 14)
-    // Wait: let's test weekend skip cleanly without day-off overlap on row1, and day-off skip on row2
+    // Row 1: Fri May 8 -> Tue May 12 (3 workdays); Shift+ArrowRight skips Sat/Sun -> Mon May 11 -> Wed May 13
     const weekendRow = makeRow({
       rowKey: 'ENG-1',
       id: 'ENG-1',
@@ -469,5 +468,55 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
       statusButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
     });
     expect(onRescheduleRangeRow).not.toHaveBeenCalled();
+
+    // Ctrl/Meta/Alt+Shift+ArrowRight is ignored
+    row1.focus();
+    await act(async () => {
+      await Promise.resolve();
+      row1.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(onRescheduleRangeRow).not.toHaveBeenCalled();
+
+    // Unscheduled row (no due date) is ignored, and project rows shift by calendar days
+    const undatedRow = makeRow({ rowKey: 'ENG-NODUE', id: 'ENG-NODUE', uuid: 'uuid-nodue', startDate: null, due: '' });
+    const projRow = makeRow({
+      kind: 'project',
+      rowKey: 'proj:p-1',
+      id: 'P-1',
+      uuid: 'p-1',
+      startDate: '2026-05-08',
+      due: '2026-05-10',
+    });
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow {...baseProps} row={undatedRow} onRescheduleRangeRow={onRescheduleRangeRow} />
+          <GanttRow {...baseProps} row={projRow} onRescheduleRangeRow={onRescheduleRangeRow} />
+        </>,
+      );
+    });
+    const undatedTr = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="ENG-NODUE"]') ?? null;
+    const projTr = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="proj:p-1"]') ?? null;
+    expect(undatedTr).not.toBeNull();
+    expect(projTr).not.toBeNull();
+    if (!undatedTr || !projTr) return;
+
+    undatedTr.focus();
+    await act(async () => {
+      await Promise.resolve();
+      undatedTr.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    expect(onRescheduleRangeRow).not.toHaveBeenCalled();
+
+    projTr.focus();
+    await act(async () => {
+      await Promise.resolve();
+      projTr.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    expect(onRescheduleRangeRow).toHaveBeenCalledTimes(1);
+    expect(onRescheduleRangeRow).toHaveBeenLastCalledWith(projRow, '2026-05-11', '2026-05-09');
   });
 });
