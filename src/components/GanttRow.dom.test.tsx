@@ -36,6 +36,15 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     vi.unstubAllGlobals();
   });
 
+  const defaultRowInlineEdit: RowInlineEditHandlers = {
+    loadWorkflowStates: vi.fn(() => Promise.resolve([])),
+    loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+    loadProjectStatuses: vi.fn(() => Promise.resolve([])),
+    setStatus: vi.fn(() => Promise.resolve()),
+    setAssignee: vi.fn(() => Promise.resolve()),
+    renameRow: vi.fn(() => Promise.resolve()),
+  };
+
   const baseProps = {
     chartStart: new Date('2026-05-01T00:00:00'),
     totalDays: 30,
@@ -43,6 +52,17 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     dayWidth: 20,
     visibleColumns: DEFAULT_VISIBLE_COLUMNS,
     colWidths: DEFAULT_COLUMN_WIDTHS,
+    onRescheduleRow: vi.fn(() => Promise.resolve()),
+    onRescheduleStartRow: vi.fn(() => Promise.resolve()),
+    onRescheduleRangeRow: vi.fn(() => Promise.resolve()),
+    rowInlineEdit: defaultRowInlineEdit,
+    onMilestoneMouseDown: vi.fn(),
+    onMilestoneClick: vi.fn(),
+    onMilestoneKeyReschedule: vi.fn(),
+    onConnectStart: vi.fn(),
+    onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
+    onRemoveRelation: vi.fn(() => Promise.resolve()),
+    onReorder: vi.fn(),
   };
 
   it('opens DetailPanel on Enter and i, and starts inline title rename on F2 without conflicting with s or Alt+Arrow', async () => {
