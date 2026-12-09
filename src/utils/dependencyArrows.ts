@@ -79,6 +79,8 @@ export interface BarRect {
   top: number;
   bottom: number;
   centerY: number;
+  /** True for issue bars that can be connected via drag-to-connect; false for project/initiative/summary bars. */
+  connectable?: boolean;
 }
 
 export interface BarRectIndex {
