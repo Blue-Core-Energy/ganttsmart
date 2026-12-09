@@ -143,6 +143,7 @@ export default function GanttView({
     setDayWidth,
     timeScale,
     filters,
+    deferredFilters,
     setFilters,
     refresh,
     zoomIn,
@@ -575,13 +576,14 @@ export default function GanttView({
           onRemoveRelation={removeRelation}
           onReorder={reorderTask}
           onUpdateMilestoneDate={updateMilestoneDate}
-          dateFrom={filters.dateFrom}
-          dateTo={filters.dateTo}
+          dateFrom={deferredFilters.dateFrom}
+          dateTo={deferredFilters.dateTo}
           externalTasksForViolations={externalTasks}
           allowExternalEdits={allowExternalEdits}
-          ignoreCollapsed={hasActiveRowFilters(filters)}
+          ignoreCollapsed={hasActiveRowFilters(deferredFilters)}
           daysOff={daysOff.entries}
           filters={filters}
+          deferredFilters={deferredFilters}
           onFiltersChange={setFilters}
           assignees={assignees}
           statuses={statuses}
