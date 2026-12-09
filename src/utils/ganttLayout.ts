@@ -1,11 +1,11 @@
 /** Height of every schedule row, in px (including its 1px bottom border) */
-export const ROW_HEIGHT = 40;
+export const ROW_HEIGHT = 44;
 
 /** Height of the pinned milestone row, in px */
 export const MILESTONE_ROW_HEIGHT = 44;
 
 /** Height of a task bar on the timeline, in px */
-export const BAR_HEIGHT = 24;
+export const BAR_HEIGHT = 28;
 
 /** Horizontal indent per sub-issue nesting level in the Issue column, in px */
 export const INDENT_PER_DEPTH = 18;
@@ -27,7 +27,7 @@ const CELL_CONTROL_HEIGHT = 20;
  * The row's 1px bottom border is outside the content box, so it is subtracted first.
  *
  * Sized for the tallest control across both cells (the assignee's avatar). The status cell's
- * tallest item is its ~17px text line, so it is slightly under-filled (about 36px of the 39px
+ * tallest item is its ~17px text line, so it is slightly under-filled (about 40px of the 43px
  * content box), which is harmless.
  */
 export const CELL_HIT_PAD = (ROW_HEIGHT - 1 - CELL_CONTROL_HEIGHT) / 2;

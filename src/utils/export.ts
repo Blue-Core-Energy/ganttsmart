@@ -83,6 +83,20 @@ async function captureAsDataUrl(element: HTMLElement): Promise<{ dataUrl: string
 
   element.style.width = `${element.scrollWidth}px`;
 
+  const canDispatchWindowEvents = typeof window !== 'undefined' && typeof Event === 'function';
+  if (canDispatchWindowEvents) {
+    window.dispatchEvent(new Event('gantt:export-start'));
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+  }
+
   const scaledStrokes: Array<{ el: Element; orig: string | null }> = [];
   try {
     const captureWidth = element.scrollWidth;
@@ -113,6 +127,9 @@ async function captureAsDataUrl(element: HTMLElement): Promise<{ dataUrl: string
     });
     return { dataUrl, pixelRatio };
   } finally {
+    if (canDispatchWindowEvents) {
+      window.dispatchEvent(new Event('gantt:export-end'));
+    }
     scaledStrokes.forEach(({ el, orig }) => {
       if (orig === null) el.removeAttribute('stroke-width');
       else el.setAttribute('stroke-width', orig);

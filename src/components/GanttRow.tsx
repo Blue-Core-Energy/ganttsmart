@@ -987,7 +987,7 @@ const GanttRow = memo(function GanttRow({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className={`font-mono text-[10px] tracking-[0.03em] hover:text-accent hover:underline shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+        className={`font-mono text-[11px] tracking-[0.03em] hover:text-accent hover:underline shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -996,7 +996,7 @@ const GanttRow = memo(function GanttRow({
       </a>
     ) : (
       <span
-        className={`font-mono text-[10px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+        className={`font-mono text-[11px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
       >
         {item.id}
       </span>
@@ -1965,7 +1965,7 @@ const GanttRow = memo(function GanttRow({
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 data-connect-cycle={connectHighlight === 'cycle' ? 'true' : undefined}
-                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
+                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[11px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
                   connectHighlight === 'cycle'
                     ? 'ring-2 ring-urgent ring-offset-1 ring-offset-bg-card brightness-105 shadow-lg'
                     : connectHighlight === 'valid' || isHighlighted

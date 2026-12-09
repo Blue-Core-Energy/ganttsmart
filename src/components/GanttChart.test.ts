@@ -7,7 +7,8 @@ import GanttChart from './GanttChart';
 import { registerMilestonePanelHandlers } from './milestonePanelStore';
 import { registerDetailPanelHandlers } from './detailPanelStore';
 import { makeFilters, makeIssueRow, makeMilestone, makeRow, makeTask as buildTask } from '@/test/factories';
-import { MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
+import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
+import { DEFAULT_VISIBLE_COLUMNS, MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
 import type { Milestone, RowInlineEditHandlers, Task } from '@/types';
 
 const makeTask = (overrides: Partial<Task> = {}): Task =>
@@ -1775,7 +1776,8 @@ describe('GanttChart milestone right-edge bounds & empty-state scope switch (IT-
           dateTo: '2026-05-11',
           loading: false,
           error: '',
-          dayWidth: 30,
+          // dayWidth: 45 keeps 10 data days wider than minDaysToFill under 1024px compact columns
+          dayWidth: 45,
           timeScale: 'day',
         }),
       ),
@@ -1819,7 +1821,8 @@ describe('GanttChart milestone right-edge bounds & empty-state scope switch (IT-
           dateTo: '2026-05-11',
           loading: false,
           error: '',
-          dayWidth: 30,
+          // dayWidth: 45 keeps 10 data days wider than minDaysToFill under 1024px compact columns
+          dayWidth: 45,
           timeScale: 'day',
         }),
       ),
@@ -2747,5 +2750,270 @@ describe('GanttChart deferredFilters alignment (IT-250)', () => {
     expect(settledHtml).toContain('Alpha external unscheduled');
     expect(settledHtml).not.toContain('Beta external unscheduled');
     expect(settledHtml).toContain('data-filter-active="true"');
+  });
+});
+
+describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', () => {
+  it('renders all rows without spacers for <=60 rows and virtualizes with exact-height spacers for >60 rows', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+
+    const makeBatch = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        makeTask({
+          id: `ENG-${i + 1}`,
+          uuid: `u-${i + 1}`,
+          title: `Task ${i + 1}`,
+          startDate: '2026-05-01',
+          due: '2026-05-10',
+          blocks: i === 0 ? ['ENG-100'] : [],
+          blockedBy: i === 99 ? ['ENG-1'] : [],
+        }),
+      );
+
+    // 1. <=60 rows: renders all 60 rows, no virtual spacers
+    const tasks60 = makeBatch(60);
+    const html60 = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: tasks60,
+          unscheduledTasks: [],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+        }),
+      ),
+    );
+    expect(html60.match(/data-task-id="ENG-\d+"/g)?.length).toBe(60);
+    expect(html60).not.toContain('data-virtual-spacer');
+
+    // 2. >60 rows (100 rows): renders windowed subset + spacers and preserves full DependencyArrows SVG height
+    const tasks100 = makeBatch(100);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: tasks100,
+              allKnownTasks: tasks100,
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const scrollContainer = host.querySelector<HTMLDivElement>('#gantt-export-target');
+      expect(scrollContainer).not.toBeNull();
+      if (!scrollContainer) return;
+
+      const initialRows = host.querySelectorAll('tbody tr[data-task-id]');
+      expect(initialRows.length).toBeGreaterThan(0);
+      expect(initialRows.length).toBeLessThan(100);
+      expect(host.querySelector('[data-virtual-spacer="top"]')).toBeNull();
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBe('102');
+      expect(host.querySelector('thead tr')?.getAttribute('aria-rowindex')).toBe('1');
+      expect(host.querySelector('tr[data-milestone-row]')?.getAttribute('aria-rowindex')).toBe('2');
+      expect(initialRows[0]?.getAttribute('aria-rowindex')).toBe('3');
+
+      const initialBottomSpacer = host.querySelector<HTMLElement>('[data-virtual-spacer="bottom"] td');
+      expect(initialBottomSpacer).not.toBeNull();
+      expect(Number.parseInt(initialBottomSpacer?.style.height ?? '0', 10)).toBe(
+        (100 - initialRows.length) * ROW_HEIGHT,
+      );
+
+      // DependencyArrows SVG height still spans all 100 rows (off-screen target ENG-100 included)
+      const arrowSvg = host.querySelector<SVGSVGElement>('svg.z-\\[1\\]');
+      expect(arrowSvg).not.toBeNull();
+      const theadHeight = host.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+      const expectedTotalHeight = theadHeight + MILESTONE_ROW_HEIGHT + 100 * ROW_HEIGHT;
+      expect(Number(arrowSvg?.getAttribute('height'))).toBe(expectedTotalHeight);
+
+      // Scroll halfway down -> top & bottom spacers both present, later rows mounted
+      Object.defineProperty(scrollContainer, 'clientHeight', { value: 600, configurable: true });
+      Object.defineProperty(scrollContainer, 'scrollTop', { value: 2200, writable: true, configurable: true });
+      await act(async () => {
+        scrollContainer.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+
+      const midRows = host.querySelectorAll('tbody tr[data-task-id]');
+      expect(midRows.length).toBeGreaterThan(0);
+      expect(midRows.length).toBeLessThan(100);
+      expect(host.querySelector('tr[data-task-id="ENG-1"]')).toBeNull();
+      expect(host.querySelector('tr[data-task-id="ENG-55"]')).not.toBeNull();
+
+      const topSpacerTd = host.querySelector<HTMLElement>('[data-virtual-spacer="top"] td');
+      const bottomSpacerTd = host.querySelector<HTMLElement>('[data-virtual-spacer="bottom"] td');
+      expect(topSpacerTd).not.toBeNull();
+      expect(bottomSpacerTd).not.toBeNull();
+      const topH = Number.parseInt(topSpacerTd?.style.height ?? '0', 10);
+      const bottomH = Number.parseInt(bottomSpacerTd?.style.height ?? '0', 10);
+      expect(topH + midRows.length * ROW_HEIGHT + bottomH).toBe(100 * ROW_HEIGHT);
+
+      // Printing and PNG/PDF export synchronously disable virtualization so all 100 rows render before layout/capture
+      window.dispatchEvent(new Event('beforeprint'));
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBe(100);
+      expect(host.querySelector('[data-virtual-spacer]')).toBeNull();
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBeNull();
+
+      await act(async () => {
+        window.dispatchEvent(new Event('afterprint'));
+        await Promise.resolve();
+      });
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBeLessThan(100);
+
+      window.dispatchEvent(new Event('gantt:export-start'));
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBe(100);
+      expect(host.querySelector('[data-virtual-spacer]')).toBeNull();
+
+      await act(async () => {
+        window.dispatchEvent(new Event('gantt:export-end'));
+        await Promise.resolve();
+      });
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBeLessThan(100);
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('scales default columns proportionally at 1024px so all 5 stay pinned without mutating saved widths, while keeping 800px onlyTaskFrozen fallback', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.removeItem('gantt_column_widths');
+
+    const prevInnerWidth = window.innerWidth;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true, configurable: true });
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              selectedColumns: DEFAULT_VISIBLE_COLUMNS,
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      let totalWidth1024 = 0;
+      for (const col of DEFAULT_VISIBLE_COLUMNS) {
+        const th = host.querySelector<HTMLElement>(`th[data-column-key="${col}"]`);
+        expect(th?.getAttribute('data-frozen')).toBe('true');
+        totalWidth1024 += Number.parseInt(th?.style.width ?? '0', 10);
+      }
+      expect(totalWidth1024).toBeLessThanOrEqual(Math.floor(1024 * 0.65));
+      expect(localStorage.getItem('gantt_column_widths')).toBeNull();
+
+      // Resize down to 800px -> sum of minWidths > 520, so scaling stands down and only id & task stay frozen
+      Object.defineProperty(window, 'innerWidth', { value: 800, writable: true, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
+      });
+
+      expect(host.querySelector('th[data-column-key="id"]')?.getAttribute('data-frozen')).toBe('true');
+      expect(host.querySelector('th[data-column-key="task"]')?.getAttribute('data-frozen')).toBe('true');
+      expect(host.querySelector('th[data-column-key="assignee"]')?.getAttribute('data-frozen')).toBeNull();
+      expect(host.querySelector('th[data-column-key="status"]')?.getAttribute('data-frozen')).toBeNull();
+      expect(host.querySelector('th[data-column-key="due"]')?.getAttribute('data-frozen')).toBeNull();
+
+      // At 1024px in workspace/initiative scope, id stays >= 120px so 12-char project slugs fit while all 5 columns stay pinned,
+      // and manual column resize reports rendered aria-valuenow and tracks 1:1 without compressing sibling columns
+      Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              activeScope: { kind: 'workspace', id: '' },
+              selectedColumns: DEFAULT_VISIBLE_COLUMNS,
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const idTh1024 = host.querySelector<HTMLElement>('th[data-column-key="id"]');
+      const taskTh1024 = host.querySelector<HTMLElement>('th[data-column-key="task"]');
+      const assigneeTh1024 = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(120);
+      expect(idTh1024?.getAttribute('data-frozen')).toBe('true');
+      expect(assigneeTh1024?.getAttribute('data-frozen')).toBe('true');
+
+      const taskSeparator = taskTh1024?.querySelector<HTMLElement>('[role="separator"]') ?? null;
+      expect(taskSeparator).not.toBeNull();
+      const renderedTaskBefore = Number.parseInt(taskTh1024?.style.width ?? '0', 10);
+      const renderedAssigneeBefore = Number.parseInt(assigneeTh1024?.style.width ?? '0', 10);
+      expect(Number(taskSeparator?.getAttribute('aria-valuenow'))).toBe(renderedTaskBefore);
+
+      await act(async () => {
+        taskSeparator?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        await Promise.resolve();
+      });
+
+      const renderedTaskAfter = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="task"]')?.style.width ?? '0',
+        10,
+      );
+      const renderedAssigneeAfter = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
+        10,
+      );
+      expect(renderedTaskAfter).toBe(renderedTaskBefore + 12);
+      expect(renderedAssigneeAfter).toBe(renderedAssigneeBefore);
+      expect(
+        Number(host.querySelector('th[data-column-key="task"] [role="separator"]')?.getAttribute('aria-valuenow')),
+      ).toBe(renderedTaskAfter);
+    } finally {
+      localStorage.removeItem('gantt_column_widths');
+      Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, writable: true, configurable: true });
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });
