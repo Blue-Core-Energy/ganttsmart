@@ -3010,7 +3010,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
         Number(host.querySelector('th[data-column-key="task"] [role="separator"]')?.getAttribute('aria-valuenow')),
       ).toBe(renderedTaskAfter);
 
-      // Fresh mount with Start enabled (5 columns = 766px > 665px) preserves Start's 108px floor at 1024px
+      // Fresh mount with Start enabled (5 columns = 772px > 665px) preserves Start's 108px floor at 1024px
       localStorage.removeItem('gantt_column_widths');
       await act(async () => {
         await Promise.resolve();

@@ -44,6 +44,18 @@ typography:
     fontWeight: 500
     lineHeight: 1.3
     letterSpacing: "-0.011em"
+  input:
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 400
+    lineHeight: 1.3
+    letterSpacing: "-0.011em"
+  chip:
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.6875rem"
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: "-0.011em"
   label:
     fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
     fontSize: "0.6875rem"
@@ -90,14 +102,14 @@ components:
   input-search:
     backgroundColor: "{colors.bg-card}"
     textColor: "{colors.text-primary}"
-    typography: "{typography.control}"
+    typography: "{typography.input}"
     rounded: "{rounded.md}"
     padding: "0 8px 0 24px"
     height: "28px"
   chip-filter:
     backgroundColor: "rgba(94, 106, 210, 0.1)"
     textColor: "{colors.primary}"
-    typography: "{typography.control}"
+    typography: "{typography.chip}"
     rounded: "{rounded.chip}"
     padding: "0 4px 0 8px"
     height: "24px"
@@ -163,9 +175,9 @@ A full light-theme polarity (`#f7f8fa` canvas, `#fbfbfc` chrome, `#ffffff` cards
 ### Hierarchy
 - **Headline / Brand** (600, `14px`, `1.35`, `-0.025em`): App brand mark, modal titles, and slide-over section headers (`16px`–`18px`).
 - **Body / Row Title** (400–500, `13px`, `1.4`, `-0.011em`): Task titles, table cell values, and detail descriptions.
-- **Control & Menu Text** (500, `12px`, `1.3`, `-0.011em`): Header ghost buttons, compact dialog primary actions, and search input copy.
+- **Control & Menu Text** (500, `12px`, `1.3`, `-0.011em`): Header ghost buttons and compact dialog primary actions (search inputs use 400 weight at `12px`).
 - **Table Column Header** (700, `11px`, `1.2`, `0.07em`, uppercase): Frozen and scrollable `<th>` schedule headers (`GanttChart.tsx`).
-- **Bar & Ruler Label** (600, `11px`, `1.0`–`1.2`): Task bar labels (`font-semibold`), issue IDs, active filter chips (`font-medium`), and day-ruler numbers (`9.5px` weekday sub-labels inside `28px` columns).
+- **Bar & Ruler Label** (600, `11px`, `1.0`–`1.2`): Task bar labels (`font-semibold`), issue IDs, and day-ruler numbers (`9.5px` weekday sub-labels inside `28px` columns); active filter chips use `11px` at weight `500`.
 - **Compact Micro-Labels & Slug Chips** (500–600, `10px`, `1.2`, `0.04em`): Project and initiative monospace slug chips (sized to fit inside `120px` `ID` columns) plus legacy compact metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and `GanttRow` milestone/count badges.
 
 **The 11px Readability Floor Rule.** New interactive labels, issue IDs, dialog section headers, and bar titles target an `11px` minimum; sub-`11px` sizing is scoped strictly to day-ruler weekday sub-labels (`9.5px` inside `28px` columns), monospace project/initiative slug chips (`10px`), and existing compact `10px` metadata tags in `DetailPanel`, `MilestonePanel`, `FolderBreadcrumb`, and inline milestone pills.
@@ -209,7 +221,7 @@ The geometric language is crisp and rectangular with restrained corner radii so 
 
 ### Chips
 - **Active Filter Chip (`ActiveChip`):** `24px` height (`h-6`), `0 4px 0 8px` padding (`pl-2 pr-1`), `5px` radius (`rounded-[5px]`), `rgba(94, 106, 210, 0.1)` (`bg-accent/10`) fill, `1px solid rgba(94, 106, 210, 0.3)` (`border-accent/30`) border, `11px` medium (`font-medium`) `--color-accent` text, and a `24×24px` clear button.
-- **Toggle Chip (`FilterBar` toggles):** `28px` height (`h-7`), `0 10px` padding (`px-2.5`), `5px` radius (`rounded-[5px]`), `11px` medium text; neutral `--color-bg-card` / `--color-border-primary` at rest, shifting to tinted `--color-low` or `--color-cross-project` borders when active.
+- **Toggle Chip (`FilterBar` toggles):** `28px` height (`h-7`), `0 10px` padding (`px-2.5`), `5px` radius (`rounded-[5px]`), `11px` medium text; neutral `--color-bg-card` / `--color-border-primary` at rest, shifting to tinted `--color-low` (show completed), `--color-accent` (cross-project issues), or `--color-medium` (allow external edits) when active.
 
 ### Cards / Containers
 - **Corner Style:** `8px` radius (`rounded-lg`) for modal dialogs and floating popovers; square flush panels with `1px` left border for slide-over drawers.

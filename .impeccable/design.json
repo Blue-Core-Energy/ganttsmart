@@ -103,11 +103,19 @@
       "body": { "displayName": "Body", "purpose": "Task titles, table cells, and detail descriptions." },
       "control": {
         "displayName": "Control",
-        "purpose": "Header ghost buttons, compact primary buttons, and search inputs."
+        "purpose": "Header ghost buttons and compact primary buttons."
+      },
+      "input": {
+        "displayName": "Input",
+        "purpose": "Header search and inline filter field text (`12px` regular)."
+      },
+      "chip": {
+        "displayName": "Chip",
+        "purpose": "Active filter chips and toggle pills (`11px` medium)."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Table column headers (`11px` uppercase bold) and bar labels (`11px` semibold)."
+        "purpose": "Table column headers (`11px` uppercase bold)."
       },
       "mono": {
         "displayName": "Monospace",
