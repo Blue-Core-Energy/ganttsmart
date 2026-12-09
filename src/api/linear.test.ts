@@ -698,6 +698,7 @@ describe('fetchIssues', () => {
     expect(queries[1]).toContain('project {');
     expect(queries[1]).toContain('startDate');
     expect(queries[1]).toContain('projectMilestone { id }');
+    expect(queries[1]).not.toMatch(/\bparent\s*\{/);
     expect(queries.some((q) => q.includes('ScheduleComments'))).toBe(true);
     expect(queries.some((q) => q.includes('ExternalProjectMilestones'))).toBe(true);
 
@@ -712,6 +713,7 @@ describe('fetchIssues', () => {
       id: 'CTRL-42',
       uuid: 'ext-ctrl-1',
       isExternal: true,
+      parentId: null,
       milestoneId: 'ms-ctrl-1',
       projectId: 'proj-ctrl',
       projectName: 'Controls',
@@ -741,6 +743,7 @@ describe('fetchIssues', () => {
       id: 'CTRL-99',
       isExternal: true,
       isUnscheduledExternal: true,
+      parentId: null,
       projectName: 'Controls',
       blocks: ['COMM-2'],
     });
@@ -2921,7 +2924,7 @@ describe('fetchIssueByIdentifier', () => {
       completedAt: undefined,
       isDueImplicit: undefined,
       milestoneId: 'ms-1',
-      parentId: 'EXT-1',
+      parentId: null,
       projectId: 'proj-ext',
       projectName: 'External Project',
       isExternal: true,
@@ -3008,6 +3011,7 @@ describe('fetchIssueByIdentifier', () => {
     const result = await fetchIssueByIdentifier('loc-7', 'proj-local');
     expect(result.task.isExternal).toBeUndefined();
     expect(result.task.isUnscheduledExternal).toBeUndefined();
+    expect(result.task.parentId).toBe('EXT-1');
     expect(result.task.projectId).toBe('proj-local');
     expect(result.task.projectName).toBe('Local Project');
     expect(result.projectSummary).toBeNull();

@@ -1076,6 +1076,9 @@ export async function fetchIssues(
       progress: 0,
       totalChildren: 0,
       completedChildren: 0,
+      // External tasks render flat (depth 0) and must not couple inside reorderWithinHierarchy;
+      // omitting `parent` from RELATED_ISSUE_FIELDS also saves ~1,375 complexity on Query 2 (25 * 50).
+      parentId: null,
       projectId: ext.project?.id ?? null,
       projectName: ext.project?.name || 'No Project',
       isExternal: true,
@@ -1229,7 +1232,8 @@ export async function fetchIssueByIdentifier(
     progress: 0,
     totalChildren: 0,
     completedChildren: 0,
-    parentId: node.parent?.identifier ?? null,
+    // Keep external tasks consistent with extTask (`parentId: null`) so flat external rows never couple in reorderWithinHierarchy.
+    parentId: isLocal ? (node.parent?.identifier ?? null) : null,
     projectId: node.project?.id ?? null,
     projectName: node.project?.name || (isLocal ? '' : 'No Project'),
     ...(!isLocal ? { isExternal: true } : {}),
