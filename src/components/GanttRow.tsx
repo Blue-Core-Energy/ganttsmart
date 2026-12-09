@@ -891,7 +891,7 @@ const GanttRow = memo(function GanttRow({
         onMouseDown={(e) => {
           e.stopPropagation();
         }}
-        className="group/status w-5 h-5 -m-0.5 flex items-center justify-center rounded shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="group/status w-6 h-6 -m-1 flex items-center justify-center rounded shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <span className="transition-transform group-hover/status:scale-110 flex items-center justify-center">
           <StatusIcon type={item.statusType} color={statusDotColor} size={14} />
@@ -1032,7 +1032,7 @@ const GanttRow = memo(function GanttRow({
       onMouseDown={(e) => {
         e.stopPropagation();
       }}
-      className="w-[18px] h-[18px] -ml-0.5 shrink-0 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="w-6 h-6 -ml-0.5 -mr-1.5 shrink-0 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <ChevronRight
         size={12}
@@ -2159,7 +2159,7 @@ const GanttRow = memo(function GanttRow({
                   data-milestone-implicit={m.isTargetImplicit ? 'true' : undefined}
                   role="button"
                   tabIndex={0}
-                  className={`pointer-events-auto absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+                  className={`pointer-events-auto absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
                     allowDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   }`}
                   title={tooltip}

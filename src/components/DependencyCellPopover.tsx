@@ -270,7 +270,7 @@ export default function DependencyCellPopover({
                   data-remove-dep={id}
                   aria-label={`Remove ${id}`}
                   onClick={() => void handleRemove(id)}
-                  className="shrink-0 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer p-0.5 rounded focus:outline-none"
+                  className="shrink-0 w-6 h-6 -my-1 -mr-1 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <X size={10} strokeWidth={1.5} aria-hidden="true" />
                 </button>

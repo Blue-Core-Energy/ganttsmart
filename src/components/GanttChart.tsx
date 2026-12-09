@@ -1806,7 +1806,7 @@ export default function GanttChart({
             data-milestone-implicit={m.isTargetImplicit ? 'true' : undefined}
             role="button"
             tabIndex={0}
-            className={`absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+            className={`absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
               canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
             }`}
             onMouseDown={(e) => {
@@ -1995,7 +1995,7 @@ export default function GanttChart({
                       onMouseDown={(e) => {
                         e.stopPropagation();
                       }}
-                      className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="inline-flex items-center justify-center w-6 h-6 -ml-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <ChevronRight
                         size={12}
@@ -2266,7 +2266,7 @@ export default function GanttChart({
                               onFiltersChange({ ...filters, search: e.target.value });
                             }}
                             className={`h-7 w-full min-w-0 pl-6 ${
-                              filters.search ? 'pr-6' : 'pr-2'
+                              filters.search ? 'pr-7' : 'pr-2'
                             } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
                           />
                           {filters.search && (
@@ -2279,7 +2279,7 @@ export default function GanttChart({
                                 onFiltersChange({ ...filters, search: '' });
                                 searchInputRef.current?.focus();
                               }}
-                              className="absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                             >
                               <X size={10} strokeWidth={1.5} aria-hidden="true" />
                             </button>
@@ -2306,7 +2306,7 @@ export default function GanttChart({
                             e.stopPropagation();
                             setOpenFilterKey((prev) => (prev === key ? null : key));
                           }}
-                          className={`inline-flex items-center justify-center w-4 h-4 rounded transition-all cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                          className={`inline-flex items-center justify-center w-6 h-6 -my-0.5 rounded transition-all cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                             isFilterActive
                               ? 'text-accent bg-accent/15 hover:bg-accent/25 opacity-100'
                               : isFilterOpen

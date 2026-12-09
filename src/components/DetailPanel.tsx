@@ -192,7 +192,7 @@ function DependencyChip({
       {removeHandler && (
         <button
           type="button"
-          className={`ml-0.5 p-0.5 rounded transition-colors cursor-pointer ${removeBtnCls}`}
+          className={`ml-0.5 -my-1 -mr-1 w-6 h-6 inline-flex items-center justify-center rounded transition-colors cursor-pointer ${removeBtnCls}`}
           aria-label={`Remove dependency: ${sourceId} → ${targetId}`}
           title={`Remove dependency: ${sourceId} → ${targetId}`}
           onClick={() => {

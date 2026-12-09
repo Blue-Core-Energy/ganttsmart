@@ -578,7 +578,7 @@ export default function FolderBreadcrumb({
                       setHighlightedIndex(0);
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                   >
                     <X size={12} strokeWidth={1.5} aria-hidden="true" />
                   </button>
