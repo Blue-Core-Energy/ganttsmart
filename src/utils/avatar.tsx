@@ -1,17 +1,17 @@
-// Curated palette of modern, saturated colors that work on both dark and light backgrounds
+// Curated palette of saturated 600/700 hues with >= 4.5:1 contrast for white initials
 const AVATAR_COLORS = [
-  '#6366f1', // indigo
-  '#8b5cf6', // violet
-  '#ec4899', // pink
-  '#f43f5e', // rose
-  '#f97316', // orange
-  '#eab308', // yellow
-  '#22c55e', // green
-  '#14b8a6', // teal
-  '#06b6d4', // cyan
-  '#3b82f6', // blue
-  '#a855f7', // purple
-  '#e11d48', // crimson
+  '#4f46e5', // indigo
+  '#7c3aed', // violet
+  '#db2777', // pink
+  '#e11d48', // rose
+  '#c2410c', // orange
+  '#a16207', // amber
+  '#15803d', // green
+  '#0f766e', // teal
+  '#0e7490', // cyan
+  '#2563eb', // blue
+  '#9333ea', // purple
+  '#be123c', // crimson
 ];
 
 function hashString(str: string): number {
@@ -26,7 +26,7 @@ function hashString(str: string): number {
 function getAvatarProps(name: string): { initials: string; bgColor: string } {
   const trimmed = name.trim();
   if (!trimmed || trimmed === 'Unassigned') {
-    return { initials: '?', bgColor: '#6e7781' };
+    return { initials: '?', bgColor: '#57606a' };
   }
 
   const parts = trimmed.split(/\s+/);
