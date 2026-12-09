@@ -5,7 +5,6 @@ import {
   type DayOff,
   type GanttRowItem,
   type InitiativeStatus,
-  type InlineEditHandlers,
   type ProjectStatus,
   type RowInlineEditHandlers,
   type Task,
@@ -70,14 +69,10 @@ export interface GanttRowProps {
   colWidths: ColumnWidths;
   stickyOffsets?: Partial<Record<ColumnKey, number>>;
   lastFrozenColumn?: ColumnKey;
-  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<void>;
-  onRescheduleStart?: (taskUuid: string, newStartDate: string | null) => Promise<void>;
-  onRescheduleRange?: (taskUuid: string, newDueDate: string, newStartDate: string | null) => Promise<void>;
-  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<void>;
-  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<void>;
-  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<void>;
+  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
+  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
+  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
   /** Enables the status/assignee/priority dropdowns and double-click title rename (never for read-only rows) */
-  inlineEdit?: InlineEditHandlers;
   rowInlineEdit?: RowInlineEditHandlers;
   onOpenDetail?: (row: GanttRowItem) => void;
   showInlineMilestones?: boolean;
@@ -91,7 +86,6 @@ export interface GanttRowProps {
   activeMilestoneDrag?: { id: string; delta: number } | null;
   multiYear?: boolean;
   onConnectStart?: (taskId: string, direction: 'blocks' | 'blockedBy', e: React.MouseEvent) => void;
-  allKnownTasks?: Task[];
   getAllKnownTasks?: () => Task[];
   projectTasks?: Task[];
   taskByIdMap?: ReadonlyMap<string, Task>;
@@ -137,13 +131,9 @@ const GanttRow = memo(function GanttRow({
   colWidths,
   stickyOffsets,
   lastFrozenColumn,
-  onReschedule,
-  onRescheduleStart,
-  onRescheduleRange,
   onRescheduleRow,
   onRescheduleStartRow,
   onRescheduleRangeRow,
-  inlineEdit,
   rowInlineEdit,
   onOpenDetail,
   showInlineMilestones = false,
@@ -153,7 +143,6 @@ const GanttRow = memo(function GanttRow({
   activeMilestoneDrag,
   multiYear,
   onConnectStart,
-  allKnownTasks,
   getAllKnownTasks,
   projectTasks: projectTasksProp,
   taskByIdMap,
@@ -184,45 +173,33 @@ const GanttRow = memo(function GanttRow({
   const isIssueRow = item.kind === 'issue';
   const cellAttrId = isIssueRow ? item.id : item.rowKey;
 
-  const hasReschedule = Boolean(onRescheduleRow || onReschedule);
-  const hasRescheduleStart = Boolean(onRescheduleStartRow || onRescheduleStart);
-  const hasRescheduleRange = Boolean(onRescheduleRangeRow || onRescheduleRange);
+  const hasReschedule = Boolean(onRescheduleRow);
+  const hasRescheduleStart = Boolean(onRescheduleStartRow);
+  const hasRescheduleRange = Boolean(onRescheduleRangeRow);
 
   const canDragDue = hasReschedule && !isExternalReadOnly && !item.isUnscheduledExternal;
   const canDragStart = hasRescheduleStart && !isExternalReadOnly && !item.isUnscheduledExternal;
   const canConnect = Boolean(onConnectStart) && isIssueRow && !isExternalReadOnly && !item.isExternal;
-  const canInlineEdit = Boolean(rowInlineEdit || inlineEdit) && !isExternalReadOnly && !item.isUnscheduledExternal;
+  const canInlineEdit = Boolean(rowInlineEdit) && !isExternalReadOnly && !item.isUnscheduledExternal;
   const canEditDeps =
-    Boolean((rowInlineEdit || inlineEdit) && onCreateRelationsByIdentifiers && onRemoveRelation) &&
+    Boolean(rowInlineEdit && onCreateRelationsByIdentifiers && onRemoveRelation) &&
     isIssueRow &&
     !isExternalReadOnly &&
     !item.isExternal;
 
   const triggerReschedule = useCallback(
-    (newDueDate: string) => {
-      if (onRescheduleRow) return onRescheduleRow(item, newDueDate);
-      if (onReschedule) return onReschedule(item.uuid, newDueDate);
-      return undefined;
-    },
-    [onRescheduleRow, onReschedule, item],
+    (newDueDate: string) => onRescheduleRow?.(item, newDueDate),
+    [onRescheduleRow, item],
   );
 
   const triggerRescheduleStart = useCallback(
-    (newStartDate: string | null) => {
-      if (onRescheduleStartRow) return onRescheduleStartRow(item, newStartDate);
-      if (onRescheduleStart) return onRescheduleStart(item.uuid, newStartDate);
-      return undefined;
-    },
-    [onRescheduleStartRow, onRescheduleStart, item],
+    (newStartDate: string | null) => onRescheduleStartRow?.(item, newStartDate),
+    [onRescheduleStartRow, item],
   );
 
   const triggerRescheduleRange = useCallback(
-    (newDueDate: string, newStartDate: string | null) => {
-      if (onRescheduleRangeRow) return onRescheduleRangeRow(item, newDueDate, newStartDate);
-      if (onRescheduleRange) return onRescheduleRange(item.uuid, newDueDate, newStartDate);
-      return undefined;
-    },
-    [onRescheduleRangeRow, onRescheduleRange, item],
+    (newDueDate: string, newStartDate: string | null) => onRescheduleRangeRow?.(item, newDueDate, newStartDate),
+    [onRescheduleRangeRow, item],
   );
 
   const isDone = isTaskDone(item);
@@ -362,22 +339,14 @@ const GanttRow = memo(function GanttRow({
     };
     if (kind === 'status') {
       if (item.kind === 'issue' && !teamStates) {
-        if (rowInlineEdit) {
-          rowInlineEdit.loadWorkflowStates(item.teamId).then(setTeamStates).catch(fail('statuses'));
-        } else {
-          inlineEdit?.loadWorkflowStates(item.teamId).then(setTeamStates).catch(fail('statuses'));
-        }
+        rowInlineEdit?.loadWorkflowStates(item.teamId).then(setTeamStates).catch(fail('statuses'));
       } else if (item.kind === 'project' && !projectStatuses) {
         rowInlineEdit?.loadProjectStatuses().then(setProjectStatuses).catch(fail('statuses'));
       }
     }
     if (kind === 'assignee' && !teamUsers) {
       const teamIdForUsers = item.kind === 'issue' ? item.teamId : '';
-      if (rowInlineEdit) {
-        rowInlineEdit.loadAssignableUsers(teamIdForUsers).then(setTeamUsers).catch(fail('users'));
-      } else {
-        inlineEdit?.loadAssignableUsers(teamIdForUsers).then(setTeamUsers).catch(fail('users'));
-      }
+      rowInlineEdit?.loadAssignableUsers(teamIdForUsers).then(setTeamUsers).catch(fail('users'));
     }
   };
 
@@ -458,10 +427,7 @@ const GanttRow = memo(function GanttRow({
             return;
           }
           const state = teamStates?.find((st) => st.id === val);
-          if (state) {
-            if (rowInlineEdit) void rowInlineEdit.setStatus(item, state);
-            else void inlineEdit?.setStatus(item.uuid, state);
-          }
+          if (state) void rowInlineEdit?.setStatus(item, state);
         }}
       />
     ) : null;
@@ -503,8 +469,7 @@ const GanttRow = memo(function GanttRow({
     }
     const next = titleDraft.trim();
     if (save && next && next !== item.title) {
-      if (rowInlineEdit) void rowInlineEdit.renameRow(item, next);
-      else if (inlineEdit) void inlineEdit.renameTask(item.uuid, next);
+      void rowInlineEdit?.renameRow(item, next);
     }
   };
 
@@ -630,8 +595,6 @@ const GanttRow = memo(function GanttRow({
       'workdays' in movedPreview && movedPreview.workdays > 0
         ? `${sLabel} → ${dLabel} (${String(movedPreview.workdays)}d)`
         : `${sLabel} → ${dLabel}`;
-  } else if (isMoving && moveDays !== 0) {
-    barLabel = `${moveDays > 0 ? '+' : ''}${String(moveDays)}d`;
   } else if (isDone) {
     barLabel = '✓ Done';
   } else if (item.totalChildren > 0) {
@@ -974,11 +937,7 @@ const GanttRow = memo(function GanttRow({
     if (!showInlineMilestones || item.kind !== 'project' || !item.milestones || item.milestones.length === 0) {
       return [];
     }
-    const projectTasks =
-      projectTasksProp ??
-      (item.projectId && allKnownTasks
-        ? allKnownTasks.filter((t) => !t.isExternal && t.projectId === item.projectId)
-        : []);
+    const projectTasks = projectTasksProp ?? [];
     const { scheduled } = classifyMilestones({
       milestones: item.milestones,
       tasks: projectTasks,
@@ -992,18 +951,7 @@ const GanttRow = memo(function GanttRow({
         return { ...m, dayOffset };
       })
       .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
-  }, [
-    showInlineMilestones,
-    item.kind,
-    item.milestones,
-    item.projectId,
-    item.due,
-    projectTasksProp,
-    allKnownTasks,
-    today,
-    chartStart,
-    totalDays,
-  ]);
+  }, [showInlineMilestones, item.kind, item.milestones, item.due, projectTasksProp, today, chartStart, totalDays]);
 
   const inlineMilestoneLanes = useMemo(
     () =>
@@ -1386,8 +1334,7 @@ const GanttRow = memo(function GanttRow({
                 onSelect={(id) => {
                   const user = id ? (teamUsers?.find((u) => u.id === id) ?? null) : null;
                   if (id && !user) return;
-                  if (rowInlineEdit) void rowInlineEdit.setAssignee(item, user);
-                  else void inlineEdit?.setAssignee(item.uuid, user);
+                  void rowInlineEdit?.setAssignee(item, user);
                 }}
               />
             )}
@@ -1702,7 +1649,7 @@ const GanttRow = memo(function GanttRow({
       }
 
       case 'priority': {
-        const canEditPriority = canInlineEdit && Boolean(rowInlineEdit?.setPriority || inlineEdit?.setPriority);
+        const canEditPriority = canInlineEdit && Boolean(rowInlineEdit?.setPriority);
         const priorityBadge = (
           <span
             className={`flex w-fit items-center gap-1.5 text-[11px] font-medium py-[2px] px-2 rounded-[4px] ${priorityBadgeClasses[pCls] ?? ''}`}
@@ -1757,8 +1704,7 @@ const GanttRow = memo(function GanttRow({
                 onSelect={(id) => {
                   const val = Number(id);
                   if (!Number.isInteger(val)) return;
-                  if (rowInlineEdit?.setPriority) void rowInlineEdit.setPriority(item, val);
-                  else void inlineEdit?.setPriority?.(item.uuid, val);
+                  void rowInlineEdit?.setPriority?.(item, val);
                 }}
               />
             )}
@@ -1883,7 +1829,7 @@ const GanttRow = memo(function GanttRow({
                 task={popoverTask}
                 direction={key}
                 anchorRef={anchorRef}
-                allKnownTasks={getAllKnownTasks ? getAllKnownTasks() : (allKnownTasks ?? [])}
+                allKnownTasks={getAllKnownTasks ? getAllKnownTasks() : []}
                 {...(() => {
                   const resolvedMap = taskByIdMap ?? getTaskByIdMap?.();
                   return resolvedMap ? { taskByIdMap: resolvedMap } : {};

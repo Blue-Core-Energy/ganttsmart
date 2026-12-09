@@ -12,7 +12,7 @@ type PropHandling = 'unconditional' | 'conditional' | 'ignored';
  * Adding or removing a prop on `GanttRow` forces a compile error here until its memoization
  * classification is explicitly recorded. Waves 5A/5B may lower `BASELINE_PROP_COUNT`; nothing may raise it.
  */
-const BASELINE_PROP_COUNT = 47;
+const BASELINE_PROP_COUNT = 42;
 
 const GANTT_ROW_PROP_CONTRACT = {
   row: 'unconditional',
@@ -25,13 +25,9 @@ const GANTT_ROW_PROP_CONTRACT = {
   colWidths: 'unconditional',
   stickyOffsets: 'unconditional',
   lastFrozenColumn: 'unconditional',
-  onReschedule: 'unconditional',
-  onRescheduleStart: 'unconditional',
-  onRescheduleRange: 'unconditional',
   onRescheduleRow: 'unconditional',
   onRescheduleStartRow: 'unconditional',
   onRescheduleRangeRow: 'unconditional',
-  inlineEdit: 'unconditional',
   rowInlineEdit: 'unconditional',
   onOpenDetail: 'unconditional',
   showInlineMilestones: 'unconditional',
@@ -41,11 +37,10 @@ const GANTT_ROW_PROP_CONTRACT = {
   activeMilestoneDrag: 'unconditional',
   multiYear: 'unconditional',
   onConnectStart: 'unconditional',
-  allKnownTasks: 'conditional',
-  getAllKnownTasks: 'conditional',
+  getAllKnownTasks: 'ignored',
   projectTasks: 'conditional',
   taskByIdMap: 'conditional',
-  getTaskByIdMap: 'conditional',
+  getTaskByIdMap: 'ignored',
   onCreateRelationsByIdentifiers: 'unconditional',
   onRemoveRelation: 'unconditional',
   isConnecting: 'unconditional',
@@ -69,9 +64,6 @@ const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem => buildRo
 const STABLE_CHART_START = new Date(2026, 4, 1);
 const STABLE_TODAY = new Date(2026, 4, 10);
 const STABLE_STICKY_OFFSETS = { id: 0 };
-const STABLE_ON_RESCHEDULE = vi.fn();
-const STABLE_ON_RESCHEDULE_START = vi.fn();
-const STABLE_ON_RESCHEDULE_RANGE = vi.fn();
 const STABLE_ON_RESCHEDULE_ROW = vi.fn();
 const STABLE_ON_RESCHEDULE_START_ROW = vi.fn();
 const STABLE_ON_RESCHEDULE_RANGE_ROW = vi.fn();
@@ -102,9 +94,6 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     colWidths: DEFAULT_COLUMN_WIDTHS,
     stickyOffsets: STABLE_STICKY_OFFSETS,
     lastFrozenColumn: 'task',
-    onReschedule: STABLE_ON_RESCHEDULE,
-    onRescheduleStart: STABLE_ON_RESCHEDULE_START,
-    onRescheduleRange: STABLE_ON_RESCHEDULE_RANGE,
     onRescheduleRow: STABLE_ON_RESCHEDULE_ROW,
     onRescheduleStartRow: STABLE_ON_RESCHEDULE_START_ROW,
     onRescheduleRangeRow: STABLE_ON_RESCHEDULE_RANGE_ROW,
@@ -116,7 +105,6 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     activeMilestoneDrag: null,
     multiYear: false,
     onConnectStart: STABLE_ON_CONNECT_START,
-    allKnownTasks: STABLE_EMPTY_TASKS,
     getAllKnownTasks: STABLE_GET_ALL_KNOWN_TASKS,
     projectTasks: STABLE_EMPTY_TASKS,
     taskByIdMap: STABLE_TASK_BY_ID_MAP,
@@ -184,12 +172,14 @@ describe('areGanttRowPropsEqual contract', () => {
     });
     expect(areGanttRowPropsEqual(plainPrev, plainNext)).toBe(true);
 
-    // Issue row with dep columns visible, blocksLen === 0: taskByIdMap change is STILL ignored, getAllKnownTasks/getTaskByIdMap checked
+    // Issue row with dep columns visible, blocksLen === 0: taskByIdMap change is STILL ignored, and stable getters are never checked
     const depColPrev = makeBaseProps({ visibleColumns: depColumns });
     const depColNext = makeBaseProps({
       visibleColumns: depColumns,
       row: makeRow(),
       taskByIdMap: new Map([['ENG-2', makeTask({ id: 'ENG-2' })]]),
+      getAllKnownTasks: vi.fn(() => STABLE_EMPTY_TASKS),
+      getTaskByIdMap: vi.fn(() => undefined),
     });
     expect(areGanttRowPropsEqual(depColPrev, depColNext)).toBe(true);
 

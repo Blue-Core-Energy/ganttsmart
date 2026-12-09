@@ -20,8 +20,8 @@ interface Props {
   loading: boolean;
   lastSynced: string;
   onRefresh: () => void;
-  onDisconnectLinear: () => void | Promise<void>;
-  onSignOut: () => void;
+  onDisconnectLinear: () => unknown;
+  onSignOut: () => unknown;
   theme: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
   activeScope: ActiveScope;
@@ -29,12 +29,11 @@ interface Props {
   projectNodes: ProjectNode[];
   preferredInitiativePath?: string[];
   onSelectScope: (scope: ActiveScope, initiativePath?: string[]) => void;
-  entityName?: string;
   userName?: string;
   linearProjectUrl?: string | null;
   isLinkedInLinear?: boolean;
   linkingToLinear?: boolean;
-  onAddToLinear?: () => void;
+  onAddToLinear?: () => unknown;
   /** Opens the Days Off manager; the menu entry is hidden when omitted */
   onOpenDaysOff?: () => void;
   daysOffCount?: number;
@@ -196,7 +195,6 @@ export default memo(function Header({
   projectNodes,
   preferredInitiativePath,
   onSelectScope,
-  entityName,
   userName,
   linearProjectUrl,
   isLinkedInLinear,
@@ -304,7 +302,7 @@ export default memo(function Header({
           projects={projectNodes}
           {...(preferredInitiativePath !== undefined ? { preferredInitiativePath } : {})}
           onSelectScope={onSelectScope}
-          placeholder={entityName || projectName || 'Select scope'}
+          placeholder={projectName || 'Select scope'}
         />
       </div>
 

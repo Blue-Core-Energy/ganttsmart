@@ -4,7 +4,6 @@ import type {
   DayOff,
   Filters,
   GanttRowItem,
-  InlineEditHandlers,
   Milestone,
   ProjectSummary,
   RowInlineEditHandlers,
@@ -95,11 +94,7 @@ interface Props {
   timeScale?: TimeScale;
   /** Omit to render the timeline at a fixed zoom — e.g. exports and tests */
   onDayWidthChange?: (next: (current: number) => number) => void;
-  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<void>;
-  onRescheduleStart?: (taskUuid: string, newStartDate: string | null) => Promise<void>;
-  onRescheduleRange?: (taskUuid: string, newDueDate: string, newStartDate: string | null) => Promise<void>;
-  /** Omit to keep status, assignee, and title read-only in the schedule table (shared views, exports) */
-  inlineEdit?: InlineEditHandlers;
+  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
   allKnownTasks?: Task[];
   onCreateRelation?: (sourceTaskId: string, targetTaskId: string) => Promise<void>;
   onCreateRelationsByIdentifiers?: (
@@ -153,14 +148,15 @@ interface Props {
   unscheduledRows?: GanttRowItem[];
   hiddenInto?: ReadonlyMap<string, string>;
   onToggleExpand?: (rowKey: string) => void;
-  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<void>;
-  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<void>;
-  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<void>;
+  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
+  onRescheduleStartRow?: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
+  onRescheduleRangeRow?: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
+  /** Omit to keep status, assignee, and title read-only in the schedule table */
   rowInlineEdit?: RowInlineEditHandlers;
   onOpenRowDetail?: (row: GanttRowItem) => void;
   unloadedProjectCount?: number;
   loadingAllProjects?: boolean;
-  onLoadAllProjects?: () => void;
+  onLoadAllProjects?: () => unknown;
   /** Opens the header scope/project picker from empty-state actions */
   onSwitchScope?: () => void;
 }
@@ -312,9 +308,6 @@ export default function GanttChart({
   timeScale = 'day',
   onDayWidthChange,
   onReschedule,
-  onRescheduleStart,
-  onRescheduleRange,
-  inlineEdit,
   allKnownTasks,
   onCreateRelation,
   onCreateRelationsByIdentifiers,
@@ -2078,13 +2071,9 @@ export default function GanttChart({
         colWidths={colWidths}
         stickyOffsets={stickyColumnInfo.offsets}
         lastFrozenColumn={stickyColumnInfo.lastFrozenKey}
-        {...(onReschedule ? { onReschedule } : {})}
-        {...(onRescheduleStart ? { onRescheduleStart } : {})}
-        {...(onRescheduleRange ? { onRescheduleRange } : {})}
         {...(onRescheduleRow ? { onRescheduleRow } : {})}
         {...(onRescheduleStartRow ? { onRescheduleStartRow } : {})}
         {...(onRescheduleRangeRow ? { onRescheduleRangeRow } : {})}
-        {...(inlineEdit ? { inlineEdit } : {})}
         {...(rowInlineEdit ? { rowInlineEdit } : {})}
         {...(onOpenRowDetail ? { onOpenDetail: onOpenRowDetail } : {})}
         showInlineMilestones={!isProjectScope}
@@ -3087,8 +3076,8 @@ function UnscheduledList({
 }: {
   tasks: Task[];
   rows?: GanttRowItem[];
-  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<void>;
-  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<void>;
+  onReschedule?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  onRescheduleRow?: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
   onOpenRowDetail?: (row: GanttRowItem) => void;
   allowExternalEdits?: boolean;
   expanded?: boolean;
@@ -3198,7 +3187,7 @@ function UnscheduledRow({
   };
   todayStr: string;
   onOpenDetail?: () => void;
-  onSchedule?: (newDueDate: string) => Promise<void>;
+  onSchedule?: (newDueDate: string) => Promise<unknown>;
 }) {
   const [date, setDate] = useState(todayStr);
   const [busy, setBusy] = useState(false);

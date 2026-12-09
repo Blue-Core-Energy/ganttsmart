@@ -88,13 +88,9 @@ export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps):
     prev.colWidths !== next.colWidths ||
     prev.stickyOffsets !== next.stickyOffsets ||
     prev.lastFrozenColumn !== next.lastFrozenColumn ||
-    prev.onReschedule !== next.onReschedule ||
-    prev.onRescheduleStart !== next.onRescheduleStart ||
-    prev.onRescheduleRange !== next.onRescheduleRange ||
     prev.onRescheduleRow !== next.onRescheduleRow ||
     prev.onRescheduleStartRow !== next.onRescheduleStartRow ||
     prev.onRescheduleRangeRow !== next.onRescheduleRangeRow ||
-    prev.inlineEdit !== next.inlineEdit ||
     prev.rowInlineEdit !== next.rowInlineEdit ||
     prev.onOpenDetail !== next.onOpenDetail ||
     prev.showInlineMilestones !== next.showInlineMilestones ||
@@ -127,22 +123,11 @@ export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps):
 
   const kind = next.row.kind;
   const blocksLen = next.row.blocks.length + next.row.blockedBy.length;
-  const showsDepColumns = next.visibleColumns.includes('blockedBy') || next.visibleColumns.includes('blocks');
-  if (kind === 'issue' && (blocksLen > 0 || showsDepColumns)) {
-    if (prev.allKnownTasks !== next.allKnownTasks || prev.getAllKnownTasks !== next.getAllKnownTasks) {
-      return false;
-    }
-    if (blocksLen > 0 && prev.taskByIdMap !== next.taskByIdMap) {
-      return false;
-    }
-    if (prev.getTaskByIdMap !== next.getTaskByIdMap) {
-      return false;
-    }
+  if (kind === 'issue' && blocksLen > 0 && prev.taskByIdMap !== next.taskByIdMap) {
+    return false;
   }
-  if (next.showInlineMilestones && kind === 'project') {
-    if (prev.projectTasks !== next.projectTasks || prev.allKnownTasks !== next.allKnownTasks) {
-      return false;
-    }
+  if (next.showInlineMilestones && kind === 'project' && prev.projectTasks !== next.projectTasks) {
+    return false;
   }
   return true;
 }

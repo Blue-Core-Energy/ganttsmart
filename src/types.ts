@@ -214,16 +214,6 @@ export interface AssignableUser {
   displayName: string;
 }
 
-/** Handlers that enable editing status, assignee, priority, and title directly from schedule table cells */
-export interface InlineEditHandlers {
-  loadWorkflowStates: (teamId: string) => Promise<WorkflowState[]>;
-  loadAssignableUsers: (teamId: string) => Promise<AssignableUser[]>;
-  setStatus: (taskUuid: string, state: WorkflowState) => Promise<void>;
-  setAssignee: (taskUuid: string, user: AssignableUser | null) => Promise<void>;
-  setPriority?: (taskUuid: string, priorityVal: number) => Promise<void>;
-  renameTask: (taskUuid: string, title: string) => Promise<void>;
-}
-
 /** Unified inline edit handlers supporting issues, projects, and initiatives. */
 export interface RowInlineEditHandlers {
   loadWorkflowStates: (teamId: string) => Promise<WorkflowState[]>;
