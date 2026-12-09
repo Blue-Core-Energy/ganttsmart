@@ -1,4 +1,14 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import {
   DebounceCancelled,
   type ProjectExternalLink,
@@ -70,6 +80,7 @@ import { wouldCreateDependencyCycle } from '@/utils/dependencies';
 import { isIgnoredTask } from '@/utils/issues';
 import { normalizeInitiativeStatusType, normalizeProjectStatusType } from '@/utils/scheduleState';
 import { applyCustomOrder, filterTasks, hasActiveRowFilters, isTaskDone, reorderWithinHierarchy } from '@/utils/tasks';
+import { useLatestRef } from '@/utils/useLatestRef';
 import { buildWorkspaceTreeRows, type LoadedProjectTasks } from '@/utils/workspaceTree';
 import { applyWorkflowStateToTask, findWorkflowStateForTask } from '@/utils/workflowStates';
 
@@ -77,6 +88,14 @@ const POLL_INTERVAL_MS = 30_000; // 30 seconds
 const SELECTED_SCOPE_STORAGE_KEY = 'linear_selected_scope';
 const SELECTED_PROJECT_STORAGE_KEY = 'linear_selected_project';
 const BATCH_LOAD_CONCURRENCY = 4;
+const UNFILTERED_FILTERS: Filters = {
+  assignee: '',
+  status: '',
+  search: '',
+  dateFrom: '',
+  dateTo: '',
+  showCompleted: true,
+};
 
 const customOrderKey = (scopeKey: string) => `linear_custom_order_${scopeKey}`;
 
@@ -175,6 +194,13 @@ function mergePatch<T extends object>(base: T, patch: FieldPatch<T>): T {
   return out as T;
 }
 
+interface NodeStore<T extends { name: string }> {
+  kind: 'project' | 'initiative';
+  mapRef: RefObject<Map<string, T>>;
+  setMap: Dispatch<SetStateAction<Map<string, T>>>;
+  pendingBasesRef: RefObject<Map<string, { snapshot: FieldPatch<T>; token: symbol }>>;
+}
+
 interface MutateTaskFieldParams {
   taskUuid: string;
   debounceGroupKey?: string;
@@ -255,10 +281,8 @@ function spliceSiblingsIntoCustomOrder(
 type FetchIssuesResult = Awaited<ReturnType<typeof fetchIssues>>;
 
 export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectId?: RequestedScopeInput) {
-  const requestedScopeRef = useRef(requestedScopeOrProjectId);
-  requestedScopeRef.current = requestedScopeOrProjectId;
-  const onAuthErrorRef = useRef(onAuthError);
-  onAuthErrorRef.current = onAuthError;
+  const requestedScopeRef = useLatestRef(requestedScopeOrProjectId);
+  const onAuthErrorRef = useLatestRef(onAuthError);
   const undoQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const [initiativesById, setInitiativesById] = useState<Map<string, InitiativeNode>>(() => new Map());
@@ -286,15 +310,13 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const [allowExternalEdits, setAllowExternalEdits] = useState(false);
 
   const [workflowStatesByTeam, setWorkflowStatesByTeam] = useState<Record<string, WorkflowState[]>>({});
-  const workflowStatesByTeamRef = useRef(workflowStatesByTeam);
-  workflowStatesByTeamRef.current = workflowStatesByTeam;
+  const workflowStatesByTeamRef = useLatestRef(workflowStatesByTeam);
   const workflowStates = useMemo(() => Object.values(workflowStatesByTeam).flat(), [workflowStatesByTeam]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastSynced, setLastSynced] = useState('');
   const [dayWidth, setDayWidthState] = useState<number>(() => loadDayWidthForScope('project'));
-  const dayWidthRef = useRef(dayWidth);
-  dayWidthRef.current = dayWidth;
+  const dayWidthRef = useLatestRef(dayWidth);
   const [filters, setFilters] = useState<Filters>({
     assignee: '',
     status: '',
@@ -311,8 +333,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const pendingMutations = useRef(0);
   const mutationEpochRef = useRef(0);
   const spinnerCountRef = useRef(0);
-  const activeScopeRef = useRef<ActiveScope>(activeScope);
-  activeScopeRef.current = activeScope;
+  const activeScopeRef = useLatestRef<ActiveScope>(activeScope);
 
   const pendingTaskBasesRef = useRef<
     Map<
@@ -332,21 +353,16 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   );
   const pendingMilestoneBasesRef = useRef<Map<string, { prevTargetDate: string | null; token: symbol }>>(new Map());
 
-  const initiativesByIdRef = useRef(initiativesById);
-  initiativesByIdRef.current = initiativesById;
-  const projectsByIdRef = useRef(projectsById);
-  projectsByIdRef.current = projectsById;
-  const tasksByProjectIdRef = useRef(tasksByProjectId);
-  tasksByProjectIdRef.current = tasksByProjectId;
-  const loadingProjectIdsRef = useRef(loadingProjectIds);
-  loadingProjectIdsRef.current = loadingProjectIds;
+  const initiativesByIdRef = useLatestRef(initiativesById);
+  const projectsByIdRef = useLatestRef(projectsById);
+  const tasksByProjectIdRef = useLatestRef(tasksByProjectId);
+  const loadingProjectIdsRef = useLatestRef(loadingProjectIds);
   const loadingAllScopeKeyRef = useRef<string | null>(null);
   const inFlightProjectFetchesRef = useRef<
     Map<string, { promise: Promise<FetchIssuesResult>; seq: number; startEpoch: number; startedWithPending: boolean }>
   >(new Map());
   const projectLoadSeqRef = useRef<Map<string, number>>(new Map());
-  const expandedRowKeysRef = useRef(expandedRowKeys);
-  expandedRowKeysRef.current = expandedRowKeys;
+  const expandedRowKeysRef = useLatestRef(expandedRowKeys);
   const loadedMilestoneProjectIdsRef = useRef<Set<string>>(new Set());
 
   const undoStackRef = useRef<UndoCommand[]>([]);
@@ -398,13 +414,20 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   }, []);
 
   const deferredSearch = useDeferredValue(filters.search);
-  const deferredFilters = useMemo(
-    () => (deferredSearch === filters.search ? filters : { ...filters, search: deferredSearch }),
-    [filters, deferredSearch],
+  const deferredFilters = useMemo<Filters>(
+    () => ({
+      assignee: filters.assignee,
+      status: filters.status,
+      search: deferredSearch,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      showCompleted: filters.showCompleted,
+    }),
+    [filters.assignee, filters.status, deferredSearch, filters.dateFrom, filters.dateTo, filters.showCompleted],
   );
 
-  // Build unified tree rows + compatibility task lists
-  const treeResult = useMemo(
+  // Unfiltered tree derivation is memoized independently of deferredFilters so keystrokes don't run a second pass
+  const unfilteredTreeResult = useMemo(
     () =>
       buildWorkspaceTreeRows({
         activeScope,
@@ -414,7 +437,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         loadingProjectIds,
         expandedRowKeys,
         customOrder,
-        filters: deferredFilters,
+        filters: UNFILTERED_FILTERS,
         showExternal,
       }),
     [
@@ -425,14 +448,40 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       loadingProjectIds,
       expandedRowKeys,
       customOrder,
-      deferredFilters,
       showExternal,
     ],
   );
 
+  // Build unified tree rows + compatibility task lists
+  const treeResult = useMemo(() => {
+    const hasAnyRowOrCompletedFilter = hasActiveRowFilters(deferredFilters) || !deferredFilters.showCompleted;
+    if (!hasAnyRowOrCompletedFilter) return unfilteredTreeResult;
+    return buildWorkspaceTreeRows({
+      activeScope,
+      initiativesById,
+      projectsById,
+      tasksByProjectId,
+      loadingProjectIds,
+      expandedRowKeys,
+      customOrder,
+      filters: deferredFilters,
+      showExternal,
+    });
+  }, [
+    unfilteredTreeResult,
+    activeScope,
+    initiativesById,
+    projectsById,
+    tasksByProjectId,
+    loadingProjectIds,
+    expandedRowKeys,
+    customOrder,
+    deferredFilters,
+    showExternal,
+  ]);
+
   const activeLoaded = selectedProjectId ? tasksByProjectId.get(selectedProjectId) : undefined;
-  const memberProjectIdsRef = useRef(treeResult.memberProjectIds);
-  memberProjectIdsRef.current = treeResult.memberProjectIds;
+  const memberProjectIdsRef = useLatestRef(treeResult.memberProjectIds);
 
   const externalProjects = useMemo(() => {
     if (activeScope.kind === 'project') {
@@ -515,78 +564,31 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     return list;
   }, [tasks, unscheduledTasks, externalTasks, externalUnscheduledTasks, tasksByProjectId]);
 
-  const unfilteredTreeRows = useMemo(() => {
-    const hasAnyFilter =
-      hasActiveRowFilters(deferredFilters) ||
-      !deferredFilters.showCompleted ||
-      Boolean(deferredFilters.dateFrom) ||
-      Boolean(deferredFilters.dateTo);
-    if (!hasAnyFilter) return treeResult.rows;
-    return buildWorkspaceTreeRows({
-      activeScope,
-      initiativesById,
-      projectsById,
-      tasksByProjectId,
-      loadingProjectIds,
-      expandedRowKeys,
-      customOrder,
-      filters: {
-        assignee: '',
-        status: '',
-        search: '',
-        dateFrom: '',
-        dateTo: '',
-        showCompleted: true,
-      },
-      showExternal,
-    }).rows;
-  }, [
-    deferredFilters,
-    treeResult.rows,
-    activeScope,
-    initiativesById,
-    projectsById,
-    tasksByProjectId,
-    loadingProjectIds,
-    expandedRowKeys,
-    customOrder,
-    showExternal,
-  ]);
-
   const assignees = useMemo(() => {
     const set = new Set<string>();
-    for (const r of unfilteredTreeRows) {
+    for (const r of unfilteredTreeResult.rows) {
       if (r.assignee) set.add(r.assignee);
     }
     for (const t of tasks) {
       if (t.assignee) set.add(t.assignee);
     }
     return [...set].sort();
-  }, [unfilteredTreeRows, tasks]);
+  }, [unfilteredTreeResult.rows, tasks]);
 
   const statuses = useMemo(() => {
     const set = new Set<string>();
-    for (const r of unfilteredTreeRows) {
+    for (const r of unfilteredTreeResult.rows) {
       if ((filters.showCompleted || !isTaskDone(r)) && r.status) set.add(r.status);
     }
     for (const t of tasks) {
       if ((filters.showCompleted || !isTaskDone(t)) && t.status) set.add(t.status);
     }
     return [...set].sort();
-  }, [unfilteredTreeRows, tasks, filters.showCompleted]);
+  }, [unfilteredTreeResult.rows, tasks, filters.showCompleted]);
 
-  const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
-  const unscheduledTasksRef = useRef(unscheduledTasks);
-  unscheduledTasksRef.current = unscheduledTasks;
-  const externalTasksRef = useRef(externalTasks);
-  externalTasksRef.current = externalTasks;
-  const externalUnscheduledTasksRef = useRef(externalUnscheduledTasks);
-  externalUnscheduledTasksRef.current = externalUnscheduledTasks;
-  const allKnownTasksRef = useRef(allKnownTasks);
-  allKnownTasksRef.current = allKnownTasks;
-  const showExternalRef = useRef(showExternal);
-  showExternalRef.current = showExternal;
+  const tasksRef = useLatestRef(tasks);
+  const allKnownTasksRef = useLatestRef(allKnownTasks);
+  const showExternalRef = useLatestRef(showExternal);
 
   const updateProjectTasksInCache = useCallback(
     (projectId: string, updater: (prev: LoadedProjectTasks) => LoadedProjectTasks) => {
@@ -617,136 +619,178 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     [],
   );
 
-  const orderedAllTasksRef = useRef(orderedAllTasks);
-  orderedAllTasksRef.current = orderedAllTasks;
-  const visibleUuidsRef = useRef(visibleUuids);
-  visibleUuidsRef.current = visibleUuids;
-  const treeRowsRef = useRef(treeResult.rows);
-  treeRowsRef.current = treeResult.rows;
-  const customOrderRef = useRef(customOrder);
-  customOrderRef.current = customOrder;
+  const orderedAllTasksRef = useLatestRef(orderedAllTasks);
+  const visibleUuidsRef = useLatestRef(visibleUuids);
+  const treeRowsRef = useLatestRef(treeResult.rows);
+  const customOrderRef = useLatestRef(customOrder);
 
   // Reorder rows (supports issue hierarchy reorder AND sibling initiative/project reorder)
-  const reorderTask = useCallback((draggedIdOrRowKey: string, targetIdOrRowKey: string, placeAfter: boolean) => {
-    if (draggedIdOrRowKey === targetIdOrRowKey) return;
+  const reorderTask = useCallback(
+    (draggedIdOrRowKey: string, targetIdOrRowKey: string, placeAfter: boolean) => {
+      if (draggedIdOrRowKey === targetIdOrRowKey) return;
 
-    const visibleRows = treeRowsRef.current;
-    const currentOrderedAll = orderedAllTasksRef.current;
-    const currentVisibleUuids = visibleUuidsRef.current;
-    const currentCustomOrder = customOrderRef.current;
+      const visibleRows = treeRowsRef.current;
+      const currentOrderedAll = orderedAllTasksRef.current;
+      const currentVisibleUuids = visibleUuidsRef.current;
+      const currentCustomOrder = customOrderRef.current;
 
-    if (activeScopeRef.current.kind === 'project') {
-      const draggedRow = visibleRows.find((r) => r.rowKey === draggedIdOrRowKey || r.uuid === draggedIdOrRowKey);
-      const targetRow = visibleRows.find((r) => r.rowKey === targetIdOrRowKey || r.uuid === targetIdOrRowKey);
-      const draggedUuid = draggedRow?.uuid ?? draggedIdOrRowKey;
-      const targetUuid = targetRow?.uuid ?? targetIdOrRowKey;
-      if (draggedUuid === targetUuid) return;
+      if (activeScopeRef.current.kind === 'project') {
+        const draggedRow = visibleRows.find((r) => r.rowKey === draggedIdOrRowKey || r.uuid === draggedIdOrRowKey);
+        const targetRow = visibleRows.find((r) => r.rowKey === targetIdOrRowKey || r.uuid === targetIdOrRowKey);
+        const draggedUuid = draggedRow?.uuid ?? draggedIdOrRowKey;
+        const targetUuid = targetRow?.uuid ?? targetIdOrRowKey;
+        if (draggedUuid === targetUuid) return;
 
-      const draggedIssue = currentOrderedAll.find((t) => t.uuid === draggedUuid);
-      const targetIssue = currentOrderedAll.find((t) => t.uuid === targetUuid);
-      if (!draggedIssue || !targetIssue) return;
+        const draggedIssue = currentOrderedAll.find((t) => t.uuid === draggedUuid);
+        const targetIssue = currentOrderedAll.find((t) => t.uuid === targetUuid);
+        if (!draggedIssue || !targetIssue) return;
 
-      const order = reorderWithinHierarchy(currentOrderedAll, draggedUuid, targetUuid, placeAfter, currentVisibleUuids);
-      if (!order) {
-        const projectKeyOf = (t: Task): string =>
-          t.isExternal ? t.projectId || t.projectName || '__external__' : t.projectId || '__local__';
-        if (projectKeyOf(draggedIssue) !== projectKeyOf(targetIssue)) {
-          toast('Issues can only be reordered within their project');
-        } else {
-          toast('Sub-issues can only be reordered within their parent');
+        const order = reorderWithinHierarchy(
+          currentOrderedAll,
+          draggedUuid,
+          targetUuid,
+          placeAfter,
+          currentVisibleUuids,
+        );
+        if (!order) {
+          const projectKeyOf = (t: Task): string =>
+            t.isExternal ? t.projectId || t.projectName || '__external__' : t.projectId || '__local__';
+          if (projectKeyOf(draggedIssue) !== projectKeyOf(targetIssue)) {
+            toast('Issues can only be reordered within their project');
+          } else {
+            toast('Sub-issues can only be reordered within their parent');
+          }
+          return;
+        }
+        setCustomOrder(order);
+        const key = scopeOrderKey(activeScopeRef.current);
+        if (key) {
+          try {
+            localStorage.setItem(customOrderKey(key), JSON.stringify(order));
+          } catch {
+            // ignore storage errors
+          }
         }
         return;
       }
-      setCustomOrder(order);
-      const key = scopeOrderKey(activeScopeRef.current);
-      if (key) {
-        try {
-          localStorage.setItem(customOrderKey(key), JSON.stringify(order));
-        } catch {
-          // ignore storage errors
+
+      // Generic sibling reorder for unified rows (projects, initiatives, or issues within same parent)
+      const findRowIdx = (idOrKey: string): number => {
+        const byKey = visibleRows.findIndex((r) => r.rowKey === idOrKey);
+        return byKey !== -1 ? byKey : visibleRows.findIndex((r) => r.uuid === idOrKey);
+      };
+      const draggedIdx = findRowIdx(draggedIdOrRowKey);
+      const targetIdx = findRowIdx(targetIdOrRowKey);
+      if (draggedIdx === -1 || targetIdx === -1) return;
+
+      const visualParentIdx = (idx: number): number => {
+        const rowAtIdx = visibleRows[idx];
+        if (!rowAtIdx) return -1;
+        const d = rowAtIdx.depth;
+        for (let j = idx - 1; j >= 0; j--) {
+          const rj = visibleRows[j];
+          if (rj && rj.depth < d) return j;
         }
+        return -1;
+      };
+
+      const draggedRow = visibleRows[draggedIdx];
+      const targetRow = visibleRows[targetIdx];
+      if (!draggedRow || !targetRow) return;
+
+      if (draggedRow.kind === 'issue') {
+        if (targetRow.kind !== 'issue') {
+          toast('Rows can only be reordered within the same level');
+          return;
+        }
+        const draggedProjPrefix = parentRowPrefix(draggedRow.rowKey);
+        const targetProjPrefix = parentRowPrefix(targetRow.rowKey);
+        if (draggedRow.projectId !== targetRow.projectId || draggedProjPrefix !== targetProjPrefix) {
+          toast('Issues can only be reordered within their project');
+          return;
+        }
+
+        let anchorIdx = targetIdx;
+        while (anchorIdx !== -1) {
+          const anchorCandidate = visibleRows[anchorIdx];
+          if (!anchorCandidate || anchorCandidate.depth <= draggedRow.depth) break;
+          anchorIdx = visualParentIdx(anchorIdx);
+        }
+        const anchorRow = anchorIdx === -1 ? undefined : visibleRows[anchorIdx];
+        if (
+          !anchorRow ||
+          anchorIdx === draggedIdx ||
+          anchorRow.kind !== 'issue' ||
+          anchorRow.depth !== draggedRow.depth ||
+          visualParentIdx(anchorIdx) !== visualParentIdx(draggedIdx)
+        ) {
+          toast('Sub-issues can only be reordered within their parent');
+          return;
+        }
+
+        const pid = draggedRow.projectId;
+        const loaded = pid ? tasksByProjectIdRef.current.get(pid) : undefined;
+        if (!loaded) return;
+
+        const orderedProjTasks = applyCustomOrder(loaded.tasks, currentCustomOrder);
+        const visibleProjIssueUuids = new Set(
+          visibleRows
+            .filter((r) => r.kind === 'issue' && parentRowPrefix(r.rowKey) === draggedProjPrefix)
+            .map((r) => r.uuid),
+        );
+        const projOrder = reorderWithinHierarchy(
+          orderedProjTasks,
+          draggedRow.uuid,
+          anchorRow.uuid,
+          placeAfter,
+          visibleProjIssueUuids,
+        );
+        if (!projOrder) {
+          toast('Sub-issues can only be reordered within their parent');
+          return;
+        }
+
+        const projUuidSet = new Set(loaded.tasks.map((t) => t.uuid));
+        const finalOrder = spliceSiblingsIntoCustomOrder(currentCustomOrder, projOrder, projUuidSet);
+        setCustomOrder(finalOrder);
+        const key = scopeOrderKey(activeScopeRef.current);
+        if (key) {
+          try {
+            localStorage.setItem(customOrderKey(key), JSON.stringify(finalOrder));
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return;
       }
-      return;
-    }
 
-    // Generic sibling reorder for unified rows (projects, initiatives, or issues within same parent)
-    const findRowIdx = (idOrKey: string): number => {
-      const byKey = visibleRows.findIndex((r) => r.rowKey === idOrKey);
-      return byKey !== -1 ? byKey : visibleRows.findIndex((r) => r.uuid === idOrKey);
-    };
-    const draggedIdx = findRowIdx(draggedIdOrRowKey);
-    const targetIdx = findRowIdx(targetIdOrRowKey);
-    if (draggedIdx === -1 || targetIdx === -1) return;
-
-    const visualParentIdx = (idx: number): number => {
-      const rowAtIdx = visibleRows[idx];
-      if (!rowAtIdx) return -1;
-      const d = rowAtIdx.depth;
-      for (let j = idx - 1; j >= 0; j--) {
-        const rj = visibleRows[j];
-        if (rj && rj.depth < d) return j;
-      }
-      return -1;
-    };
-
-    const draggedRow = visibleRows[draggedIdx];
-    const targetRow = visibleRows[targetIdx];
-    if (!draggedRow || !targetRow) return;
-
-    if (draggedRow.kind === 'issue') {
-      if (targetRow.kind !== 'issue') {
+      // Initiative or Project row reorder within the same visual parent & depth
+      if (
+        targetRow.kind === 'issue' ||
+        targetRow.depth !== draggedRow.depth ||
+        visualParentIdx(targetIdx) !== visualParentIdx(draggedIdx)
+      ) {
         toast('Rows can only be reordered within the same level');
         return;
       }
-      const draggedProjPrefix = parentRowPrefix(draggedRow.rowKey);
-      const targetProjPrefix = parentRowPrefix(targetRow.rowKey);
-      if (draggedRow.projectId !== targetRow.projectId || draggedProjPrefix !== targetProjPrefix) {
-        toast('Issues can only be reordered within their project');
-        return;
-      }
 
-      let anchorIdx = targetIdx;
-      while (anchorIdx !== -1) {
-        const anchorCandidate = visibleRows[anchorIdx];
-        if (!anchorCandidate || anchorCandidate.depth <= draggedRow.depth) break;
-        anchorIdx = visualParentIdx(anchorIdx);
+      const draggedParentIdx = visualParentIdx(draggedIdx);
+      const siblingUuids: string[] = [];
+      for (let i = 0; i < visibleRows.length; i++) {
+        const r = visibleRows[i];
+        if (r && r.kind !== 'issue' && r.depth === draggedRow.depth && visualParentIdx(i) === draggedParentIdx) {
+          if (!siblingUuids.includes(r.uuid)) siblingUuids.push(r.uuid);
+        }
       }
-      const anchorRow = anchorIdx === -1 ? undefined : visibleRows[anchorIdx];
-      if (
-        !anchorRow ||
-        anchorIdx === draggedIdx ||
-        anchorRow.kind !== 'issue' ||
-        anchorRow.depth !== draggedRow.depth ||
-        visualParentIdx(anchorIdx) !== visualParentIdx(draggedIdx)
-      ) {
-        toast('Sub-issues can only be reordered within their parent');
-        return;
-      }
+      const siblingSet = new Set(siblingUuids);
+      const merged = [...new Set([...currentCustomOrder.filter((u) => siblingSet.has(u)), ...siblingUuids])];
+      const from = merged.indexOf(draggedRow.uuid);
+      if (from !== -1) merged.splice(from, 1);
+      const to = merged.indexOf(targetRow.uuid);
+      if (to === -1) return;
+      merged.splice(placeAfter ? to + 1 : to, 0, draggedRow.uuid);
 
-      const pid = draggedRow.projectId;
-      const loaded = pid ? tasksByProjectIdRef.current.get(pid) : undefined;
-      if (!loaded) return;
-
-      const orderedProjTasks = applyCustomOrder(loaded.tasks, currentCustomOrder);
-      const visibleProjIssueUuids = new Set(
-        visibleRows
-          .filter((r) => r.kind === 'issue' && parentRowPrefix(r.rowKey) === draggedProjPrefix)
-          .map((r) => r.uuid),
-      );
-      const projOrder = reorderWithinHierarchy(
-        orderedProjTasks,
-        draggedRow.uuid,
-        anchorRow.uuid,
-        placeAfter,
-        visibleProjIssueUuids,
-      );
-      if (!projOrder) {
-        toast('Sub-issues can only be reordered within their parent');
-        return;
-      }
-
-      const projUuidSet = new Set(loaded.tasks.map((t) => t.uuid));
-      const finalOrder = spliceSiblingsIntoCustomOrder(currentCustomOrder, projOrder, projUuidSet);
+      const finalOrder = spliceSiblingsIntoCustomOrder(currentCustomOrder, merged, siblingSet);
       setCustomOrder(finalOrder);
       const key = scopeOrderKey(activeScopeRef.current);
       if (key) {
@@ -756,107 +800,80 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           // ignore storage errors
         }
       }
-      return;
-    }
+    },
+    [activeScopeRef, customOrderRef, orderedAllTasksRef, tasksByProjectIdRef, treeRowsRef, visibleUuidsRef],
+  );
 
-    // Initiative or Project row reorder within the same visual parent & depth
-    if (
-      targetRow.kind === 'issue' ||
-      targetRow.depth !== draggedRow.depth ||
-      visualParentIdx(targetIdx) !== visualParentIdx(draggedIdx)
-    ) {
-      toast('Rows can only be reordered within the same level');
-      return;
-    }
-
-    const draggedParentIdx = visualParentIdx(draggedIdx);
-    const siblingUuids: string[] = [];
-    for (let i = 0; i < visibleRows.length; i++) {
-      const r = visibleRows[i];
-      if (r && r.kind !== 'issue' && r.depth === draggedRow.depth && visualParentIdx(i) === draggedParentIdx) {
-        if (!siblingUuids.includes(r.uuid)) siblingUuids.push(r.uuid);
-      }
-    }
-    const siblingSet = new Set(siblingUuids);
-    const merged = [...new Set([...currentCustomOrder.filter((u) => siblingSet.has(u)), ...siblingUuids])];
-    const from = merged.indexOf(draggedRow.uuid);
-    if (from !== -1) merged.splice(from, 1);
-    const to = merged.indexOf(targetRow.uuid);
-    if (to === -1) return;
-    merged.splice(placeAfter ? to + 1 : to, 0, draggedRow.uuid);
-
-    const finalOrder = spliceSiblingsIntoCustomOrder(currentCustomOrder, merged, siblingSet);
-    setCustomOrder(finalOrder);
-    const key = scopeOrderKey(activeScopeRef.current);
-    if (key) {
-      try {
-        localStorage.setItem(customOrderKey(key), JSON.stringify(finalOrder));
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, []);
+  const handleAuthExpired = useCallback(
+    (message: string, silent = false): boolean => {
+      if (!message.includes('authentication expired')) return false;
+      if (!silent) toastError('Linear session expired. Reconnecting...');
+      onAuthErrorRef.current?.();
+      return true;
+    },
+    [onAuthErrorRef],
+  );
 
   const pushUndoCommand = useCallback((command: UndoCommand) => {
     undoStackRef.current.push(command);
     if (undoStackRef.current.length > 20) undoStackRef.current.shift();
   }, []);
 
-  const executeUndo = useCallback(async (targetId?: string): Promise<boolean> => {
-    let command: UndoCommand | undefined;
-    if (targetId) {
-      const idx = undoStackRef.current.findIndex((c) => c.id === targetId);
-      const cmd = idx === -1 ? undefined : undoStackRef.current[idx];
-      if (!cmd) return false;
-      const isSuperseded = undoStackRef.current.some((c, i) => i > idx && c.targetKey === cmd.targetKey);
-      undoStackRef.current.splice(idx, 1);
-      if (isSuperseded) return false;
-      command = cmd;
-    } else {
-      command = undoStackRef.current.pop();
-    }
-    if (!command) return false;
-
-    const originScopeKey = scopeKeyString(activeScopeRef.current);
-    mutationEpochRef.current++;
-    command.revertLocal();
-
-    const revertPersist = command.revertPersist;
-    if (revertPersist) {
-      pendingMutations.current++;
-      const runPersist = async (): Promise<boolean> => {
-        try {
-          await revertPersist();
-          if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
-          if (!targetId) {
-            toastSuccess(`Undone: ${command.label}`);
-          }
-          return true;
-        } catch (e) {
-          if (e instanceof DebounceCancelled) return false;
-          command.rollbackRevert?.();
-          const msg = (e as Error).message || '';
-          if (msg.includes('authentication expired')) {
-            toastError('Linear session expired. Reconnecting...');
-            onAuthErrorRef.current?.();
-          } else {
-            toastError(`Failed to undo ${command.label}: ${msg}`);
-          }
-          return false;
-        } finally {
-          pendingMutations.current--;
-        }
-      };
-
-      undoQueueRef.current = undoQueueRef.current.then(runPersist, runPersist);
-      return await (undoQueueRef.current as Promise<boolean>);
-    } else {
-      if (!targetId) {
-        toastSuccess(`Undone: ${command.label}`);
+  const executeUndo = useCallback(
+    async (targetId?: string): Promise<boolean> => {
+      let command: UndoCommand | undefined;
+      if (targetId) {
+        const idx = undoStackRef.current.findIndex((c) => c.id === targetId);
+        const cmd = idx === -1 ? undefined : undoStackRef.current[idx];
+        if (!cmd) return false;
+        const isSuperseded = undoStackRef.current.some((c, i) => i > idx && c.targetKey === cmd.targetKey);
+        undoStackRef.current.splice(idx, 1);
+        if (isSuperseded) return false;
+        command = cmd;
+      } else {
+        command = undoStackRef.current.pop();
       }
-      return true;
-    }
-  }, []);
+      if (!command) return false;
+
+      const originScopeKey = scopeKeyString(activeScopeRef.current);
+      mutationEpochRef.current++;
+      command.revertLocal();
+
+      const revertPersist = command.revertPersist;
+      if (revertPersist) {
+        pendingMutations.current++;
+        const runPersist = async (): Promise<boolean> => {
+          try {
+            await revertPersist();
+            if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
+            if (!targetId) {
+              toastSuccess(`Undone: ${command.label}`);
+            }
+            return true;
+          } catch (e) {
+            if (e instanceof DebounceCancelled) return false;
+            command.rollbackRevert?.();
+            const msg = (e as Error).message || '';
+            if (!handleAuthExpired(msg)) {
+              toastError(`Failed to undo ${command.label}: ${msg}`);
+            }
+            return false;
+          } finally {
+            pendingMutations.current--;
+          }
+        };
+
+        undoQueueRef.current = undoQueueRef.current.then(runPersist, runPersist);
+        return await (undoQueueRef.current as Promise<boolean>);
+      } else {
+        if (!targetId) {
+          toastSuccess(`Undone: ${command.label}`);
+        }
+        return true;
+      }
+    },
+    [activeScopeRef, handleAuthExpired],
+  );
 
   const undo = useCallback((): Promise<boolean> => executeUndo(), [executeUndo]);
 
@@ -939,9 +956,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           }));
         } catch (e) {
           const msg = (e as Error).message;
-          if (msg.includes('authentication expired')) {
-            if (!options.silent) toastError('Linear session expired. Reconnecting...');
-            onAuthErrorRef.current?.();
+          if (handleAuthExpired(msg, options.silent)) {
             throw e;
           }
           if (!options.silent) {
@@ -992,52 +1007,52 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         projects: loadedProjs ?? [...projectsByIdRef.current.values()],
       };
     },
-    [],
+    [initiativesByIdRef, projectsByIdRef, onAuthErrorRef, handleAuthExpired],
   );
 
-  const loadMilestonesForProjects = useCallback(async (projectIds: string[], options: { force?: boolean } = {}) => {
-    if (projectIds.length === 0) return;
-    const uniqueIds = [...new Set(projectIds)];
-    const targetIds = options.force
-      ? uniqueIds
-      : uniqueIds.filter((id) => !loadedMilestoneProjectIdsRef.current.has(id));
-    if (targetIds.length === 0) return;
-    const newlyAdded = targetIds.filter((id) => !loadedMilestoneProjectIdsRef.current.has(id));
-    for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.add(id);
-    const startEpoch = mutationEpochRef.current;
+  const loadMilestonesForProjects = useCallback(
+    async (projectIds: string[], options: { force?: boolean } = {}) => {
+      if (projectIds.length === 0) return;
+      const uniqueIds = [...new Set(projectIds)];
+      const targetIds = options.force
+        ? uniqueIds
+        : uniqueIds.filter((id) => !loadedMilestoneProjectIdsRef.current.has(id));
+      if (targetIds.length === 0) return;
+      const newlyAdded = targetIds.filter((id) => !loadedMilestoneProjectIdsRef.current.has(id));
+      for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.add(id);
+      const startEpoch = mutationEpochRef.current;
 
-    try {
-      const map = await fetchProjectMilestonesBatch(targetIds);
-      if (pendingMutations.current > 0 || mutationEpochRef.current !== startEpoch) {
-        for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
-        return;
-      }
-      if (map.size === 0) return;
-      setProjectsById((prev) => {
-        const next = new Map(prev);
-        let changed = false;
-        for (const [pid, meta] of map.entries()) {
-          const existing = next.get(pid);
-          if (!existing) continue;
-          next.set(pid, {
-            ...existing,
-            startDate: existing.startDate ?? meta.startDate,
-            targetDate: existing.targetDate ?? meta.targetDate,
-            milestones: meta.milestones,
-          });
-          changed = true;
+      try {
+        const map = await fetchProjectMilestonesBatch(targetIds);
+        if (pendingMutations.current > 0 || mutationEpochRef.current !== startEpoch) {
+          for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
+          return;
         }
-        return changed ? next : prev;
-      });
-    } catch (e) {
-      // Allow retry on transient milestone fetch failure and forward auth expiry
-      for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
-      const msg = (e as Error).message || '';
-      if (msg.includes('authentication expired')) {
-        onAuthErrorRef.current?.();
+        if (map.size === 0) return;
+        setProjectsById((prev) => {
+          const next = new Map(prev);
+          let changed = false;
+          for (const [pid, meta] of map.entries()) {
+            const existing = next.get(pid);
+            if (!existing) continue;
+            next.set(pid, {
+              ...existing,
+              startDate: existing.startDate ?? meta.startDate,
+              targetDate: existing.targetDate ?? meta.targetDate,
+              milestones: meta.milestones,
+            });
+            changed = true;
+          }
+          return changed ? next : prev;
+        });
+      } catch (e) {
+        // Allow retry on transient milestone fetch failure and forward auth expiry
+        for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
+        handleAuthExpired((e as Error).message || '', true);
       }
-    }
-  }, []);
+    },
+    [handleAuthExpired],
+  );
 
   const loadProjectIssuesIntoCache = useCallback(
     async (
@@ -1217,7 +1232,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         if (options.throwOnError) throw e;
         const msg = (e as Error).message || '';
         if (options.silent) {
-          if (msg.includes('authentication expired')) onAuthErrorRef.current?.();
+          handleAuthExpired(msg, true);
           return null;
         }
         if (
@@ -1228,9 +1243,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         ) {
           setError(msg);
         }
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
+        if (handleAuthExpired(msg)) {
           return null;
         }
         toastError(`Failed to load issues: ${msg}`, () => void loadProjectIssuesIntoCache(projectId, options));
@@ -1243,28 +1256,31 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         }
       }
     },
-    [],
+    [activeScopeRef, tasksByProjectIdRef, loadingProjectIdsRef, workflowStatesByTeamRef, handleAuthExpired],
   );
 
-  const loadScopeLinks = useCallback(async (scope: ActiveScope) => {
-    if (scope.kind === 'workspace' || scope.kind === 'none' || !scope.id) {
-      setLinearProjectUrl(null);
-      setProjectExternalLinks([]);
-      return;
-    }
-    const targetScopeKey = scopeKeyString(scope);
-    try {
-      const meta = await fetchEntityExternalLinks({ kind: scope.kind, id: scope.id });
-      if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
-      setLinearProjectUrl(meta.url);
-      setProjectExternalLinks(meta.externalLinks);
-    } catch (e) {
-      if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
-      console.warn('Failed to fetch Linear external links:', (e as Error).message);
-      setLinearProjectUrl(null);
-      setProjectExternalLinks([]);
-    }
-  }, []);
+  const loadScopeLinks = useCallback(
+    async (scope: ActiveScope) => {
+      if (scope.kind === 'workspace' || scope.kind === 'none' || !scope.id) {
+        setLinearProjectUrl(null);
+        setProjectExternalLinks([]);
+        return;
+      }
+      const targetScopeKey = scopeKeyString(scope);
+      try {
+        const meta = await fetchEntityExternalLinks({ kind: scope.kind, id: scope.id });
+        if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
+        setLinearProjectUrl(meta.url);
+        setProjectExternalLinks(meta.externalLinks);
+      } catch (e) {
+        if (scopeKeyString(activeScopeRef.current) !== targetScopeKey) return;
+        console.warn('Failed to fetch Linear external links:', (e as Error).message);
+        setLinearProjectUrl(null);
+        setProjectExternalLinks([]);
+      }
+    },
+    [activeScopeRef],
+  );
 
   const silentRefresh = useCallback(
     async (scope: ActiveScope) => {
@@ -1308,7 +1324,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         // Handled inside loadDirectory / loadProjectIssuesIntoCache
       }
     },
-    [loadDirectory, loadProjectIssuesIntoCache, loadMilestonesForProjects],
+    [loadDirectory, loadProjectIssuesIntoCache, loadMilestonesForProjects, expandedRowKeysRef],
   );
 
   const selectScope = useCallback(
@@ -1362,7 +1378,16 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         void loadMilestonesForProjects(directProjectIds);
       }
     },
-    [loadScopeLinks, loadProjectIssuesIntoCache, loadMilestonesForProjects],
+    [
+      loadScopeLinks,
+      loadProjectIssuesIntoCache,
+      loadMilestonesForProjects,
+      activeScopeRef,
+      dayWidthRef,
+      initiativesByIdRef,
+      projectsByIdRef,
+      tasksByProjectIdRef,
+    ],
   );
 
   const selectProject = useCallback(
@@ -1395,7 +1420,14 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         }
       }
     },
-    [loadProjectIssuesIntoCache, loadMilestonesForProjects],
+    [
+      loadProjectIssuesIntoCache,
+      loadMilestonesForProjects,
+      expandedRowKeysRef,
+      loadingProjectIdsRef,
+      projectsByIdRef,
+      tasksByProjectIdRef,
+    ],
   );
 
   const loadAllScopeProjects = useCallback(async () => {
@@ -1434,7 +1466,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         setLoadingAllProjects(false);
       }
     }
-  }, [treeResult.unloadedProjectIds, loadProjectIssuesIntoCache]);
+  }, [treeResult.unloadedProjectIds, loadProjectIssuesIntoCache, activeScopeRef, onAuthErrorRef, tasksByProjectIdRef]);
 
   const applyInitialScopeFromDirectory = useCallback(
     async (loadedInits: InitiativeNode[], loadedProjs: ProjectNode[], showSpinner: boolean): Promise<void> => {
@@ -1467,7 +1499,14 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         await loadMilestonesForProjects(directProjectIds);
       }
     },
-    [loadScopeLinks, loadProjectIssuesIntoCache, loadMilestonesForProjects],
+    [
+      loadScopeLinks,
+      loadProjectIssuesIntoCache,
+      loadMilestonesForProjects,
+      activeScopeRef,
+      dayWidthRef,
+      requestedScopeRef,
+    ],
   );
 
   const refresh = useCallback(() => {
@@ -1513,19 +1552,26 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     loadDirectory,
     loadMilestonesForProjects,
     applyInitialScopeFromDirectory,
+    activeScopeRef,
+    expandedRowKeysRef,
+    initiativesByIdRef,
+    projectsByIdRef,
   ]);
 
   /** Zoom is a single continuous px-per-day value; persisted per scope kind */
-  const setDayWidth = useCallback((next: number | ((current: number) => number)) => {
-    const kind = activeScopeRef.current.kind;
-    const value = clampDayWidth(
-      typeof next === 'function' ? next(dayWidthRef.current) : next,
-      defaultDayWidthForScope(kind),
-    );
-    dayWidthRef.current = value;
-    saveDayWidthForScope(kind, value);
-    setDayWidthState(value);
-  }, []);
+  const setDayWidth = useCallback(
+    (next: number | ((current: number) => number)) => {
+      const kind = activeScopeRef.current.kind;
+      const value = clampDayWidth(
+        typeof next === 'function' ? next(dayWidthRef.current) : next,
+        defaultDayWidthForScope(kind),
+      );
+      dayWidthRef.current = value;
+      saveDayWidthForScope(kind, value);
+      setDayWidthState(value);
+    },
+    [activeScopeRef, dayWidthRef],
+  );
 
   const zoomIn = useCallback(() => {
     setDayWidth((w) => zoomDayWidth(w, ZOOM_STEP));
@@ -1535,6 +1581,102 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   }, [setDayWidth]);
 
   const timeScale = useMemo(() => deriveTimeScale(dayWidth), [dayWidth]);
+
+  const pushUndoableToast = useCallback(
+    ({
+      id,
+      targetKey,
+      label,
+      revertLocal,
+      revertPersist,
+      rollbackRevert,
+      successMessage,
+    }: Omit<UndoCommand, 'id'> & { id?: string; successMessage: string }) => {
+      const undoId = id ?? nextUndoId();
+      pushUndoCommand({
+        id: undoId,
+        targetKey,
+        label,
+        revertLocal,
+        ...(revertPersist !== undefined ? { revertPersist } : {}),
+        ...(rollbackRevert !== undefined ? { rollbackRevert } : {}),
+      });
+      toast(successMessage, 'success', {
+        label: 'Undo',
+        onClick: () => {
+          void executeUndo(undoId);
+        },
+      });
+    },
+    [pushUndoCommand, executeUndo],
+  );
+
+  const runOptimisticMutation = useCallback(
+    async ({
+      applyLocal,
+      revertLocal,
+      rollbackRevert,
+      persist,
+      clearBase,
+      targetKey,
+      undoLabel,
+      revertPersist,
+      successMessage,
+      failureMessage,
+      onRetry,
+    }: {
+      applyLocal: () => void;
+      revertLocal: () => void;
+      rollbackRevert?: () => void;
+      persist: () => Promise<void>;
+      clearBase?: () => void;
+      targetKey: string;
+      undoLabel: string;
+      revertPersist: (() => Promise<void>) | null;
+      successMessage: string;
+      failureMessage: string;
+      onRetry?: () => Promise<unknown>;
+    }): Promise<boolean> => {
+      mutationEpochRef.current++;
+      applyLocal();
+
+      const originScopeKey = scopeKeyString(activeScopeRef.current);
+      pendingMutations.current++;
+      try {
+        await persist();
+        clearBase?.();
+        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
+        pushUndoableToast({
+          targetKey,
+          label: undoLabel,
+          revertLocal,
+          revertPersist,
+          rollbackRevert: rollbackRevert ?? applyLocal,
+          successMessage,
+        });
+        return true;
+      } catch (e) {
+        if (e instanceof DebounceCancelled) return false;
+        clearBase?.();
+        revertLocal();
+        const msg = (e as Error).message || '';
+        if (!handleAuthExpired(msg)) {
+          toastError(
+            `${failureMessage}: ${msg}`,
+            onRetry
+              ? () => {
+                  void onRetry();
+                }
+              : undefined,
+          );
+        }
+        return false;
+      } finally {
+        pendingMutations.current--;
+      }
+    },
+    [activeScopeRef, pushUndoableToast, handleAuthExpired],
+  );
 
   // Shared optimistic field-level mutation pipeline for Issues
   const mutateTaskField = useCallback(
@@ -1758,65 +1900,54 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         });
       };
 
-      mutationEpochRef.current++;
-      applyToCollection();
-
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await persist();
-        if (debounceGroupKey && pendingTaskBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingTaskBasesRef.current.delete(debounceGroupKey);
-        }
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `task:${taskUuid}`,
-          label: `${foundTask.id} ${undoLabel}`,
-          revertLocal: revertCollection,
-          revertPersist: undoPersist ? () => undoPersist(baseTask) : null,
-          rollbackRevert: applyToCollection,
-        });
-        toast(successMessage, 'success', {
-          label: 'Undo',
-          onClick: () => {
-            void executeUndo(undoId);
-          },
-        });
-        return true;
-      } catch (e) {
-        if (e instanceof DebounceCancelled) return false;
-        if (debounceGroupKey && pendingTaskBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingTaskBasesRef.current.delete(debounceGroupKey);
-        }
-        revertCollection();
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(
-            `${failureMessage}: ${msg}`,
-            onRetry
-              ? () => {
-                  void onRetry();
+      return runOptimisticMutation({
+        applyLocal: applyToCollection,
+        revertLocal: revertCollection,
+        persist,
+        ...(debounceGroupKey
+          ? {
+              clearBase: () => {
+                if (pendingTaskBasesRef.current.get(debounceGroupKey)?.token === opToken) {
+                  pendingTaskBasesRef.current.delete(debounceGroupKey);
                 }
-              : undefined,
-          );
-        }
-        return false;
-      } finally {
-        pendingMutations.current--;
-      }
+              },
+            }
+          : {}),
+        targetKey: `task:${taskUuid}`,
+        undoLabel: `${foundTask.id} ${undoLabel}`,
+        revertPersist: undoPersist ? () => undoPersist(baseTask) : null,
+        successMessage,
+        failureMessage,
+        ...(onRetry ? { onRetry } : {}),
+      });
     },
-    [allowExternalEdits, updateAllCachedTasks, pushUndoCommand, executeUndo],
+    [allowExternalEdits, activeScopeRef, tasksByProjectIdRef, updateAllCachedTasks, runOptimisticMutation],
   );
 
-  // Optimistic mutation pipeline for ProjectNode
-  const mutateProjectField = useCallback(
-    async ({
-      projectId,
+  const projectStore = useMemo<NodeStore<ProjectNode>>(
+    () => ({
+      kind: 'project',
+      mapRef: projectsByIdRef,
+      setMap: setProjectsById,
+      pendingBasesRef: pendingProjectBasesRef,
+    }),
+    [projectsByIdRef],
+  );
+  const initiativeStore = useMemo<NodeStore<InitiativeNode>>(
+    () => ({
+      kind: 'initiative',
+      mapRef: initiativesByIdRef,
+      setMap: setInitiativesById,
+      pendingBasesRef: pendingInitiativeBasesRef,
+    }),
+    [initiativesByIdRef],
+  );
+
+  // Unified optimistic mutation pipeline for ProjectNode and InitiativeNode
+  const mutateNodeField = useCallback(
+    async <T extends { name: string }>({
+      store,
+      entityId,
       debounceGroupKey,
       apply,
       fields,
@@ -1828,237 +1959,78 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       failureMessage,
       onRetry,
     }: {
-      projectId: string;
+      store: NodeStore<T>;
+      entityId: string;
       debounceGroupKey?: string;
-      apply: (proj: ProjectNode) => ProjectNode;
-      fields: (proj: ProjectNode) => FieldPatch<ProjectNode>;
-      validate?: (proj: ProjectNode) => string | null;
+      apply: (node: T) => T;
+      fields: (node: T) => FieldPatch<T>;
+      validate?: (node: T) => string | null;
       persist: () => Promise<void>;
-      undoPersist?: ((proj: ProjectNode, snapshot: FieldPatch<ProjectNode>) => Promise<void>) | null;
+      undoPersist?: ((node: T, snapshot: FieldPatch<T>) => Promise<void>) | null;
       successMessage: string;
       undoLabel: string;
       failureMessage: string;
       onRetry?: () => Promise<boolean>;
     }): Promise<boolean> => {
-      const proj = projectsByIdRef.current.get(projectId);
-      if (!proj) return false;
+      const node = store.mapRef.current.get(entityId);
+      if (!node) return false;
       if (validate) {
-        const valError = validate(proj);
+        const valError = validate(node);
         if (valError) {
           toastError(valError);
           return false;
         }
       }
 
-      const currentSnapshot = fields(proj);
-      const existingBase = debounceGroupKey ? pendingProjectBasesRef.current.get(debounceGroupKey) : undefined;
-      const snapshot: FieldPatch<ProjectNode> = existingBase
-        ? { ...currentSnapshot, ...existingBase.snapshot }
-        : currentSnapshot;
-      const baseProj: ProjectNode = existingBase ? mergePatch(proj, snapshot) : proj;
-      const applied = fields(apply(proj));
+      const currentSnapshot = fields(node);
+      const existingBase = debounceGroupKey ? store.pendingBasesRef.current.get(debounceGroupKey) : undefined;
+      const snapshot: FieldPatch<T> = existingBase ? { ...currentSnapshot, ...existingBase.snapshot } : currentSnapshot;
+      const baseNode: T = existingBase ? mergePatch(node, snapshot) : node;
+      const applied = fields(apply(node));
 
       const opToken = Symbol();
       if (debounceGroupKey) {
-        pendingProjectBasesRef.current.set(debounceGroupKey, { snapshot, token: opToken });
+        store.pendingBasesRef.current.set(debounceGroupKey, { snapshot, token: opToken });
       }
 
+      const updateLocal = (patch: FieldPatch<T>) => {
+        store.setMap((prev) => {
+          const cur = prev.get(entityId);
+          if (!cur) return prev;
+          const next = new Map(prev);
+          next.set(entityId, mergePatch(cur, patch));
+          return next;
+        });
+      };
       const applyLocal = () => {
-        setProjectsById((prev) => {
-          const cur = prev.get(projectId);
-          if (!cur) return prev;
-          const next = new Map(prev);
-          next.set(projectId, mergePatch(cur, applied));
-          return next;
-        });
+        updateLocal(applied);
       };
-
       const revertLocal = () => {
-        setProjectsById((prev) => {
-          const cur = prev.get(projectId);
-          if (!cur) return prev;
-          const next = new Map(prev);
-          next.set(projectId, mergePatch(cur, snapshot));
-          return next;
-        });
+        updateLocal(snapshot);
       };
 
-      mutationEpochRef.current++;
-      applyLocal();
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await persist();
-        if (debounceGroupKey && pendingProjectBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingProjectBasesRef.current.delete(debounceGroupKey);
-        }
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `project:${projectId}`,
-          label: `${proj.name} ${undoLabel}`,
-          revertLocal,
-          revertPersist: undoPersist ? () => undoPersist(baseProj, snapshot) : null,
-          rollbackRevert: applyLocal,
-        });
-        toast(successMessage, 'success', {
-          label: 'Undo',
-          onClick: () => {
-            void executeUndo(undoId);
-          },
-        });
-        return true;
-      } catch (e) {
-        if (e instanceof DebounceCancelled) return false;
-        if (debounceGroupKey && pendingProjectBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingProjectBasesRef.current.delete(debounceGroupKey);
-        }
-        revertLocal();
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(
-            `${failureMessage}: ${msg}`,
-            onRetry
-              ? () => {
-                  void onRetry();
+      return runOptimisticMutation({
+        applyLocal,
+        revertLocal,
+        persist,
+        ...(debounceGroupKey
+          ? {
+              clearBase: () => {
+                if (store.pendingBasesRef.current.get(debounceGroupKey)?.token === opToken) {
+                  store.pendingBasesRef.current.delete(debounceGroupKey);
                 }
-              : undefined,
-          );
-        }
-        return false;
-      } finally {
-        pendingMutations.current--;
-      }
+              },
+            }
+          : {}),
+        targetKey: `${store.kind}:${entityId}`,
+        undoLabel: `${node.name} ${undoLabel}`,
+        revertPersist: undoPersist ? () => undoPersist(baseNode, snapshot) : null,
+        successMessage,
+        failureMessage,
+        ...(onRetry ? { onRetry } : {}),
+      });
     },
-    [pushUndoCommand, executeUndo],
-  );
-
-  // Optimistic mutation pipeline for InitiativeNode
-  const mutateInitiativeField = useCallback(
-    async ({
-      initiativeId,
-      debounceGroupKey,
-      apply,
-      fields,
-      validate,
-      persist,
-      undoPersist,
-      successMessage,
-      undoLabel,
-      failureMessage,
-      onRetry,
-    }: {
-      initiativeId: string;
-      debounceGroupKey?: string;
-      apply: (init: InitiativeNode) => InitiativeNode;
-      fields: (init: InitiativeNode) => FieldPatch<InitiativeNode>;
-      validate?: (init: InitiativeNode) => string | null;
-      persist: () => Promise<void>;
-      undoPersist?: ((init: InitiativeNode, snapshot: FieldPatch<InitiativeNode>) => Promise<void>) | null;
-      successMessage: string;
-      undoLabel: string;
-      failureMessage: string;
-      onRetry?: () => Promise<boolean>;
-    }): Promise<boolean> => {
-      const init = initiativesByIdRef.current.get(initiativeId);
-      if (!init) return false;
-      if (validate) {
-        const valError = validate(init);
-        if (valError) {
-          toastError(valError);
-          return false;
-        }
-      }
-
-      const currentSnapshot = fields(init);
-      const existingBase = debounceGroupKey ? pendingInitiativeBasesRef.current.get(debounceGroupKey) : undefined;
-      const snapshot: FieldPatch<InitiativeNode> = existingBase
-        ? { ...currentSnapshot, ...existingBase.snapshot }
-        : currentSnapshot;
-      const baseInit: InitiativeNode = existingBase ? mergePatch(init, snapshot) : init;
-      const applied = fields(apply(init));
-
-      const opToken = Symbol();
-      if (debounceGroupKey) {
-        pendingInitiativeBasesRef.current.set(debounceGroupKey, { snapshot, token: opToken });
-      }
-
-      const applyLocal = () => {
-        setInitiativesById((prev) => {
-          const cur = prev.get(initiativeId);
-          if (!cur) return prev;
-          const next = new Map(prev);
-          next.set(initiativeId, mergePatch(cur, applied));
-          return next;
-        });
-      };
-
-      const revertLocal = () => {
-        setInitiativesById((prev) => {
-          const cur = prev.get(initiativeId);
-          if (!cur) return prev;
-          const next = new Map(prev);
-          next.set(initiativeId, mergePatch(cur, snapshot));
-          return next;
-        });
-      };
-
-      mutationEpochRef.current++;
-      applyLocal();
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await persist();
-        if (debounceGroupKey && pendingInitiativeBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingInitiativeBasesRef.current.delete(debounceGroupKey);
-        }
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `initiative:${initiativeId}`,
-          label: `${init.name} ${undoLabel}`,
-          revertLocal,
-          revertPersist: undoPersist ? () => undoPersist(baseInit, snapshot) : null,
-          rollbackRevert: applyLocal,
-        });
-        toast(successMessage, 'success', {
-          label: 'Undo',
-          onClick: () => {
-            void executeUndo(undoId);
-          },
-        });
-        return true;
-      } catch (e) {
-        if (e instanceof DebounceCancelled) return false;
-        if (debounceGroupKey && pendingInitiativeBasesRef.current.get(debounceGroupKey)?.token === opToken) {
-          pendingInitiativeBasesRef.current.delete(debounceGroupKey);
-        }
-        revertLocal();
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(
-            `${failureMessage}: ${msg}`,
-            onRetry
-              ? () => {
-                  void onRetry();
-                }
-              : undefined,
-          );
-        }
-        return false;
-      } finally {
-        pendingMutations.current--;
-      }
-    },
-    [pushUndoCommand, executeUndo],
+    [runOptimisticMutation],
   );
 
   // Issue schedule mutations (kept backwards-compatible)
@@ -2129,74 +2101,71 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const rescheduleNode = useCallback(
     async (row: Pick<GanttRowItem, 'kind' | 'uuid'>, newDueDate: string): Promise<boolean> => {
       if (row.kind === 'issue') return reschedule(row.uuid, newDueDate);
+      const validateTarget = (n: { startDate: string | null }) =>
+        n.startDate && newDueDate < n.startDate ? 'Target date cannot be before start date' : null;
+      const common = {
+        debounceGroupKey: `${row.kind}:${row.uuid}`,
+        validate: validateTarget,
+        successMessage: 'Target date updated',
+        undoLabel: 'target date',
+        failureMessage: `Failed to update ${row.kind} target date`,
+        onRetry: () => rescheduleNode(row, newDueDate),
+      };
       if (row.kind === 'project') {
-        return mutateProjectField({
-          projectId: row.uuid,
-          debounceGroupKey: `project:${row.uuid}`,
-          validate: (p) => (p.startDate && newDueDate < p.startDate ? 'Target date cannot be before start date' : null),
+        return mutateNodeField({
+          store: projectStore,
+          entityId: row.uuid,
+          ...common,
           apply: (p) => ({ ...p, targetDate: newDueDate, targetDateResolution: null }),
           fields: (p) => ({ targetDate: p.targetDate, targetDateResolution: p.targetDateResolution }),
-          persist: () =>
-            updateProjectSchedule(row.uuid, {
-              targetDate: newDueDate,
-              targetDateResolution: null,
-            }),
+          persist: () => updateProjectSchedule(row.uuid, { targetDate: newDueDate, targetDateResolution: null }),
           undoPersist: (p, snap) =>
             updateProjectSchedule(row.uuid, {
               ...('startDate' in snap ? { startDate: p.startDate, startDateResolution: p.startDateResolution } : {}),
               targetDate: p.targetDate,
               targetDateResolution: p.targetDateResolution,
             }),
-          successMessage: 'Target date updated',
-          undoLabel: 'target date',
-          failureMessage: 'Failed to update project target date',
-          onRetry: () => rescheduleNode(row, newDueDate),
         });
       }
-      return mutateInitiativeField({
-        initiativeId: row.uuid,
-        debounceGroupKey: `initiative:${row.uuid}`,
-        validate: (i) => (i.startDate && newDueDate < i.startDate ? 'Target date cannot be before start date' : null),
+      return mutateNodeField({
+        store: initiativeStore,
+        entityId: row.uuid,
+        ...common,
         apply: (i) => ({ ...i, targetDate: newDueDate, targetDateResolution: null }),
         fields: (i) => ({ targetDate: i.targetDate, targetDateResolution: i.targetDateResolution }),
-        persist: () =>
-          updateInitiativeSchedule(row.uuid, {
-            targetDate: newDueDate,
-            targetDateResolution: null,
-          }),
+        persist: () => updateInitiativeSchedule(row.uuid, { targetDate: newDueDate, targetDateResolution: null }),
         undoPersist: (i, snap) =>
           updateInitiativeSchedule(row.uuid, {
             ...('startDate' in snap ? { startDate: i.startDate } : {}),
             targetDate: i.targetDate,
             targetDateResolution: i.targetDateResolution,
           }),
-        successMessage: 'Target date updated',
-        undoLabel: 'target date',
-        failureMessage: 'Failed to update initiative target date',
-        onRetry: () => rescheduleNode(row, newDueDate),
       });
     },
-    [reschedule, mutateProjectField, mutateInitiativeField],
+    [reschedule, mutateNodeField, projectStore, initiativeStore],
   );
 
   const rescheduleNodeStart = useCallback(
     async (row: Pick<GanttRowItem, 'kind' | 'uuid'>, newStartDate: string | null): Promise<boolean> => {
       if (row.kind === 'issue') return rescheduleStart(row.uuid, newStartDate);
+      const validateStart = (n: { targetDate: string | null }) =>
+        newStartDate && n.targetDate && newStartDate > n.targetDate ? 'Start date cannot be after target date' : null;
+      const common = {
+        debounceGroupKey: `${row.kind}:${row.uuid}`,
+        validate: validateStart,
+        successMessage: newStartDate ? 'Start date updated' : 'Start date cleared',
+        undoLabel: 'start date',
+        failureMessage: `Failed to update ${row.kind} start date`,
+        onRetry: () => rescheduleNodeStart(row, newStartDate),
+      };
       if (row.kind === 'project') {
-        return mutateProjectField({
-          projectId: row.uuid,
-          debounceGroupKey: `project:${row.uuid}`,
-          validate: (p) =>
-            newStartDate && p.targetDate && newStartDate > p.targetDate
-              ? 'Start date cannot be after target date'
-              : null,
+        return mutateNodeField({
+          store: projectStore,
+          entityId: row.uuid,
+          ...common,
           apply: (p) => ({ ...p, startDate: newStartDate, startDateResolution: null }),
           fields: (p) => ({ startDate: p.startDate, startDateResolution: p.startDateResolution }),
-          persist: () =>
-            updateProjectSchedule(row.uuid, {
-              startDate: newStartDate,
-              startDateResolution: null,
-            }),
+          persist: () => updateProjectSchedule(row.uuid, { startDate: newStartDate, startDateResolution: null }),
           undoPersist: (p, snap) =>
             updateProjectSchedule(row.uuid, {
               startDate: p.startDate,
@@ -2205,17 +2174,12 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
                 ? { targetDate: p.targetDate, targetDateResolution: p.targetDateResolution }
                 : {}),
             }),
-          successMessage: newStartDate ? 'Start date updated' : 'Start date cleared',
-          undoLabel: 'start date',
-          failureMessage: 'Failed to update project start date',
-          onRetry: () => rescheduleNodeStart(row, newStartDate),
         });
       }
-      return mutateInitiativeField({
-        initiativeId: row.uuid,
-        debounceGroupKey: `initiative:${row.uuid}`,
-        validate: (i) =>
-          newStartDate && i.targetDate && newStartDate > i.targetDate ? 'Start date cannot be after target date' : null,
+      return mutateNodeField({
+        store: initiativeStore,
+        entityId: row.uuid,
+        ...common,
         apply: (i) => ({ ...i, startDate: newStartDate }),
         fields: (i) => ({ startDate: i.startDate }),
         persist: () => updateInitiativeSchedule(row.uuid, { startDate: newStartDate }),
@@ -2224,13 +2188,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             startDate: i.startDate,
             ...('targetDate' in snap ? { targetDate: i.targetDate, targetDateResolution: i.targetDateResolution } : {}),
           }),
-        successMessage: newStartDate ? 'Start date updated' : 'Start date cleared',
-        undoLabel: 'start date',
-        failureMessage: 'Failed to update initiative start date',
-        onRetry: () => rescheduleNodeStart(row, newStartDate),
       });
     },
-    [rescheduleStart, mutateProjectField, mutateInitiativeField],
+    [rescheduleStart, mutateNodeField, projectStore, initiativeStore],
   );
 
   const rescheduleNodeRange = useCallback(
@@ -2240,11 +2200,19 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       newStartDate: string | null,
     ): Promise<boolean> => {
       if (row.kind === 'issue') return rescheduleRange(row.uuid, newDueDate, newStartDate);
+      const common = {
+        debounceGroupKey: `${row.kind}:${row.uuid}`,
+        validate: () => (newStartDate && newStartDate > newDueDate ? 'Start date cannot be after target date' : null),
+        successMessage: `${row.kind === 'project' ? 'Project' : 'Initiative'} schedule updated`,
+        undoLabel: 'schedule',
+        failureMessage: `Failed to update ${row.kind} schedule`,
+        onRetry: () => rescheduleNodeRange(row, newDueDate, newStartDate),
+      };
       if (row.kind === 'project') {
-        return mutateProjectField({
-          projectId: row.uuid,
-          debounceGroupKey: `project:${row.uuid}`,
-          validate: () => (newStartDate && newStartDate > newDueDate ? 'Start date cannot be after target date' : null),
+        return mutateNodeField({
+          store: projectStore,
+          entityId: row.uuid,
+          ...common,
           apply: (p) => ({
             ...p,
             startDate: newStartDate,
@@ -2272,16 +2240,12 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
               targetDate: p.targetDate,
               targetDateResolution: p.targetDateResolution,
             }),
-          successMessage: 'Project schedule updated',
-          undoLabel: 'schedule',
-          failureMessage: 'Failed to update project schedule',
-          onRetry: () => rescheduleNodeRange(row, newDueDate, newStartDate),
         });
       }
-      return mutateInitiativeField({
-        initiativeId: row.uuid,
-        debounceGroupKey: `initiative:${row.uuid}`,
-        validate: () => (newStartDate && newStartDate > newDueDate ? 'Start date cannot be after target date' : null),
+      return mutateNodeField({
+        store: initiativeStore,
+        entityId: row.uuid,
+        ...common,
         apply: (i) => ({
           ...i,
           startDate: newStartDate,
@@ -2305,13 +2269,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             targetDate: i.targetDate,
             targetDateResolution: i.targetDateResolution,
           }),
-        successMessage: 'Initiative schedule updated',
-        undoLabel: 'schedule',
-        failureMessage: 'Failed to update initiative schedule',
-        onRetry: () => rescheduleNodeRange(row, newDueDate, newStartDate),
       });
     },
-    [rescheduleRange, mutateProjectField, mutateInitiativeField],
+    [rescheduleRange, mutateNodeField, projectStore, initiativeStore],
   );
 
   // Days Off snapping: snaps Issues only (never multi-month Projects or Initiatives)
@@ -2386,7 +2346,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return [];
         if (saved.length === 0) return [];
 
-        const undoId = nextUndoId();
         const savedByUuid = new Map(saved.map((p) => [p.task.uuid, p]));
         const revertSaved = (list: Task[]) =>
           list.map((t) => {
@@ -2407,8 +2366,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
               ...(p.due ? { due: p.due, isDueImplicit: undefined } : {}),
             });
           });
-        pushUndoCommand({
-          id: undoId,
+        pushUndoableToast({
           targetKey: `snap:${added.label}`,
           label: `${String(saved.length)} ${saved.length === 1 ? 'task' : 'tasks'} moved off ${added.label}`,
           revertLocal: () => {
@@ -2439,23 +2397,14 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
               externalTasks: applySaved(loaded.externalTasks),
             }));
           },
+          successMessage: `${added.label} added: moved ${String(saved.length)} ${saved.length === 1 ? 'task' : 'tasks'} to the next workday`,
         });
-        toast(
-          `${added.label} added: moved ${String(saved.length)} ${saved.length === 1 ? 'task' : 'tasks'} to the next workday`,
-          'success',
-          {
-            label: 'Undo',
-            onClick: () => {
-              void executeUndo(undoId);
-            },
-          },
-        );
         return saved;
       } finally {
         pendingMutations.current--;
       }
     },
-    [updateAllCachedTasks, pushUndoCommand, executeUndo],
+    [tasksRef, activeScopeRef, updateAllCachedTasks, pushUndoableToast],
   );
 
   // Optimistic milestone move (works across primary and external projects)
@@ -2529,58 +2478,36 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         });
       };
 
-      mutationEpochRef.current++;
-      setLocalMilestone(newTargetDate);
-
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await updateMilestoneTargetDate(milestoneId, newTargetDate);
-        if (pendingMilestoneBasesRef.current.get(milestoneId)?.token === opToken) {
-          pendingMilestoneBasesRef.current.delete(milestoneId);
-        }
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `milestone:${milestoneId}`,
-          label: `${milestone.name} moved`,
-          revertLocal: () => {
-            setLocalMilestone(prevTargetDate);
-          },
-          revertPersist: () => updateMilestoneTargetDate(milestoneId, prevTargetDate),
-          rollbackRevert: () => {
-            setLocalMilestone(newTargetDate);
-          },
-        });
-        toast(`${milestone.name} moved`, 'success', {
-          label: 'Undo',
-          onClick: () => {
-            void executeUndo(undoId);
-          },
-        });
-        return true;
-      } catch (e) {
-        if (e instanceof DebounceCancelled) return false;
-        if (pendingMilestoneBasesRef.current.get(milestoneId)?.token === opToken) {
-          pendingMilestoneBasesRef.current.delete(milestoneId);
-        }
-        setLocalMilestone(prevTargetDate);
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(`Failed to move milestone: ${msg}`, () => {
-            void updateMilestoneDate(milestoneId, newTargetDate);
-          });
-        }
-        return false;
-      } finally {
-        pendingMutations.current--;
-      }
+      return runOptimisticMutation({
+        applyLocal: () => {
+          setLocalMilestone(newTargetDate);
+        },
+        revertLocal: () => {
+          setLocalMilestone(prevTargetDate);
+        },
+        persist: () => updateMilestoneTargetDate(milestoneId, newTargetDate),
+        clearBase: () => {
+          if (pendingMilestoneBasesRef.current.get(milestoneId)?.token === opToken) {
+            pendingMilestoneBasesRef.current.delete(milestoneId);
+          }
+        },
+        targetKey: `milestone:${milestoneId}`,
+        undoLabel: `${milestone.name} moved`,
+        revertPersist: () => updateMilestoneTargetDate(milestoneId, prevTargetDate),
+        successMessage: `${milestone.name} moved`,
+        failureMessage: 'Failed to move milestone',
+        onRetry: () => updateMilestoneDate(milestoneId, newTargetDate),
+      });
     },
-    [allowExternalEdits, updateAllCachedTasks, pushUndoCommand, executeUndo],
+    [
+      allowExternalEdits,
+      projectsByIdRef,
+      tasksByProjectIdRef,
+      activeScopeRef,
+      memberProjectIdsRef,
+      updateAllCachedTasks,
+      runOptimisticMutation,
+    ],
   );
 
   const editTaskField = useCallback(
@@ -2644,7 +2571,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         failureMessage: 'Failed to update status',
       });
     },
-    [workflowStatesByTeam, workflowStates, editTaskField],
+    [allKnownTasksRef, workflowStatesByTeam, workflowStates, editTaskField],
   );
 
   const setTaskAssignee = useCallback(
@@ -2665,7 +2592,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         failureMessage: 'Failed to update assignee',
       });
     },
-    [editTaskField],
+    [allKnownTasksRef, editTaskField],
   );
 
   const renameTask = useCallback(
@@ -2685,7 +2612,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         failureMessage: 'Failed to rename issue',
       });
     },
-    [editTaskField],
+    [allKnownTasksRef, editTaskField],
   );
 
   const setTaskPriority = useCallback(
@@ -2705,7 +2632,92 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         failureMessage: 'Failed to update priority',
       });
     },
-    [editTaskField],
+    [allKnownTasksRef, editTaskField],
+  );
+
+  const setNodePriority = useCallback(
+    async <T extends { name: string; priorityVal: number; priority: string }>(
+      store: NodeStore<T>,
+      entityId: string,
+      priorityVal: number,
+      updatePriority: (id: string, val: number) => Promise<void>,
+    ): Promise<boolean> => {
+      const node = store.mapRef.current.get(entityId);
+      if (!node || node.priorityVal === priorityVal) return false;
+      const nextLabel = PRIORITY_MAP[priorityVal] || 'None';
+      return mutateNodeField({
+        store,
+        entityId,
+        apply: (n) => ({ ...n, priorityVal, priority: nextLabel }),
+        fields: (n) => ({ priorityVal: n.priorityVal, priority: n.priority }) as FieldPatch<T>,
+        persist: () => updatePriority(entityId, priorityVal),
+        undoPersist: () => updatePriority(entityId, node.priorityVal),
+        successMessage: `Priority → ${nextLabel}`,
+        undoLabel: 'priority',
+        failureMessage: `Failed to update ${store.kind} priority`,
+        onRetry: () => setNodePriority(store, entityId, priorityVal, updatePriority),
+      });
+    },
+    [mutateNodeField],
+  );
+
+  const renameNode = useCallback(
+    async <T extends { name: string }>(
+      store: NodeStore<T>,
+      entityId: string,
+      name: string,
+      updateTitle: (id: string, title: string) => Promise<void>,
+    ): Promise<boolean> => {
+      const node = store.mapRef.current.get(entityId);
+      const nextName = name.trim();
+      if (!node || !nextName || nextName === node.name) return false;
+      return mutateNodeField({
+        store,
+        entityId,
+        apply: (n) => ({ ...n, name: nextName }),
+        fields: (n) => ({ name: n.name }) as FieldPatch<T>,
+        persist: () => updateTitle(entityId, nextName),
+        undoPersist: () => updateTitle(entityId, node.name),
+        successMessage: `Renamed ${node.name}`,
+        undoLabel: 'title',
+        failureMessage: `Failed to rename ${store.kind}`,
+        onRetry: () => renameNode(store, entityId, nextName, updateTitle),
+      });
+    },
+    [mutateNodeField],
+  );
+
+  const setNodeAssignee = useCallback(
+    async <T extends { name: string }>(
+      store: NodeStore<T>,
+      entityId: string,
+      user: AssignableUser | null,
+      role: 'lead' | 'owner',
+      getPerson: (node: T) => { name: string; id: string | null },
+      applyPerson: (node: T, name: string, id: string | null) => T,
+      fieldsPerson: (node: T) => FieldPatch<T>,
+      updatePerson: (id: string, userId: string | null) => Promise<void>,
+    ): Promise<boolean> => {
+      const node = store.mapRef.current.get(entityId);
+      if (!node) return false;
+      const cur = getPerson(node);
+      const nextId = user?.id ?? null;
+      if ((cur.id ?? null) === nextId && (nextId !== null || cur.name === 'Unassigned')) return false;
+      const roleLabel = role === 'lead' ? 'Lead' : 'Owner';
+      return mutateNodeField({
+        store,
+        entityId,
+        apply: (n) => applyPerson(n, user?.name ?? 'Unassigned', nextId),
+        fields: fieldsPerson,
+        persist: () => updatePerson(entityId, nextId),
+        undoPersist: () => updatePerson(entityId, cur.id),
+        successMessage: user ? `${roleLabel} → ${user.name}` : `Unassigned ${role}`,
+        undoLabel: role,
+        failureMessage: `Failed to update ${store.kind} ${role}`,
+        onRetry: () => setNodeAssignee(store, entityId, user, role, getPerson, applyPerson, fieldsPerson, updatePerson),
+      });
+    },
+    [mutateNodeField],
   );
 
   const setProjectStatus = useCallback(
@@ -2714,8 +2726,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       if (!proj || proj.statusId === nextStatus.id) return false;
       const nextType = normalizeProjectStatusType(nextStatus.type);
       const completedAt = nextType === 'completed' ? proj.completedAt || new Date().toISOString() : undefined;
-      return mutateProjectField({
-        projectId,
+      return mutateNodeField({
+        store: projectStore,
+        entityId: projectId,
         apply: (p) =>
           mergePatch(p, { status: nextStatus.name, statusId: nextStatus.id, statusType: nextType, completedAt }),
         fields: (p) => ({
@@ -2732,68 +2745,34 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         onRetry: () => setProjectStatus(projectId, nextStatus),
       });
     },
-    [mutateProjectField],
+    [projectsByIdRef, projectStore, mutateNodeField],
   );
 
   const setProjectLead = useCallback(
-    async (projectId: string, user: AssignableUser | null): Promise<boolean> => {
-      const proj = projectsByIdRef.current.get(projectId);
-      if (!proj) return false;
-      const nextId = user?.id ?? null;
-      if ((proj.leadId ?? null) === nextId && (nextId !== null || proj.leadName === 'Unassigned')) return false;
-      return mutateProjectField({
+    (projectId: string, user: AssignableUser | null): Promise<boolean> =>
+      setNodeAssignee(
+        projectStore,
         projectId,
-        apply: (p) => ({ ...p, leadName: user?.name ?? 'Unassigned', leadId: nextId }),
-        fields: (p) => ({ leadName: p.leadName, leadId: p.leadId }),
-        persist: () => updateProjectLead(projectId, nextId),
-        undoPersist: () => updateProjectLead(projectId, proj.leadId),
-        successMessage: user ? `Lead → ${user.name}` : 'Unassigned lead',
-        undoLabel: 'lead',
-        failureMessage: 'Failed to update project lead',
-        onRetry: () => setProjectLead(projectId, user),
-      });
-    },
-    [mutateProjectField],
+        user,
+        'lead',
+        (p) => ({ name: p.leadName, id: p.leadId }),
+        (p, leadName, leadId) => ({ ...p, leadName, leadId }),
+        (p) => ({ leadName: p.leadName, leadId: p.leadId }),
+        updateProjectLead,
+      ),
+    [projectStore, setNodeAssignee],
   );
 
   const renameProject = useCallback(
-    async (projectId: string, name: string): Promise<boolean> => {
-      const proj = projectsByIdRef.current.get(projectId);
-      const nextName = name.trim();
-      if (!proj || !nextName || nextName === proj.name) return false;
-      return mutateProjectField({
-        projectId,
-        apply: (p) => ({ ...p, name: nextName }),
-        fields: (p) => ({ name: p.name }),
-        persist: () => updateProjectTitle(projectId, nextName),
-        undoPersist: () => updateProjectTitle(projectId, proj.name),
-        successMessage: `Renamed ${proj.name}`,
-        undoLabel: 'title',
-        failureMessage: 'Failed to rename project',
-        onRetry: () => renameProject(projectId, nextName),
-      });
-    },
-    [mutateProjectField],
+    (projectId: string, name: string): Promise<boolean> =>
+      renameNode(projectStore, projectId, name, updateProjectTitle),
+    [projectStore, renameNode],
   );
 
   const setProjectPriority = useCallback(
-    async (projectId: string, priorityVal: number): Promise<boolean> => {
-      const proj = projectsByIdRef.current.get(projectId);
-      if (!proj || proj.priorityVal === priorityVal) return false;
-      const nextLabel = PRIORITY_MAP[priorityVal] || 'None';
-      return mutateProjectField({
-        projectId,
-        apply: (p) => ({ ...p, priorityVal, priority: nextLabel }),
-        fields: (p) => ({ priorityVal: p.priorityVal, priority: p.priority }),
-        persist: () => updateProjectPriority(projectId, priorityVal),
-        undoPersist: () => updateProjectPriority(projectId, proj.priorityVal),
-        successMessage: `Priority → ${nextLabel}`,
-        undoLabel: 'priority',
-        failureMessage: 'Failed to update project priority',
-        onRetry: () => setProjectPriority(projectId, priorityVal),
-      });
-    },
-    [mutateProjectField],
+    (projectId: string, priorityVal: number): Promise<boolean> =>
+      setNodePriority(projectStore, projectId, priorityVal, updateProjectPriority),
+    [projectStore, setNodePriority],
   );
 
   const setInitiativeStatus = useCallback(
@@ -2802,8 +2781,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       if (!init || init.status === nextStatus) return false;
       const nextType = normalizeInitiativeStatusType(nextStatus);
       const completedAt = nextType === 'completed' ? init.completedAt || new Date().toISOString() : undefined;
-      return mutateInitiativeField({
-        initiativeId,
+      return mutateNodeField({
+        store: initiativeStore,
+        entityId: initiativeId,
         apply: (i) => mergePatch(i, { status: nextStatus, statusType: nextType, completedAt }),
         fields: (i) => ({ status: i.status, statusType: i.statusType, completedAt: i.completedAt }),
         persist: () => updateInitiativeStatus(initiativeId, nextStatus),
@@ -2814,88 +2794,41 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         onRetry: () => setInitiativeStatus(initiativeId, nextStatus),
       });
     },
-    [mutateInitiativeField],
+    [initiativesByIdRef, initiativeStore, mutateNodeField],
   );
 
   const setInitiativeOwner = useCallback(
-    async (initiativeId: string, user: AssignableUser | null): Promise<boolean> => {
-      const init = initiativesByIdRef.current.get(initiativeId);
-      if (!init) return false;
-      const nextId = user?.id ?? null;
-      if ((init.ownerId ?? null) === nextId && (nextId !== null || init.ownerName === 'Unassigned')) return false;
-      return mutateInitiativeField({
+    (initiativeId: string, user: AssignableUser | null): Promise<boolean> =>
+      setNodeAssignee(
+        initiativeStore,
         initiativeId,
-        apply: (i) => ({ ...i, ownerName: user?.name ?? 'Unassigned', ownerId: nextId }),
-        fields: (i) => ({ ownerName: i.ownerName, ownerId: i.ownerId }),
-        persist: () => updateInitiativeOwner(initiativeId, nextId),
-        undoPersist: () => updateInitiativeOwner(initiativeId, init.ownerId),
-        successMessage: user ? `Owner → ${user.name}` : 'Unassigned owner',
-        undoLabel: 'owner',
-        failureMessage: 'Failed to update initiative owner',
-        onRetry: () => setInitiativeOwner(initiativeId, user),
-      });
-    },
-    [mutateInitiativeField],
+        user,
+        'owner',
+        (i) => ({ name: i.ownerName, id: i.ownerId }),
+        (i, ownerName, ownerId) => ({ ...i, ownerName, ownerId }),
+        (i) => ({ ownerName: i.ownerName, ownerId: i.ownerId }),
+        updateInitiativeOwner,
+      ),
+    [initiativeStore, setNodeAssignee],
   );
 
   const renameInitiative = useCallback(
-    async (initiativeId: string, name: string): Promise<boolean> => {
-      const init = initiativesByIdRef.current.get(initiativeId);
-      const nextName = name.trim();
-      if (!init || !nextName || nextName === init.name) return false;
-      return mutateInitiativeField({
-        initiativeId,
-        apply: (i) => ({ ...i, name: nextName }),
-        fields: (i) => ({ name: i.name }),
-        persist: () => updateInitiativeTitle(initiativeId, nextName),
-        undoPersist: () => updateInitiativeTitle(initiativeId, init.name),
-        successMessage: `Renamed ${init.name}`,
-        undoLabel: 'title',
-        failureMessage: 'Failed to rename initiative',
-        onRetry: () => renameInitiative(initiativeId, nextName),
-      });
-    },
-    [mutateInitiativeField],
+    (initiativeId: string, name: string): Promise<boolean> =>
+      renameNode(initiativeStore, initiativeId, name, updateInitiativeTitle),
+    [initiativeStore, renameNode],
   );
 
   const setInitiativePriority = useCallback(
-    async (initiativeId: string, priorityVal: number): Promise<boolean> => {
-      const init = initiativesByIdRef.current.get(initiativeId);
-      if (!init || init.priorityVal === priorityVal) return false;
-      const nextLabel = PRIORITY_MAP[priorityVal] || 'None';
-      return mutateInitiativeField({
-        initiativeId,
-        apply: (i) => ({ ...i, priorityVal, priority: nextLabel }),
-        fields: (i) => ({ priorityVal: i.priorityVal, priority: i.priority }),
-        persist: () => updateInitiativePriority(initiativeId, priorityVal),
-        undoPersist: () => updateInitiativePriority(initiativeId, init.priorityVal),
-        successMessage: `Priority → ${nextLabel}`,
-        undoLabel: 'priority',
-        failureMessage: 'Failed to update initiative priority',
-        onRetry: () => setInitiativePriority(initiativeId, priorityVal),
-      });
-    },
-    [mutateInitiativeField],
+    (initiativeId: string, priorityVal: number): Promise<boolean> =>
+      setNodePriority(initiativeStore, initiativeId, priorityVal, updateInitiativePriority),
+    [initiativeStore, setNodePriority],
   );
 
   // Create / remove / batch-create issue relations
-  const createRelation = useCallback(
-    async (sourceTaskId: string, targetTaskId: string) => {
-      const knownTasks = allKnownTasksRef.current;
-      const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
-      const targetTask = knownTasks.find((t) => t.id === targetTaskId);
-      if (!sourceTask || !targetTask) return;
-
-      if (sourceTask.blocks.includes(targetTaskId)) {
-        toast(`${sourceTaskId} already blocks ${targetTaskId}`, 'info');
-        return;
-      }
-
-      if (wouldCreateDependencyCycle(knownTasks, sourceTaskId, targetTaskId)) {
-        toastError(`Cannot create circular dependency: ${sourceTaskId} blocking ${targetTaskId} would create a cycle`);
-        return;
-      }
-
+  const makeRelationEdgeOps = useCallback(
+    (sourceTask: Task, targetTask: Task) => {
+      const sourceTaskId = sourceTask.id;
+      const targetTaskId = targetTask.id;
       const sourceWasExternal = Boolean(sourceTask.isExternal);
       const targetWasExternal = Boolean(targetTask.isExternal);
 
@@ -2912,180 +2845,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           if (t.id === targetTaskId) return { ...t, blockedBy: t.blockedBy.filter((id) => id !== sourceTaskId) };
           return t;
         });
-
-      const applyAddLocal = () => {
-        updateAllCachedTasks((loaded) => {
-          const hasLocalSource =
-            loaded.tasks.some((t) => t.id === sourceTaskId) ||
-            loaded.unscheduledTasks.some((t) => t.id === sourceTaskId);
-          const hasLocalTarget =
-            loaded.tasks.some((t) => t.id === targetTaskId) ||
-            loaded.unscheduledTasks.some((t) => t.id === targetTaskId);
-          const nextTasks = applyAdd(loaded.tasks);
-          const nextUnsched = applyAdd(loaded.unscheduledTasks);
-
-          let nextExt = applyAdd(loaded.externalTasks);
-          const extUuids = new Set(nextExt.map((t) => t.uuid));
-          const toAddExt: Task[] = [];
-          if (
-            sourceWasExternal &&
-            hasLocalTarget &&
-            !hasLocalSource &&
-            !sourceTask.isUnscheduledExternal &&
-            !extUuids.has(sourceTask.uuid)
-          ) {
-            toAddExt.push(sourceTask);
-          }
-          if (
-            targetWasExternal &&
-            hasLocalSource &&
-            !hasLocalTarget &&
-            !targetTask.isUnscheduledExternal &&
-            !extUuids.has(targetTask.uuid)
-          ) {
-            toAddExt.push(targetTask);
-          }
-          if (toAddExt.length > 0) nextExt = applyAdd([...nextExt, ...toAddExt]);
-
-          let nextExtUnsched = applyAdd(loaded.externalUnscheduledTasks);
-          const extUnschedUuids = new Set(nextExtUnsched.map((t) => t.uuid));
-          const toAddExtU: Task[] = [];
-          if (
-            sourceWasExternal &&
-            hasLocalTarget &&
-            !hasLocalSource &&
-            sourceTask.isUnscheduledExternal &&
-            !extUnschedUuids.has(sourceTask.uuid)
-          ) {
-            toAddExtU.push(sourceTask);
-          }
-          if (
-            targetWasExternal &&
-            hasLocalSource &&
-            !hasLocalTarget &&
-            targetTask.isUnscheduledExternal &&
-            !extUnschedUuids.has(targetTask.uuid)
-          ) {
-            toAddExtU.push(targetTask);
-          }
-          if (toAddExtU.length > 0) nextExtUnsched = applyAdd([...nextExtUnsched, ...toAddExtU]);
-
-          return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnsched,
-            externalTasks: nextExt,
-            externalUnscheduledTasks: nextExtUnsched,
-          };
-        });
-      };
-
-      const applyRemoveLocal = () => {
-        updateAllCachedTasks((loaded) => {
-          const nextTasks = applyRemove(loaded.tasks);
-          const nextUnsched = applyRemove(loaded.unscheduledTasks);
-          const updatedLocals = [...nextTasks, ...nextUnsched];
-          return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnsched,
-            externalTasks: pruneUnlinkedExternalTasks(applyRemove(loaded.externalTasks), updatedLocals),
-            externalUnscheduledTasks: pruneUnlinkedExternalTasks(
-              applyRemove(loaded.externalUnscheduledTasks),
-              updatedLocals,
-            ),
-          };
-        });
-      };
-
-      mutationEpochRef.current++;
-      updateAllCachedTasks((loaded) => ({
-        ...loaded,
-        tasks: applyAdd(loaded.tasks),
-        unscheduledTasks: applyAdd(loaded.unscheduledTasks),
-        externalTasks: applyAdd(loaded.externalTasks),
-        externalUnscheduledTasks: applyAdd(loaded.externalUnscheduledTasks),
-      }));
-
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await createIssueRelation(sourceTask.uuid, targetTask.uuid);
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
-          label: `${sourceTaskId} blocks ${targetTaskId}`,
-          revertLocal: applyRemoveLocal,
-          revertPersist: () => removeIssueRelation(sourceTask.uuid, targetTask.uuid),
-          rollbackRevert: applyAddLocal,
-        });
-        const hiddenSuffix =
-          !showExternalRef.current && (sourceTask.isExternal || targetTask.isExternal)
-            ? ' (cross-project rows hidden)'
-            : '';
-        toast(`${sourceTaskId} now blocks ${targetTaskId}${hiddenSuffix}`, 'success', {
-          label: 'Undo',
-          onClick: () => void executeUndo(undoId),
-        });
-      } catch (e) {
-        applyRemoveLocal();
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(`Failed to create relation: ${msg}`);
-        }
-      } finally {
-        pendingMutations.current--;
-      }
-    },
-    [updateAllCachedTasks, pushUndoCommand, executeUndo],
-  );
-
-  const removeRelation = useCallback(
-    async (sourceTaskId: string, targetTaskId: string) => {
-      const knownTasks = allKnownTasksRef.current;
-      const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
-      const targetTask = knownTasks.find((t) => t.id === targetTaskId);
-      if (!sourceTask || !targetTask) return;
-
-      const sourceWasExternal = sourceTask.isExternal;
-      const targetWasExternal = targetTask.isExternal;
-
-      const applyRemove = (prev: Task[]) =>
-        prev.map((t) => {
-          if (t.id === sourceTaskId) return { ...t, blocks: t.blocks.filter((id) => id !== targetTaskId) };
-          if (t.id === targetTaskId) return { ...t, blockedBy: t.blockedBy.filter((id) => id !== sourceTaskId) };
-          return t;
-        });
-
-      const applyAdd = (prev: Task[]) =>
-        prev.map((t) => {
-          if (t.id === sourceTaskId) return { ...t, blocks: [...new Set([...t.blocks, targetTaskId])] };
-          if (t.id === targetTaskId) return { ...t, blockedBy: [...new Set([...t.blockedBy, sourceTaskId])] };
-          return t;
-        });
-
-      const applyRemoveLocal = () => {
-        updateAllCachedTasks((loaded) => {
-          const nextTasks = applyRemove(loaded.tasks);
-          const nextUnsched = applyRemove(loaded.unscheduledTasks);
-          const updatedLocals = [...nextTasks, ...nextUnsched];
-          return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnsched,
-            externalTasks: pruneUnlinkedExternalTasks(applyRemove(loaded.externalTasks), updatedLocals),
-            externalUnscheduledTasks: pruneUnlinkedExternalTasks(
-              applyRemove(loaded.externalUnscheduledTasks),
-              updatedLocals,
-            ),
-          };
-        });
-      };
 
       const applyAddLocal = () => {
         updateAllCachedTasks((loaded) => {
@@ -3152,41 +2911,96 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         });
       };
 
-      mutationEpochRef.current++;
-      applyRemoveLocal();
+      const applyRemoveLocal = () => {
+        updateAllCachedTasks((loaded) => {
+          const nextTasks = applyRemove(loaded.tasks);
+          const nextUnsched = applyRemove(loaded.unscheduledTasks);
+          const updatedLocals = [...nextTasks, ...nextUnsched];
+          return {
+            ...loaded,
+            tasks: nextTasks,
+            unscheduledTasks: nextUnsched,
+            externalTasks: pruneUnlinkedExternalTasks(applyRemove(loaded.externalTasks), updatedLocals),
+            externalUnscheduledTasks: pruneUnlinkedExternalTasks(
+              applyRemove(loaded.externalUnscheduledTasks),
+              updatedLocals,
+            ),
+          };
+        });
+      };
 
-      const originScopeKey = scopeKeyString(activeScopeRef.current);
-      pendingMutations.current++;
-      try {
-        await removeIssueRelation(sourceTask.uuid, targetTask.uuid);
-        if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return;
-        const undoId = nextUndoId();
-        pushUndoCommand({
-          id: undoId,
-          targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
-          label: `${sourceTaskId} no longer blocks ${targetTaskId}`,
-          revertLocal: applyAddLocal,
-          revertPersist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
-          rollbackRevert: applyRemoveLocal,
-        });
-        toast(`Removed: ${sourceTaskId} → ${targetTaskId}`, 'success', {
-          label: 'Undo',
-          onClick: () => void executeUndo(undoId),
-        });
-      } catch (e) {
-        applyAddLocal();
-        const msg = (e as Error).message || '';
-        if (msg.includes('authentication expired')) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
-        } else {
-          toastError(`Failed to remove relation: ${msg}`);
-        }
-      } finally {
-        pendingMutations.current--;
-      }
+      return { applyAdd, applyAddLocal, applyRemoveLocal };
     },
-    [updateAllCachedTasks, pushUndoCommand, executeUndo],
+    [updateAllCachedTasks],
+  );
+
+  const createRelation = useCallback(
+    async (sourceTaskId: string, targetTaskId: string) => {
+      const knownTasks = allKnownTasksRef.current;
+      const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
+      const targetTask = knownTasks.find((t) => t.id === targetTaskId);
+      if (!sourceTask || !targetTask) return;
+
+      if (sourceTask.blocks.includes(targetTaskId)) {
+        toast(`${sourceTaskId} already blocks ${targetTaskId}`, 'info');
+        return;
+      }
+
+      if (wouldCreateDependencyCycle(knownTasks, sourceTaskId, targetTaskId)) {
+        toastError(`Cannot create circular dependency: ${sourceTaskId} blocking ${targetTaskId} would create a cycle`);
+        return;
+      }
+
+      const { applyAdd, applyAddLocal, applyRemoveLocal } = makeRelationEdgeOps(sourceTask, targetTask);
+      const hiddenSuffix =
+        !showExternalRef.current && (sourceTask.isExternal || targetTask.isExternal)
+          ? ' (cross-project rows hidden)'
+          : '';
+
+      await runOptimisticMutation({
+        applyLocal: () => {
+          updateAllCachedTasks((loaded) => ({
+            ...loaded,
+            tasks: applyAdd(loaded.tasks),
+            unscheduledTasks: applyAdd(loaded.unscheduledTasks),
+            externalTasks: applyAdd(loaded.externalTasks),
+            externalUnscheduledTasks: applyAdd(loaded.externalUnscheduledTasks),
+          }));
+        },
+        revertLocal: applyRemoveLocal,
+        rollbackRevert: applyAddLocal,
+        persist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
+        targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
+        undoLabel: `${sourceTaskId} blocks ${targetTaskId}`,
+        revertPersist: () => removeIssueRelation(sourceTask.uuid, targetTask.uuid),
+        successMessage: `${sourceTaskId} now blocks ${targetTaskId}${hiddenSuffix}`,
+        failureMessage: 'Failed to create relation',
+      });
+    },
+    [allKnownTasksRef, showExternalRef, makeRelationEdgeOps, updateAllCachedTasks, runOptimisticMutation],
+  );
+
+  const removeRelation = useCallback(
+    async (sourceTaskId: string, targetTaskId: string) => {
+      const knownTasks = allKnownTasksRef.current;
+      const sourceTask = knownTasks.find((t) => t.id === sourceTaskId);
+      const targetTask = knownTasks.find((t) => t.id === targetTaskId);
+      if (!sourceTask || !targetTask) return;
+
+      const { applyAddLocal, applyRemoveLocal } = makeRelationEdgeOps(sourceTask, targetTask);
+
+      await runOptimisticMutation({
+        applyLocal: applyRemoveLocal,
+        revertLocal: applyAddLocal,
+        persist: () => removeIssueRelation(sourceTask.uuid, targetTask.uuid),
+        targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
+        undoLabel: `${sourceTaskId} no longer blocks ${targetTaskId}`,
+        revertPersist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
+        successMessage: `Removed: ${sourceTaskId} → ${targetTaskId}`,
+        failureMessage: 'Failed to remove relation',
+      });
+    },
+    [allKnownTasksRef, makeRelationEdgeOps, runOptimisticMutation],
   );
 
   const createRelationsByIdentifiers = useCallback(
@@ -3614,15 +3428,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             }
           };
 
-          pushUndoCommand({
-            id: undoId,
-            targetKey,
-            label,
-            revertLocal,
-            revertPersist,
-            rollbackRevert,
-          });
-
           const involvesExternal = succeededPairs.some((p) => p.sourceTask.isExternal || p.targetTask.isExternal);
           const hiddenSuffix = !showExternalRef.current && involvesExternal ? ' (cross-project rows hidden)' : '';
           const toastMsg =
@@ -3630,11 +3435,14 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
               ? `${firstSucceeded.sourceTask.id} now blocks ${firstSucceeded.targetTask.id}${hiddenSuffix}`
               : `Added ${String(succeededPairs.length)} dependencies to ${anchorTask.id}${hiddenSuffix}`;
 
-          toast(toastMsg, 'success', {
-            label: 'Undo',
-            onClick: () => {
-              void executeUndo(undoId);
-            },
+          pushUndoableToast({
+            id: undoId,
+            targetKey,
+            label,
+            revertLocal,
+            revertPersist,
+            rollbackRevert,
+            successMessage: toastMsg,
           });
         }
 
@@ -3643,7 +3451,15 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         pendingMutations.current--;
       }
     },
-    [updateAllCachedTasks, updateProjectTasksInCache, pushUndoCommand, executeUndo],
+    [
+      allKnownTasksRef,
+      activeScopeRef,
+      showExternalRef,
+      onAuthErrorRef,
+      updateAllCachedTasks,
+      updateProjectTasksInCache,
+      pushUndoableToast,
+    ],
   );
 
   // Initial load on mount
@@ -3689,16 +3505,12 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       }
     } catch (e) {
       const msg = (e as Error).message;
-      if (msg.includes('authentication expired')) {
-        toastError('Linear session expired. Reconnecting...');
-        onAuthError?.();
-        return;
-      }
+      if (handleAuthExpired(msg)) return;
       toastError(`Failed to add link to Linear: ${msg}`);
     } finally {
       setLinkingToLinear(false);
     }
-  }, [currentOrigin, onAuthError]);
+  }, [currentOrigin, activeScopeRef, handleAuthExpired]);
 
   // Polling: auto-refresh every 30s (only when tab is visible)
   useEffect(() => {
@@ -3727,7 +3539,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       if (pollRef.current) clearInterval(pollRef.current);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [activeScope.kind, activeScope.id, silentRefresh]);
+  }, [activeScope.kind, activeScope.id, activeScopeRef, silentRefresh]);
 
   // Ctrl+Z / Cmd+Z undo handler
   useEffect(() => {
