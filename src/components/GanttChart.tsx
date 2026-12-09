@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Calendar, ChevronRight, CircleAlert, Funnel, Search, X } from 'lucide-react';
 import type {
   ActiveScope,
@@ -362,31 +363,47 @@ export default function GanttChart({
     };
   }, []);
 
+  const isProjectScope = !activeScope || activeScope.kind === 'project';
   const visibleColumns = selectedColumns;
   const colWidths = savedColWidths;
+  const [colScaleDisabled, setColScaleDisabled] = useState(false);
 
   const effectiveColWidths = useMemo(() => {
-    if (viewportWidth <= 0 || viewportWidth > 1150) return colWidths;
+    // Only auto-compact below ~1216px (where default 5 columns = 788px exceed 65% of viewportWidth);
+    // at 1280px+ desktop widths, adding optional columns should unpin horizontally rather than shrinking columns.
+    if (colScaleDisabled || viewportWidth <= 0 || viewportWidth > 1215) return colWidths;
     const rawTotal = totalColumnWidth(visibleColumns, colWidths);
     const targetMax = Math.floor(viewportWidth * MAX_FROZEN_WIDTH_RATIO);
     if (rawTotal <= targetMax) return colWidths;
 
+    const minWidthFor = (key: ColumnKey) => {
+      const baseMin = getColumnDef(key).minWidth;
+      // Preserve room for 12-char project/initiative slug badges outside project scope and 9-char issue IDs inside it
+      if (key === 'id') return Math.min(colWidths[key], isProjectScope ? 90 : 120);
+      return baseMin;
+    };
+
+    let minWidthsSum = 0;
     let totalSlack = 0;
     for (const key of visibleColumns) {
-      totalSlack += Math.max(0, colWidths[key] - getColumnDef(key).minWidth);
+      const floor = minWidthFor(key);
+      minWidthsSum += Math.min(colWidths[key], floor);
+      totalSlack += Math.max(0, colWidths[key] - floor);
     }
-    if (totalSlack <= 0) return colWidths;
+    // If even scaled down to floors the columns still exceed the sticky budget, fall back to normal widths
+    // (computeStickyColumnOffsets will keep ID+Task frozen and column resizing remains unconstrained)
+    if (minWidthsSum > targetMax || totalSlack <= 0) return colWidths;
 
     const excess = rawTotal - targetMax;
     const keepSlackRatio = Math.max(0, (totalSlack - excess) / totalSlack);
     const scaled: ColumnWidths = { ...colWidths };
     for (const key of visibleColumns) {
-      const minW = getColumnDef(key).minWidth;
-      const slack = Math.max(0, colWidths[key] - minW);
-      scaled[key] = Math.max(minW, Math.floor(minW + slack * keepSlackRatio));
+      const floor = minWidthFor(key);
+      const slack = Math.max(0, colWidths[key] - floor);
+      scaled[key] = Math.max(floor, Math.floor(floor + slack * keepSlackRatio));
     }
     return scaled;
-  }, [viewportWidth, visibleColumns, colWidths]);
+  }, [colScaleDisabled, viewportWidth, visibleColumns, colWidths, isProjectScope]);
 
   const stickyColumnInfo = useMemo(
     () =>
@@ -404,6 +421,12 @@ export default function GanttChart({
   const onDayWidthChangeRef = useLatestRef(onDayWidthChange);
   const panCleanupRef = useRef<(() => void) | null>(null);
   const wheelCleanupRef = useRef<(() => void) | null>(null);
+  const effectiveColWidthsRef = useRef<ColumnWidths>(effectiveColWidths);
+  effectiveColWidthsRef.current = effectiveColWidths;
+  const colScaleDisabledRef = useRef(colScaleDisabled);
+  colScaleDisabledRef.current = colScaleDisabled;
+  const preDragWidthsRef = useRef<ColumnWidths>(savedColWidths);
+  const preDragScaleDisabledRef = useRef(false);
   const baseWidthsRef = useRef<ColumnWidths>(savedColWidths);
   /** Mirrors savedColWidths for the resize handlers, which persist on mouseup */
   const liveWidthsRef = useRef<ColumnWidths>(savedColWidths);
@@ -743,12 +766,20 @@ export default function GanttChart({
 
   // Column resize handlers — store base on drag start, apply delta, persist on mouseup, revert on Escape
   const handleResizeStart = useCallback(() => {
-    baseWidthsRef.current = { ...liveWidthsRef.current };
+    preDragWidthsRef.current = { ...liveWidthsRef.current };
+    preDragScaleDisabledRef.current = colScaleDisabledRef.current;
+    const visible = { ...effectiveColWidthsRef.current };
+    baseWidthsRef.current = visible;
+    liveWidthsRef.current = visible;
   }, []);
 
   const handleResizeColumn = useCallback((col: ColumnKey, delta: number) => {
     // Update the ref now rather than inside a state updater: React may defer the updater past
     // the mouseup, and the persisted widths would then miss the last move.
+    if (!colScaleDisabledRef.current) {
+      colScaleDisabledRef.current = true;
+      setColScaleDisabled(true);
+    }
     const next = {
       ...liveWidthsRef.current,
       [col]: Math.min(Math.max(baseWidthsRef.current[col] + delta, getColumnDef(col).minWidth), MAX_COLUMN_WIDTH),
@@ -762,18 +793,25 @@ export default function GanttChart({
   }, []);
 
   const handleResizeCancel = useCallback(() => {
-    const restored = { ...baseWidthsRef.current };
+    const restored = { ...preDragWidthsRef.current };
     liveWidthsRef.current = restored;
     setSavedColWidths(restored);
+    colScaleDisabledRef.current = preDragScaleDisabledRef.current;
+    setColScaleDisabled(preDragScaleDisabledRef.current);
   }, []);
 
   const makeKeyboardResizeHandler = useCallback(
     (col: ColumnKey) => (delta: number) => {
       const minW = getColumnDef(col).minWidth;
-      const currentW = liveWidthsRef.current[col];
+      const base = effectiveColWidthsRef.current;
+      const currentW = base[col];
       const clamped = Math.min(Math.max(currentW + delta, minW), MAX_COLUMN_WIDTH);
       if (clamped === currentW) return;
-      const next = { ...liveWidthsRef.current, [col]: clamped };
+      if (!colScaleDisabledRef.current) {
+        colScaleDisabledRef.current = true;
+        setColScaleDisabled(true);
+      }
+      const next = { ...base, [col]: clamped };
       liveWidthsRef.current = next;
       setSavedColWidths(next);
       saveColumnWidths(next);
@@ -873,7 +911,6 @@ export default function GanttChart({
   );
   const isGroupedByProject = projectGroups.length >= 2;
 
-  const isProjectScope = !activeScope || activeScope.kind === 'project';
   const searchPlaceholder = isProjectScope ? 'Search tasks…' : 'Search items…';
   const unifiedRows = useMemo(() => propRows ?? [], [propRows]);
   const unifiedUnscheduledRows = useMemo(() => propUnscheduledRows ?? [], [propUnscheduledRows]);
@@ -1640,59 +1677,102 @@ export default function GanttChart({
   }, [dayWidth, chartStart, fixedColsWidth, totalDays]);
 
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const unscheduledSectionRef = useRef<HTMLDivElement>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onBeforePrint = () => {
-      setIsPrinting(true);
+      flushSync(() => {
+        setIsPrinting(true);
+      });
     };
     const onAfterPrint = () => {
       setIsPrinting(false);
     };
+    const onExportStart = () => {
+      flushSync(() => {
+        setIsExporting(true);
+      });
+    };
+    const onExportEnd = () => {
+      setIsExporting(false);
+    };
+    const printMq = typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+    const onPrintMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        flushSync(() => {
+          setIsPrinting(true);
+        });
+      } else {
+        setIsPrinting(false);
+      }
+    };
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
+    window.addEventListener('gantt:export-start', onExportStart);
+    window.addEventListener('gantt:export-end', onExportEnd);
+    printMq?.addEventListener('change', onPrintMediaChange);
     return () => {
       window.removeEventListener('beforeprint', onBeforePrint);
       window.removeEventListener('afterprint', onAfterPrint);
+      window.removeEventListener('gantt:export-start', onExportStart);
+      window.removeEventListener('gantt:export-end', onExportEnd);
+      printMq?.removeEventListener('change', onPrintMediaChange);
     };
   }, []);
 
   const shouldVirtualizeRows =
-    isProjectScope && !isGroupedByProject && unifiedRows.length > ROW_VIRTUALIZATION_THRESHOLD && !isPrinting;
+    isProjectScope &&
+    !isGroupedByProject &&
+    unifiedRows.length > ROW_VIRTUALIZATION_THRESHOLD &&
+    !isPrinting &&
+    !isExporting;
   const trackVirtualScroll = shouldVirtualizeRows && !loading && !error;
   const [virtualViewport, setVirtualViewport] = useState({ scrollTop: 0, clientHeight: 0, rowsTop: 0 });
+  const rowsTopRef = useRef(0);
 
   useEffect(() => {
     if (!trackVirtualScroll) return;
     const el = ganttRef.current;
     if (!el) return;
+    const scrollQuantum = ROW_HEIGHT * 4;
 
-    const syncViewport = () => {
-      const unscheduledEl = el.querySelector<HTMLElement>('[data-testid="unscheduled-section"]');
+    const measureRowsTop = () => {
+      const unscheduledEl = unscheduledSectionRef.current;
       const unscheduledHeight = unscheduledEl ? unscheduledEl.getBoundingClientRect().height : 0;
       const nextRowsTop = unscheduledHeight + headerHeight + MILESTONE_ROW_HEIGHT;
-      const nextScrollTop = el.scrollTop;
+      rowsTopRef.current = nextRowsTop;
       const nextClientHeight = el.clientHeight;
       setVirtualViewport((prev) =>
-        Math.floor(prev.scrollTop / ROW_HEIGHT) === Math.floor(nextScrollTop / ROW_HEIGHT) &&
-        prev.clientHeight === nextClientHeight &&
-        prev.rowsTop === nextRowsTop
+        prev.clientHeight === nextClientHeight && prev.rowsTop === nextRowsTop
           ? prev
-          : { scrollTop: nextScrollTop, clientHeight: nextClientHeight, rowsTop: nextRowsTop },
+          : { scrollTop: prev.scrollTop, clientHeight: nextClientHeight, rowsTop: nextRowsTop },
       );
     };
 
-    syncViewport();
-    el.addEventListener('scroll', syncViewport, { passive: true });
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncViewport) : null;
+    const onScroll = () => {
+      const rawScrollTop = el.scrollTop;
+      const quantizedScrollTop = Math.floor(rawScrollTop / scrollQuantum) * scrollQuantum;
+      setVirtualViewport((prev) =>
+        prev.scrollTop === quantizedScrollTop ? prev : { ...prev, scrollTop: quantizedScrollTop },
+      );
+    };
+
+    measureRowsTop();
+    onScroll();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureRowsTop) : null;
     ro?.observe(el);
     if (innerRef.current) ro?.observe(innerRef.current);
+    if (unscheduledSectionRef.current) ro?.observe(unscheduledSectionRef.current);
 
     return () => {
-      el.removeEventListener('scroll', syncViewport);
+      el.removeEventListener('scroll', onScroll);
       ro?.disconnect();
     };
-  }, [trackVirtualScroll, headerHeight]);
+  }, [trackVirtualScroll, headerHeight, unscheduledVisible, totalUnscheduledTasks, totalUnscheduledMilestones]);
 
   const { startIdx, endIdx, topPadPx, bottomPadPx } = useMemo(() => {
     if (!shouldVirtualizeRows) {
@@ -1714,6 +1794,19 @@ export default function GanttChart({
       bottomPadPx: (unifiedRows.length - end) * ROW_HEIGHT,
     };
   }, [shouldVirtualizeRows, unifiedRows.length, virtualViewport, headerHeight]);
+
+  useLayoutEffect(() => {
+    const tbody = tbodyRef.current;
+    if (!tbody) return;
+    const rows = tbody.querySelectorAll<HTMLTableRowElement>('tr[data-row-key]');
+    rows.forEach((tr, idx) => {
+      if (shouldVirtualizeRows) {
+        tr.setAttribute('aria-rowindex', String(startIdx + idx + 3));
+      } else {
+        tr.removeAttribute('aria-rowindex');
+      }
+    });
+  }, [shouldVirtualizeRows, startIdx, endIdx, unifiedRows]);
 
   // Early returns — after all hooks
   if (loading) {
@@ -2179,7 +2272,7 @@ export default function GanttChart({
             </div>
           </td>
         </tr>
-        {groupVisibleRows.map(renderUnifiedRow)}
+        {groupVisibleRows.map((row) => renderUnifiedRow(row))}
       </Fragment>
     );
   };
@@ -2198,6 +2291,7 @@ export default function GanttChart({
       {/* Unscheduled section sits above the table, outside innerRef, so chart geometry is unchanged */}
       {(totalUnscheduledTasks > 0 || totalUnscheduledMilestones > 0) && (
         <div
+          ref={unscheduledSectionRef}
           data-testid="unscheduled-section"
           data-export-hide
           className="sticky left-0 border-b border-border-primary bg-bg-primary print:hidden"
@@ -2281,9 +2375,13 @@ export default function GanttChart({
       )}
 
       <div ref={innerRef} data-testid="gantt-chart-body" className="relative" style={{ minWidth: '100%' }}>
-        <table className="border-separate border-spacing-0" style={{ width: fixedColsWidth + totalDays * dayWidth }}>
+        <table
+          className="border-separate border-spacing-0"
+          style={{ width: fixedColsWidth + totalDays * dayWidth }}
+          aria-rowcount={shouldVirtualizeRows ? unifiedRows.length + 2 : undefined}
+        >
           <thead ref={theadRef}>
-            <tr>
+            <tr aria-rowindex={shouldVirtualizeRows ? 1 : undefined}>
               {visibleColumns.map((key, i) => {
                 const stickyLeft = stickyColumnInfo.offsets[key];
                 const isSticky = stickyLeft !== undefined;
@@ -2429,7 +2527,7 @@ export default function GanttChart({
                     <ResizeHandle
                       col={key}
                       columnLabel={key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label}
-                      width={colWidths[key]}
+                      width={effectiveColWidths[key]}
                       minWidth={getColumnDef(key).minWidth}
                       maxWidth={MAX_COLUMN_WIDTH}
                       onResizeStart={handleResizeStart}
@@ -2496,10 +2594,10 @@ export default function GanttChart({
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={tbodyRef}>
             {!isProjectScope ? (
               <>
-                {unifiedRows.map(renderUnifiedRow)}
+                {unifiedRows.map((row) => renderUnifiedRow(row))}
                 {projectGroups
                   .filter((g) => !g.isPrimary && g.tasks.some((t) => t.isExternal))
                   .map((group) => {
@@ -2511,7 +2609,7 @@ export default function GanttChart({
               </>
             ) : !isGroupedByProject ? (
               <>
-                <tr data-milestone-row role="row">
+                <tr data-milestone-row role="row" aria-rowindex={shouldVirtualizeRows ? 2 : undefined}>
                   {visibleColumns.map((key, i) => {
                     const stickyLeft = stickyColumnInfo.offsets[key];
                     const isSticky = stickyLeft !== undefined;
@@ -2597,7 +2695,9 @@ export default function GanttChart({
                     />
                   </tr>
                 )}
-                {(shouldVirtualizeRows ? unifiedRows.slice(startIdx, endIdx) : unifiedRows).map(renderUnifiedRow)}
+                {(shouldVirtualizeRows ? unifiedRows.slice(startIdx, endIdx) : unifiedRows).map((row) =>
+                  renderUnifiedRow(row),
+                )}
                 {bottomPadPx > 0 && (
                   <tr aria-hidden="true" data-virtual-spacer="bottom">
                     <td

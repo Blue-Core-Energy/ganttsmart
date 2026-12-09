@@ -930,7 +930,7 @@ const GanttRow = memo(function GanttRow({
               ? 'Off track'
               : undefined;
       const badge = (
-        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tracking-[0.02em] px-1 py-0.5 rounded bg-accent/12 text-accent border border-accent/25 shrink-0">
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-accent/12 text-accent border border-accent/25 shrink-0">
           {healthDotClass && (
             <span
               data-health-dot={item.health}
@@ -961,7 +961,7 @@ const GanttRow = memo(function GanttRow({
 
     if (item.kind === 'project') {
       const badge = (
-        <span className="inline-flex items-center font-mono text-[11px] font-semibold tracking-[0.02em] px-1 py-0.5 rounded bg-bg-hover text-text-secondary border border-border-secondary shrink-0">
+        <span className="inline-flex items-center font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-bg-hover text-text-secondary border border-border-secondary shrink-0">
           {item.id || 'PROJ'}
         </span>
       );

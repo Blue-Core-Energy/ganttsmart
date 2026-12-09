@@ -1776,6 +1776,7 @@ describe('GanttChart milestone right-edge bounds & empty-state scope switch (IT-
           dateTo: '2026-05-11',
           loading: false,
           error: '',
+          // dayWidth: 45 keeps 10 data days wider than minDaysToFill under 1024px compact columns
           dayWidth: 45,
           timeScale: 'day',
         }),
@@ -1820,6 +1821,7 @@ describe('GanttChart milestone right-edge bounds & empty-state scope switch (IT-
           dateTo: '2026-05-11',
           loading: false,
           error: '',
+          // dayWidth: 45 keeps 10 data days wider than minDaysToFill under 1024px compact columns
           dayWidth: 45,
           timeScale: 'day',
         }),
@@ -2827,6 +2829,10 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(initialRows.length).toBeGreaterThan(0);
       expect(initialRows.length).toBeLessThan(100);
       expect(host.querySelector('[data-virtual-spacer="top"]')).toBeNull();
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBe('102');
+      expect(host.querySelector('thead tr')?.getAttribute('aria-rowindex')).toBe('1');
+      expect(host.querySelector('tr[data-milestone-row]')?.getAttribute('aria-rowindex')).toBe('2');
+      expect(initialRows[0]?.getAttribute('aria-rowindex')).toBe('3');
 
       const initialBottomSpacer = host.querySelector<HTMLElement>('[data-virtual-spacer="bottom"] td');
       expect(initialBottomSpacer).not.toBeNull();
@@ -2863,16 +2869,24 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       const bottomH = Number.parseInt(bottomSpacerTd?.style.height ?? '0', 10);
       expect(topH + midRows.length * ROW_HEIGHT + bottomH).toBe(100 * ROW_HEIGHT);
 
-      // Printing disables virtualization so all 100 rows render, then afterprint restores it
+      // Printing and PNG/PDF export synchronously disable virtualization so all 100 rows render before layout/capture
+      window.dispatchEvent(new Event('beforeprint'));
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBe(100);
+      expect(host.querySelector('[data-virtual-spacer]')).toBeNull();
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBeNull();
+
       await act(async () => {
-        window.dispatchEvent(new Event('beforeprint'));
+        window.dispatchEvent(new Event('afterprint'));
         await Promise.resolve();
       });
+      expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBeLessThan(100);
+
+      window.dispatchEvent(new Event('gantt:export-start'));
       expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBe(100);
       expect(host.querySelector('[data-virtual-spacer]')).toBeNull();
 
       await act(async () => {
-        window.dispatchEvent(new Event('afterprint'));
+        window.dispatchEvent(new Event('gantt:export-end'));
         await Promise.resolve();
       });
       expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBeLessThan(100);
@@ -2924,7 +2938,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(totalWidth1024).toBeLessThanOrEqual(Math.floor(1024 * 0.65));
       expect(localStorage.getItem('gantt_column_widths')).toBeNull();
 
-      // Resize down to 800px -> sum of minWidths (540) > 520, so only id & task stay frozen
+      // Resize down to 800px -> sum of minWidths > 520, so scaling stands down and only id & task stay frozen
       Object.defineProperty(window, 'innerWidth', { value: 800, writable: true, configurable: true });
       await act(async () => {
         window.dispatchEvent(new Event('resize'));
@@ -2936,7 +2950,63 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(host.querySelector('th[data-column-key="assignee"]')?.getAttribute('data-frozen')).toBeNull();
       expect(host.querySelector('th[data-column-key="status"]')?.getAttribute('data-frozen')).toBeNull();
       expect(host.querySelector('th[data-column-key="due"]')?.getAttribute('data-frozen')).toBeNull();
+
+      // At 1024px in workspace/initiative scope, id stays >= 120px so 12-char project slugs fit while all 5 columns stay pinned,
+      // and manual column resize reports rendered aria-valuenow and tracks 1:1 without compressing sibling columns
+      Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              activeScope: { kind: 'workspace', id: '' },
+              selectedColumns: DEFAULT_VISIBLE_COLUMNS,
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const idTh1024 = host.querySelector<HTMLElement>('th[data-column-key="id"]');
+      const taskTh1024 = host.querySelector<HTMLElement>('th[data-column-key="task"]');
+      const assigneeTh1024 = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(120);
+      expect(idTh1024?.getAttribute('data-frozen')).toBe('true');
+      expect(assigneeTh1024?.getAttribute('data-frozen')).toBe('true');
+
+      const taskSeparator = taskTh1024?.querySelector<HTMLElement>('[role="separator"]') ?? null;
+      expect(taskSeparator).not.toBeNull();
+      const renderedTaskBefore = Number.parseInt(taskTh1024?.style.width ?? '0', 10);
+      const renderedAssigneeBefore = Number.parseInt(assigneeTh1024?.style.width ?? '0', 10);
+      expect(Number(taskSeparator?.getAttribute('aria-valuenow'))).toBe(renderedTaskBefore);
+
+      await act(async () => {
+        taskSeparator?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        await Promise.resolve();
+      });
+
+      const renderedTaskAfter = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="task"]')?.style.width ?? '0',
+        10,
+      );
+      const renderedAssigneeAfter = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
+        10,
+      );
+      expect(renderedTaskAfter).toBe(renderedTaskBefore + 12);
+      expect(renderedAssigneeAfter).toBe(renderedAssigneeBefore);
+      expect(
+        Number(host.querySelector('th[data-column-key="task"] [role="separator"]')?.getAttribute('aria-valuenow')),
+      ).toBe(renderedTaskAfter);
     } finally {
+      localStorage.removeItem('gantt_column_widths');
       Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, writable: true, configurable: true });
       await act(async () => {
         await Promise.resolve();

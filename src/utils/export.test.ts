@@ -411,4 +411,22 @@ describe('export utilities', () => {
     mockToPng.mockResolvedValueOnce('data:image/png;base64,broken');
     await expect(exportAsPdf(target)).rejects.toThrow('Failed to load captured image');
   });
+
+  it('dispatches gantt:export-start before capture and gantt:export-end after capture even on failure', async () => {
+    const dispatched: string[] = [];
+    vi.stubGlobal('window', {
+      dispatchEvent: (ev: Event) => {
+        dispatched.push(ev.type);
+        return true;
+      },
+    });
+    const { target } = createMockExportTarget();
+    mockToPng.mockImplementationOnce(() => {
+      expect(dispatched).toEqual(['gantt:export-start']);
+      return Promise.reject(new Error('Export boom'));
+    });
+
+    await expect(exportAsPng(target)).rejects.toThrow('Export boom');
+    expect(dispatched).toEqual(['gantt:export-start', 'gantt:export-end']);
+  });
 });
