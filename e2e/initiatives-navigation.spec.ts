@@ -315,6 +315,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await searchInput.fill('');
     const initOpsRow = page.locator('tr[data-row-key="init:init-ops"]');
     await initOpsRow.focus();
+    await expect(initOpsRow).toBeFocused();
     await page.keyboard.press('i');
 
     const panel = page.getByRole('dialog');
