@@ -14,13 +14,13 @@ export default function NotFound() {
             to="/"
             className="px-5 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent/90 transition-colors"
           >
-            Go home
+            Go Home
           </Link>
           <Link
             to="/app"
             className="px-5 py-2.5 bg-bg-hover border border-border-secondary text-text-primary text-sm font-medium rounded-md hover:bg-border-secondary transition-colors"
           >
-            Open app
+            Open App
           </Link>
         </div>
       </div>

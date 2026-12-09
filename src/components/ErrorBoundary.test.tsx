@@ -77,7 +77,7 @@ describe('ErrorBoundary', () => {
 
     expect(container?.textContent).toContain('Something went wrong');
     expect(container?.textContent).toContain('Unexpected crash');
-    expect(container?.querySelector('button')?.textContent).toBe('Try Again');
+    expect(container?.querySelector('button')?.textContent).toBe('Retry');
   });
 
   it('renders a custom fallback element when provided', async () => {
@@ -94,7 +94,7 @@ describe('ErrorBoundary', () => {
     expect(container?.textContent).not.toContain('Something went wrong');
   });
 
-  it('recovers when Try Again is clicked and child stops throwing', async () => {
+  it('recovers when Retry is clicked and child stops throwing', async () => {
     let shouldThrow = true;
     function FlakyChild() {
       return <ThrowingChild shouldThrow={shouldThrow} />;

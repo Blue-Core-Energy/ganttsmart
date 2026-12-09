@@ -791,14 +791,14 @@ test.describe('GanttSmart GCP app', () => {
 
     await page.goto('/app');
 
-    // 1. Onboarding appears on first visit; step Next -> Back -> Next -> Skip tour
+    // 1. Onboarding appears on first visit; step Next -> Back -> Next -> Skip Tour
     const onboarding = page.getByRole('dialog');
     await expect(onboarding.getByRole('heading', { name: /Welcome to GanttSmart/ })).toBeVisible();
     await onboarding.getByRole('button', { name: 'Next' }).click();
     await expect(onboarding.getByRole('heading', { name: 'Switch Projects' })).toBeVisible();
     await onboarding.getByRole('button', { name: 'Back' }).click();
     await expect(onboarding.getByRole('heading', { name: /Welcome to GanttSmart/ })).toBeVisible();
-    await onboarding.getByRole('button', { name: 'Skip tour' }).click();
+    await onboarding.getByRole('button', { name: 'Skip Tour' }).click();
     await expect(onboarding).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('gantt_onboarding_done'))).toBe('1');
 
