@@ -11,5 +11,9 @@ playwright/.cache
 .env.production
 .vite
 .claude
+.agents/
+.codex/
+skills-lock.json
+/audit/
 *.py
 supabase/
