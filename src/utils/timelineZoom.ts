@@ -19,8 +19,6 @@ const DAY_SCALE_MIN_WIDTH = 16;
 const WEEK_SCALE_MIN_WIDTH = 6;
 const MONTH_SCALE_MIN_WIDTH = 2;
 
-const MS_PER_DAY = 86_400_000;
-
 export function clampDayWidth(dayWidth: number, fallback = DEFAULT_DAY_WIDTH): number {
   if (!Number.isFinite(dayWidth)) return fallback;
   return Math.min(Math.max(dayWidth, MIN_DAY_WIDTH), MAX_DAY_WIDTH);
@@ -81,51 +79,4 @@ export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
   const pixels = deltaY * scale;
   // Wheel down (positive delta) zooms out
   return Math.min(Math.max(Math.exp(-pixels * 0.002), 0.5), 2);
-}
-
-/** Fractional days from the chart start to the date under a pointer */
-export function anchorDayOffset({
-  pointerOffsetX,
-  scrollLeft,
-  fixedColsWidth,
-  dayWidth,
-}: {
-  /** Pointer position relative to the scroll container's left edge */
-  pointerOffsetX: number;
-  scrollLeft: number;
-  fixedColsWidth: number;
-  dayWidth: number;
-}): number {
-  const timelineX = Math.max(0, scrollLeft + pointerOffsetX - fixedColsWidth);
-  return timelineX / dayWidth;
-}
-
-/** Convert a day offset to a timestamp, so an anchor survives the chart start moving */
-export function dayOffsetToMs(chartStartMs: number, offsetDays: number): number {
-  return chartStartMs + offsetDays * MS_PER_DAY;
-}
-
-export function msToDayOffset(chartStartMs: number, ms: number): number {
-  return (ms - chartStartMs) / MS_PER_DAY;
-}
-
-/** Scroll position that puts a given day offset back under the pointer after a zoom */
-export function anchoredScrollLeft({
-  anchorDayOffset: offsetDays,
-  pointerOffsetX,
-  fixedColsWidth,
-  dayWidth,
-  maxScrollLeft,
-}: {
-  anchorDayOffset: number;
-  pointerOffsetX: number;
-  fixedColsWidth: number;
-  dayWidth: number;
-  maxScrollLeft?: number;
-}): number {
-  const target = Math.max(0, fixedColsWidth + offsetDays * dayWidth - pointerOffsetX);
-  if (maxScrollLeft !== undefined && Number.isFinite(maxScrollLeft)) {
-    return Math.min(target, Math.max(0, maxScrollLeft));
-  }
-  return target;
 }

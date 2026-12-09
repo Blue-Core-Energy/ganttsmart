@@ -1,10 +1,11 @@
 import type { DayOff } from '@/types';
 import { formatDayOffRange, type NonWorkSpan } from '@/utils/daysOff';
+import type { TimelineGeometry } from '@/utils/timelineGeometry';
 
 interface NonWorkSpanOverlaysProps {
   spans: readonly NonWorkSpan[];
   daysOff?: readonly DayOff[] | undefined;
-  dayWidth: number;
+  geometry: TimelineGeometry;
   assigneeName?: string | undefined;
   pointerEventsNone?: boolean;
 }
@@ -12,7 +13,7 @@ interface NonWorkSpanOverlaysProps {
 export default function NonWorkSpanOverlays({
   spans,
   daysOff,
-  dayWidth,
+  geometry,
   assigneeName,
   pointerEventsNone = false,
 }: NonWorkSpanOverlaysProps) {
@@ -25,6 +26,7 @@ export default function NonWorkSpanOverlays({
           span.scope === 'person' && assigneeName
             ? `${span.label} · ${assigneeName} out${rangeSuffix}`
             : `${span.label}${rangeSuffix}`;
+        const { left, width } = geometry.spanRect(span);
 
         return (
           <div
@@ -32,7 +34,7 @@ export default function NonWorkSpanOverlays({
             data-day-off={span.label}
             data-day-off-scope={span.scope}
             className={`absolute top-0 bottom-0${pointerEventsNone ? ' pointer-events-none' : ''} ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
-            style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
+            style={{ left, width }}
             title={title}
           />
         );
