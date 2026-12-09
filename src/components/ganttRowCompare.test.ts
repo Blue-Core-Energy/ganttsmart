@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeRow as buildRow, makeTask } from '@/test/factories';
 import type { GanttRowItem, RowInlineEditHandlers, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
+import { createTimelineGeometry } from '@/utils/timelineGeometry';
 import type { GanttRowProps } from './GanttRow';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
 
@@ -16,11 +17,8 @@ const BASELINE_PROP_COUNT = 42;
 
 const GANTT_ROW_PROP_CONTRACT = {
   row: 'unconditional',
-  chartStart: 'unconditional',
-  totalDays: 'unconditional',
   today: 'unconditional',
-  dayWidth: 'unconditional',
-  timeScale: 'unconditional',
+  geometry: 'unconditional',
   visibleColumns: 'unconditional',
   colWidths: 'unconditional',
   stickyOffsets: 'unconditional',
@@ -63,6 +61,14 @@ const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem => buildRo
 
 const STABLE_CHART_START = new Date(2026, 4, 1);
 const STABLE_TODAY = new Date(2026, 4, 10);
+const STABLE_GEOMETRY = createTimelineGeometry({
+  chartStart: STABLE_CHART_START,
+  totalDays: 30,
+  dayWidth: 28,
+  timeScale: 'day',
+  fixedColsWidth: 0,
+  today: STABLE_TODAY,
+});
 const STABLE_STICKY_OFFSETS = { id: 0 };
 const STABLE_ON_RESCHEDULE_ROW = vi.fn();
 const STABLE_ON_RESCHEDULE_START_ROW = vi.fn();
@@ -94,11 +100,8 @@ const STABLE_ON_BAR_DRAG = vi.fn();
 function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
   return {
     row: makeRow(),
-    chartStart: STABLE_CHART_START,
-    totalDays: 30,
     today: STABLE_TODAY,
-    dayWidth: 28,
-    timeScale: 'day',
+    geometry: STABLE_GEOMETRY,
     visibleColumns: DEFAULT_VISIBLE_COLUMNS,
     colWidths: DEFAULT_COLUMN_WIDTHS,
     stickyOffsets: STABLE_STICKY_OFFSETS,
@@ -232,8 +235,86 @@ describe('areGanttRowPropsEqual contract', () => {
 
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, row: makeRow(), depViolation: ['ENG-0'] }))).toBe(true);
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, row: makeRow({ isAutoExpanded: true }) }))).toBe(false);
-    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, dayWidth: 32 }))).toBe(false);
-    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, chartStart: new Date(2026, 4, 2) }))).toBe(false);
+    expect(
+      areGanttRowPropsEqual(
+        base,
+        makeBaseProps({
+          ...base,
+          geometry: createTimelineGeometry({
+            chartStart: STABLE_CHART_START,
+            totalDays: 30,
+            dayWidth: 32,
+            timeScale: 'day',
+            fixedColsWidth: 0,
+            today: STABLE_TODAY,
+          }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      areGanttRowPropsEqual(
+        base,
+        makeBaseProps({
+          ...base,
+          geometry: createTimelineGeometry({
+            chartStart: new Date(2026, 4, 2),
+            totalDays: 30,
+            dayWidth: 28,
+            timeScale: 'day',
+            fixedColsWidth: 0,
+            today: STABLE_TODAY,
+          }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      areGanttRowPropsEqual(
+        base,
+        makeBaseProps({
+          ...base,
+          geometry: createTimelineGeometry({
+            chartStart: new Date(STABLE_CHART_START),
+            totalDays: 30,
+            dayWidth: 28,
+            timeScale: 'day',
+            fixedColsWidth: 0,
+            today: STABLE_TODAY,
+          }),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      areGanttRowPropsEqual(
+        base,
+        makeBaseProps({
+          ...base,
+          geometry: createTimelineGeometry({
+            chartStart: STABLE_CHART_START,
+            totalDays: 45,
+            dayWidth: 28,
+            timeScale: 'day',
+            fixedColsWidth: 0,
+            today: STABLE_TODAY,
+          }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      areGanttRowPropsEqual(
+        base,
+        makeBaseProps({
+          ...base,
+          geometry: createTimelineGeometry({
+            chartStart: STABLE_CHART_START,
+            totalDays: 30,
+            dayWidth: 28,
+            timeScale: 'week',
+            fixedColsWidth: 0,
+            today: STABLE_TODAY,
+          }),
+        }),
+      ),
+    ).toBe(false);
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, depViolation: ['ENG-9'] }))).toBe(false);
 
     const msBase = makeBaseProps({

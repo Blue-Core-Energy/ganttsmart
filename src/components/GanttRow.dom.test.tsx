@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRow as buildRow } from '@/test/factories';
 import type { GanttRowItem, RowInlineEditHandlers } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
+import { createTimelineGeometry } from '@/utils/timelineGeometry';
 import GanttRow from './GanttRow';
 
 const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem =>
@@ -46,10 +47,15 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
   };
 
   const baseProps = {
-    chartStart: new Date('2026-05-01T00:00:00'),
-    totalDays: 30,
     today: new Date('2026-05-10T00:00:00'),
-    dayWidth: 20,
+    geometry: createTimelineGeometry({
+      chartStart: new Date('2026-05-01T00:00:00'),
+      totalDays: 30,
+      dayWidth: 20,
+      timeScale: 'day',
+      fixedColsWidth: 0,
+      today: new Date('2026-05-10T00:00:00'),
+    }),
     visibleColumns: DEFAULT_VISIBLE_COLUMNS,
     colWidths: DEFAULT_COLUMN_WIDTHS,
     onRescheduleRow: vi.fn(() => Promise.resolve()),

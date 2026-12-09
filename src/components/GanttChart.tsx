@@ -16,7 +16,6 @@ import { Avatar } from '@/utils/avatar';
 import { priorityClass, priorityColors } from '@/utils/colors';
 import {
   buildTimeCells,
-  computeBarDayRange,
   daysBetween,
   formatDateCompact,
   formatIsoDate,
@@ -43,19 +42,19 @@ import {
   buildUnscheduledProjectGroups,
   projectBarId,
 } from '@/utils/projectGroups';
-import { timelineGridBackgroundStyle } from '@/utils/timelineGrid';
+import { estimateNarrowBarLabelWidth, resolveBarDrag } from '@/utils/barDrag';
+import {
+  createTimelineGeometry,
+  dayOffsetToMs,
+  isMilestoneLabelFlipped,
+  msToDayOffset,
+  type TimelineGeometry,
+} from '@/utils/timelineGeometry';
 import { compact } from '@/utils/compact';
 import { useLatestRef } from '@/utils/useLatestRef';
 import { taskToRow } from '@/utils/workspaceTree';
 import { useDragGesture } from '@/hooks/useDragGesture';
-import {
-  anchorDayOffset,
-  anchoredScrollLeft,
-  dayOffsetToMs,
-  msToDayOffset,
-  wheelZoomFactor,
-  zoomDayWidth,
-} from '@/utils/timelineZoom';
+import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
   computeStickyColumnOffsets,
   getColumnDef,
@@ -71,12 +70,11 @@ import {
   type ColumnKey,
   type ColumnWidths,
 } from '@/utils/scheduleColumns';
-import { computeDepViolations, filterTasks, isTaskDone } from '@/utils/tasks';
+import { computeDepViolations, filterTasks } from '@/utils/tasks';
 import {
   assignMilestoneLanes,
   classifyMilestones,
   estimateMilestoneWidth,
-  isMilestoneLabelFlipped,
   MILESTONE_ROW_HEIGHT,
   type ClassifiedMilestone,
   type ClassifyMilestonesResult,
@@ -418,8 +416,8 @@ export default function GanttChart({
   const ganttRef = useRef<HTMLDivElement>(null);
   /** Date and pointer position to restore after a zoom, set by the wheel handler */
   const zoomAnchorRef = useRef<{ anchorMs: number; pointerOffsetX: number } | null>(null);
-  /** Live geometry for the imperative wheel listener, which must not be re-bound per render */
-  const geometryRef = useRef({ dayWidth, fixedColsWidth: 0, chartStartMs: 0 });
+  /** Live geometry for the imperative wheel/drag listeners, which must not be re-bound per render */
+  const geometryRef = useRef<TimelineGeometry | null>(null);
   const onDayWidthChangeRef = useLatestRef(onDayWidthChange);
   const panCleanupRef = useRef<(() => void) | null>(null);
   const wheelCleanupRef = useRef<(() => void) | null>(null);
@@ -696,23 +694,19 @@ export default function GanttChart({
         if (!change) return;
         e.preventDefault();
 
-        const { dayWidth: currentDayWidth, fixedColsWidth: cols, chartStartMs } = geometryRef.current;
-        const nextDayWidth = zoomDayWidth(currentDayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
-        if (nextDayWidth === currentDayWidth) return;
+        const geom = geometryRef.current;
+        if (!geom) return;
+        const nextDayWidth = zoomDayWidth(geom.dayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
+        if (nextDayWidth === geom.dayWidth) return;
 
         const pointerOffsetX = e.clientX - el.getBoundingClientRect().left;
         // Only anchor when the pointer is over the timeline itself — zooming while
         // hovering the left schedule columns shouldn't jump scrollLeft to pin day 0
-        if (el.scrollLeft + pointerOffsetX > cols) {
-          const offsetDays = anchorDayOffset({
-            pointerOffsetX,
-            scrollLeft: el.scrollLeft,
-            fixedColsWidth: cols,
-            dayWidth: currentDayWidth,
-          });
+        if (el.scrollLeft + pointerOffsetX > geom.fixedColsWidth) {
+          const offsetDays = geom.anchorDayOffsetAt(pointerOffsetX, el.scrollLeft);
           // Anchor on the date rather than the offset: changing granularity can move the
           // chart start, and the date under the pointer should still be the date under it
-          zoomAnchorRef.current = { anchorMs: dayOffsetToMs(chartStartMs, offsetDays), pointerOffsetX };
+          zoomAnchorRef.current = { anchorMs: dayOffsetToMs(geom.chartStartMs, offsetDays), pointerOffsetX };
         }
         change(() => nextDayWidth);
       };
@@ -1093,6 +1087,8 @@ export default function GanttChart({
     setHasContentForFilterCheck(hasScheduledContent);
   }, [hasScheduledContent]);
 
+  const fixedColsWidth = totalColumnWidth(visibleColumns, effectiveColWidths);
+
   const { chartStart, totalDays } = useMemo(() => {
     if (!hasScheduledContent) return { chartStart: today, totalDays: 0 };
 
@@ -1168,10 +1164,9 @@ export default function GanttChart({
 
     const dataDays = daysBetween(chartStart, chartEnd);
 
-    const fixedCols = totalColumnWidth(visibleColumns, effectiveColWidths);
     const targetViewportWidth =
       viewportWidth > 0 ? viewportWidth : typeof window !== 'undefined' ? window.innerWidth : 1200;
-    const minDaysToFill = Math.ceil(Math.max(targetViewportWidth - fixedCols, 0) / dayWidth);
+    const minDaysToFill = Math.ceil(Math.max(targetViewportWidth - fixedColsWidth, 0) / dayWidth);
     let totalDays = Math.max(dataDays, minDaysToFill);
 
     if (timeScale === 'week') {
@@ -1203,14 +1198,27 @@ export default function GanttChart({
     isGroupedByProject,
     projectGroups,
     today,
-    visibleColumns,
-    effectiveColWidths,
+    fixedColsWidth,
     dayWidth,
     dateFrom,
     dateTo,
     timeScale,
     viewportWidth,
   ]);
+
+  const geometry = useMemo(
+    () =>
+      createTimelineGeometry({
+        chartStart,
+        totalDays,
+        dayWidth,
+        timeScale,
+        fixedColsWidth,
+        today,
+      }),
+    [chartStart, totalDays, dayWidth, timeScale, fixedColsWidth, today],
+  );
+  geometryRef.current = geometry;
 
   const isMultiYear = useMemo(() => {
     if (totalDays <= 0) return false;
@@ -1267,22 +1275,17 @@ export default function GanttChart({
   const milestonesInRange = useMemo(
     () =>
       scheduledMilestones
-        .map((m) => {
-          const mDate = parseIsoLocal(m.effectiveTargetDate);
-          const dayOffset = daysBetween(chartStart, mDate);
-          return { ...m, dayOffset };
-        })
-        .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays),
-    [scheduledMilestones, chartStart, totalDays],
+        .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
+        .filter((m) => geometry.isDayOffsetInRange(m.dayOffset)),
+    [scheduledMilestones, geometry],
   );
 
-  const todayOffset = daysBetween(chartStart, today);
-  const showTodayLine = timeScale !== 'day' && todayOffset >= 0 && todayOffset < totalDays;
+  const todayMarker = geometry.todayRect();
 
   // Stagger milestone labels across two compact sub-rows so nearby names don't collide
   const milestoneLanes = useMemo(
-    () => assignMilestoneLanes(milestonesInRange, dayWidth, totalDays * dayWidth),
-    [milestonesInRange, dayWidth, totalDays],
+    () => assignMilestoneLanes(milestonesInRange, geometry.dayWidth, geometry.timelineWidth),
+    [milestonesInRange, geometry],
   );
 
   // Issues per milestone — powers the drawer's progress bar and issue list
@@ -1419,7 +1422,9 @@ export default function GanttChart({
             return;
           }
 
-          const days = Math.round((ev.clientX - ref.startX) / dayWidth);
+          const days =
+            geometryRef.current?.dayDeltaForPixels(ev.clientX - ref.startX) ??
+            Math.round((ev.clientX - ref.startX) / dayWidth);
           const anchorDate = milestone.effectiveTargetDate;
           if (days === 0 || !anchorDate) return;
 
@@ -1456,28 +1461,20 @@ export default function GanttChart({
     () => (daysOff && daysOff.length > 0 ? buildNonWorkSpans(daysOff, '', chartStart, totalDays) : []),
     [daysOff, chartStart, totalDays],
   );
-  const milestoneX = useCallback(
-    (m: { id: string; dayOffset: number }) =>
-      m.dayOffset * dayWidth + dayWidth / 2 + (milestoneDrag?.id === m.id ? milestoneDrag.delta : 0),
-    [dayWidth, milestoneDrag],
-  );
 
   /** Date label shown while dragging, reflecting the snapped day offset. */
   const draggedDateLabel = useCallback(
     (m: ClassifiedMilestone & { dayOffset: number }) => {
       const anchorDate = m.effectiveTargetDate;
       if (milestoneDrag?.id !== m.id || !anchorDate) return null;
-      const days = Math.round(milestoneDrag.delta / dayWidth);
+      const days = geometry.dayDeltaForPixels(milestoneDrag.delta);
       if (days === 0) return null;
       const d = parseIsoLocal(anchorDate);
       d.setDate(d.getDate() + days);
       return formatDateCompact(formatIsoDate(d), isMultiYear || d.getFullYear() !== today.getFullYear());
     },
-    [milestoneDrag, dayWidth, isMultiYear, today],
+    [milestoneDrag, geometry, isMultiYear, today],
   );
-
-  const fixedColsWidth = totalColumnWidth(visibleColumns, effectiveColWidths);
-  geometryRef.current = { dayWidth, fixedColsWidth, chartStartMs: chartStart.getTime() };
 
   // Model-driven bar coordinates, cumulative row heights, and per-row obstacle rects for dependency arrows
   const arrowLayout = useMemo(() => {
@@ -1487,7 +1484,6 @@ export default function GanttChart({
 
     const bars: BarRect[] = [];
     const obstacles: ObstacleRect[] = [];
-    const timelineWidth = totalDays * dayWidth;
     let y = headerHeight;
 
     const addMilestoneObstacles = (
@@ -1498,19 +1494,20 @@ export default function GanttChart({
       ownerId?: string,
     ) => {
       for (const m of items) {
-        const x = fixedColsWidth + m.dayOffset * dayWidth + dayWidth / 2;
         const width = estimateMilestoneWidth(m.name);
-        const flipLeft = isMilestoneLabelFlipped(x - fixedColsWidth, timelineWidth, width);
         const lane = lanes.get(m.id) ?? 0;
-        const top = hasMultipleLanes ? rowTop + (lane === 0 ? 3 : 23) : rowTop + (ROW_HEIGHT - 18) / 2;
-        const left = flipLeft ? x - width - 8 : x - 8;
-        const right = flipLeft ? x + 8 : x + width + 8;
+        const msRect = geometry.milestoneRect({
+          dayOffset: m.dayOffset,
+          labelWidth: width,
+          lane,
+          hasMultipleLanes,
+        });
         obstacles.push(
           compact({
-            left,
-            right,
-            top,
-            bottom: top + 18,
+            left: geometry.fixedColsWidth + msRect.left,
+            right: geometry.fixedColsWidth + msRect.right,
+            top: rowTop + msRect.top,
+            bottom: rowTop + msRect.bottom,
             ownerId,
             kind: 'milestone' as const,
           }),
@@ -1523,20 +1520,9 @@ export default function GanttChart({
       const barId = row.kind === 'issue' ? row.id : row.rowKey;
 
       if (row.due) {
-        const dueDate = parseIsoLocal(row.due);
-        const startDate = row.startDate ? parseIsoLocal(row.startDate) : null;
-        const isDone = isTaskDone(row);
-        const { barLeft, barWidth } = computeBarDayRange({
-          chartStart,
-          today,
-          dueDate,
-          startDate,
-          isDone,
-          dayWidth,
-        });
-        const visualWidth = Math.max(barWidth, 20);
-        const left = fixedColsWidth + barLeft;
-        const right = left + visualWidth;
+        const resolved = resolveBarDrag({ row, geometry, today, mode: 'none' });
+        const left = geometry.fixedColsWidth + resolved.left;
+        const right = geometry.fixedColsWidth + resolved.visualRight;
         const top = cy - BAR_HEIGHT / 2;
         const bottom = cy + BAR_HEIGHT / 2;
 
@@ -1544,16 +1530,8 @@ export default function GanttChart({
           bars.push({ rowKey: row.rowKey, id: barId, left, right, top, bottom, centerY: cy });
           obstacles.push({ left, right, top, bottom, ownerId: barId, kind: 'bar' });
 
-          if (barWidth < Math.max(dayWidth * 1.8, 48)) {
-            const daysLeft = daysBetween(today, dueDate);
-            const labelText = isDone
-              ? '✓ Done'
-              : row.totalChildren > 0
-                ? `${row.completedChildren}/${row.totalChildren}`
-                : daysLeft < 0
-                  ? `${Math.abs(daysLeft)}d late`
-                  : `${daysLeft}d`;
-            const estLabelWidth = Math.max(24, labelText.length * 6.5 + 14);
+          if (resolved.isNarrow) {
+            const estLabelWidth = estimateNarrowBarLabelWidth(resolved.label);
             const labelLeft = right + 6;
             obstacles.push({
               left: labelLeft,
@@ -1578,10 +1556,10 @@ export default function GanttChart({
           today,
         });
         const inRange = scheduled
-          .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, parseIsoLocal(m.effectiveTargetDate)) }))
-          .filter((m) => m.dayOffset >= 0 && m.dayOffset <= totalDays);
+          .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
+          .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
         if (inRange.length > 0) {
-          const lanes = assignMilestoneLanes(inRange, dayWidth, timelineWidth);
+          const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
           addMilestoneObstacles(inRange, lanes, rowTop, lanes.size > 1, row.rowKey);
         }
       }
@@ -1589,13 +1567,14 @@ export default function GanttChart({
 
     const addGroupSummaryAndMilestones = (group: (typeof projectGroups)[number], rowTop: number) => {
       if (group.summaryStart && group.summaryEnd) {
-        const summaryStartOffset = daysBetween(chartStart, parseIsoLocal(group.summaryStart));
-        const summaryEndOffset = daysBetween(chartStart, parseIsoLocal(group.summaryEnd));
-        const summaryLeft = summaryStartOffset * dayWidth;
-        const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
+        const summaryRect = geometry.barRect({
+          startDate: group.summaryStart,
+          dueDate: group.summaryEnd,
+          isDone: false,
+        });
         const barId = projectBarId(group.id);
-        const left = fixedColsWidth + summaryLeft;
-        const right = left + summaryWidth;
+        const left = geometry.fixedColsWidth + summaryRect.left;
+        const right = geometry.fixedColsWidth + summaryRect.right;
         const cy = rowTop + MILESTONE_ROW_HEIGHT / 2;
         const top = cy - 11;
         const bottom = cy + 11;
@@ -1605,10 +1584,10 @@ export default function GanttChart({
         }
       }
       const inRange = group.scheduledMilestones
-        .map((m) => ({ ...m, dayOffset: daysBetween(chartStart, parseIsoLocal(m.effectiveTargetDate)) }))
-        .filter((m) => m.dayOffset >= 0 && m.dayOffset <= totalDays);
+        .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
+        .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
       if (inRange.length > 0) {
-        const lanes = assignMilestoneLanes(inRange, dayWidth, timelineWidth);
+        const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
         addMilestoneObstacles(inRange, lanes, rowTop, true, projectBarId(group.id));
       }
     };
@@ -1655,10 +1634,7 @@ export default function GanttChart({
   }, [
     hasScheduledContent,
     headerHeight,
-    fixedColsWidth,
-    totalDays,
-    dayWidth,
-    chartStart,
+    geometry,
     today,
     isProjectScope,
     isGroupedByProject,
@@ -1675,16 +1651,13 @@ export default function GanttChart({
     zoomAnchorRef.current = null;
     const el = ganttRef.current;
     if (!el) return;
-    const contentWidth = fixedColsWidth + totalDays * dayWidth;
-    const maxScrollLeft = Math.max(0, Math.max(contentWidth, el.clientWidth) - el.clientWidth);
-    el.scrollLeft = anchoredScrollLeft({
-      anchorDayOffset: msToDayOffset(chartStart.getTime(), anchor.anchorMs),
-      pointerOffsetX: anchor.pointerOffsetX,
-      fixedColsWidth,
-      dayWidth,
+    const maxScrollLeft = Math.max(0, Math.max(geometry.contentWidth, el.clientWidth) - el.clientWidth);
+    el.scrollLeft = geometry.anchoredScrollLeftFor(
+      msToDayOffset(geometry.chartStartMs, anchor.anchorMs),
+      anchor.pointerOffsetX,
       maxScrollLeft,
-    });
-  }, [dayWidth, chartStart, fixedColsWidth, totalDays]);
+    );
+  }, [geometry]);
 
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -1983,11 +1956,13 @@ export default function GanttChart({
     items.map((m) => {
       const dragging = milestoneDrag?.id === m.id;
       const dateLabel = draggedDateLabel(m);
-      const x = milestoneX(m);
+      const dragDelta = dragging ? milestoneDrag.delta : 0;
       const lane = lanes.get(m.id) ?? 0;
       const labelText = dateLabel ?? m.name;
       const width = estimateMilestoneWidth(labelText);
-      const flipLeft = isMilestoneLabelFlipped(x, totalDays * dayWidth, width);
+      const msRect = geometry.milestoneRect({ dayOffset: m.dayOffset, labelWidth: width, lane });
+      const x = msRect.x + dragDelta;
+      const flipLeft = dragDelta !== 0 ? isMilestoneLabelFlipped(x, geometry.timelineWidth, width) : msRect.flipped;
       const dateDisplay = m.isTargetImplicit
         ? `~${m.effectiveTargetDate} (estimated from ${m.derivedIssueCount} ${m.derivedIssueCount === 1 ? 'issue' : 'issues'})`
         : m.effectiveTargetDate;
@@ -2004,8 +1979,8 @@ export default function GanttChart({
           className="absolute select-none pointer-events-auto"
           style={{
             left: x,
-            top: lane === 0 ? 3 : 23,
-            height: 18,
+            top: msRect.top,
+            height: msRect.height,
             zIndex: dragging ? 10 : 3,
           }}
         >
@@ -2091,11 +2066,8 @@ export default function GanttChart({
         collapsed={!row.isExpanded}
         toggleLocked={ignoreCollapsed && (row.isAutoExpanded ?? row.kind === 'issue')}
         onToggleCollapse={onToggleExpand}
-        chartStart={chartStart}
-        totalDays={totalDays}
         today={today}
-        dayWidth={dayWidth}
-        timeScale={timeScale}
+        geometry={geometry}
         visibleColumns={visibleColumns}
         colWidths={effectiveColWidths}
         stickyOffsets={stickyColumnInfo.offsets}
@@ -2129,20 +2101,16 @@ export default function GanttChart({
   const renderProjectGroup = (group: (typeof projectGroups)[number], groupVisibleRows: GanttRowItem[]) => {
     const isGroupCollapsed = collapsedProjects.has(group.id);
     const groupMilestonesInRange = group.scheduledMilestones
-      .map((m) => {
-        const mDate = parseIsoLocal(m.effectiveTargetDate);
-        const dayOffset = daysBetween(chartStart, mDate);
-        return { ...m, dayOffset };
-      })
-      .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
-    const groupLanes = assignMilestoneLanes(groupMilestonesInRange, dayWidth, totalDays * dayWidth);
+      .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
+      .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
+    const groupLanes = assignMilestoneLanes(groupMilestonesInRange, geometry.dayWidth, geometry.timelineWidth);
 
     const summaryStart = group.summaryStart;
     const summaryEnd = group.summaryEnd;
-    const summaryStartOffset = summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
-    const summaryEndOffset = summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
-    const summaryLeft = summaryStartOffset * dayWidth;
-    const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
+    const summaryRect =
+      summaryStart && summaryEnd
+        ? geometry.barRect({ startDate: summaryStart, dueDate: summaryEnd, isDone: false })
+        : null;
 
     return (
       <Fragment key={group.id}>
@@ -2230,33 +2198,33 @@ export default function GanttChart({
             className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40"
             style={{ height: MILESTONE_ROW_HEIGHT }}
           >
-            <div className="relative h-full" style={{ width: totalDays * dayWidth }}>
+            <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
               <div
                 data-timeline-background
                 className="absolute inset-0 cursor-grab"
-                style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
+                style={geometry.gridBackgroundStyle()}
               />
               <NonWorkSpanOverlays
                 spans={companyNonWorkSpans}
                 daysOff={daysOff}
-                dayWidth={dayWidth}
+                geometry={geometry}
                 pointerEventsNone
               />
-              {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
+              {todayMarker?.showCell && (
                 <div
                   data-today-cell="true"
                   className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                  style={{ left: todayOffset * dayWidth, width: dayWidth }}
+                  style={{ left: todayMarker.left, width: todayMarker.width }}
                 />
               )}
-              {showTodayLine && (
+              {todayMarker?.showLine && (
                 <div
                   data-today-line
                   className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                  style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
+                  style={{ left: todayMarker.lineLeft }}
                 />
               )}
-              {summaryStart && summaryEnd && (
+              {summaryStart && summaryEnd && summaryRect && (
                 <div
                   role="presentation"
                   data-task-bar={projectBarId(group.id)}
@@ -2270,7 +2238,7 @@ export default function GanttChart({
                   }}
                   title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
                   className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
-                  style={{ left: summaryLeft, width: summaryWidth }}
+                  style={{ left: summaryRect.left, width: summaryRect.width }}
                 />
               )}
               {renderMilestoneDiamonds(
@@ -2387,7 +2355,7 @@ export default function GanttChart({
       <div ref={innerRef} data-testid="gantt-chart-body" className="relative" style={{ minWidth: '100%' }}>
         <table
           className="border-separate border-spacing-0"
-          style={{ width: fixedColsWidth + totalDays * dayWidth }}
+          style={{ width: geometry.contentWidth }}
           aria-rowcount={shouldVirtualizeRows ? unifiedRows.length + 2 : undefined}
         >
           <thead ref={theadRef}>
@@ -2558,7 +2526,7 @@ export default function GanttChart({
                     <div
                       key={i}
                       className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary py-2.5 text-center border-r border-border-primary overflow-hidden whitespace-nowrap"
-                      style={{ width: m.days * dayWidth }}
+                      style={{ width: geometry.xForDay(m.days) }}
                     >
                       {m.label}
                     </div>
@@ -2585,7 +2553,7 @@ export default function GanttChart({
                           data-header-day-off={d.dayOff}
                           title={d.dayOff}
                           style={{
-                            width: d.days * dayWidth,
+                            width: geometry.xForDay(d.days),
                           }}
                         >
                           <div className="leading-none">{d.label}</div>
@@ -2662,33 +2630,33 @@ export default function GanttChart({
                       height: MILESTONE_ROW_HEIGHT,
                     }}
                   >
-                    <div className="relative h-full" style={{ width: totalDays * dayWidth }}>
+                    <div className="relative h-full" style={{ width: geometry.timelineWidth }}>
                       {/* Background grid for panning and visual continuity */}
                       <div
                         data-timeline-background
                         className="absolute inset-0 cursor-grab"
-                        style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
+                        style={geometry.gridBackgroundStyle()}
                       />
                       <NonWorkSpanOverlays
                         spans={companyNonWorkSpans}
                         daysOff={daysOff}
-                        dayWidth={dayWidth}
+                        geometry={geometry}
                         pointerEventsNone
                       />
-                      {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
+                      {todayMarker?.showCell && (
                         <div
                           data-today-cell="true"
                           className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                          style={{ left: todayOffset * dayWidth, width: dayWidth }}
+                          style={{ left: todayMarker.left, width: todayMarker.width }}
                         />
                       )}
 
                       {/* Today line marker */}
-                      {showTodayLine && (
+                      {todayMarker?.showLine && (
                         <div
                           data-today-line
                           className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                          style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
+                          style={{ left: todayMarker.lineLeft }}
                         />
                       )}
 
@@ -2734,13 +2702,13 @@ export default function GanttChart({
             aria-hidden="true"
             data-shared-grid-backdrop
             className="pointer-events-none absolute bottom-0 flex z-[1]"
-            style={{ left: fixedColsWidth, top: headerHeight, width: totalDays * dayWidth }}
+            style={{ left: geometry.fixedColsWidth, top: headerHeight, width: geometry.timelineWidth }}
           >
             {bottomCells.map((d, i) => (
               <div
                 key={i}
                 className="shrink-0 h-full border-r border-border-primary/30"
-                style={{ width: d.days * dayWidth }}
+                style={{ width: geometry.xForDay(d.days) }}
               />
             ))}
           </div>
@@ -2752,10 +2720,10 @@ export default function GanttChart({
           depViolations={depViolations}
           bars={arrowLayout.bars}
           obstacles={arrowLayout.obstacles}
-          timelineLeft={fixedColsWidth}
-          contentWidth={fixedColsWidth + totalDays * dayWidth}
+          timelineLeft={geometry.fixedColsWidth}
+          contentWidth={geometry.contentWidth}
           contentHeight={arrowLayout.contentHeight}
-          fixedColsWidth={fixedColsWidth}
+          fixedColsWidth={geometry.fixedColsWidth}
           activeBarDrag={activeBarDrag}
           selectedArrow={activeSelectedArrow}
           onSelectArrow={handleSelectArrow}

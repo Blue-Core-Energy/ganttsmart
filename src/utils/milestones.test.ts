@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeMilestone as buildMilestone, makeTask } from '@/test/factories';
 import type { Milestone } from '@/types';
-import {
-  assignMilestoneLanes,
-  classifyMilestones,
-  estimateMilestoneWidth,
-  isMilestoneLabelFlipped,
-  MILESTONE_ROW_HEIGHT,
-} from './milestones';
+import { assignMilestoneLanes, classifyMilestones, estimateMilestoneWidth, MILESTONE_ROW_HEIGHT } from './milestones';
+import { isMilestoneLabelFlipped } from './timelineGeometry';
 
 const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
   buildMilestone({ name: 'Beta', targetDate: null, sortOrder: 1, ...overrides });

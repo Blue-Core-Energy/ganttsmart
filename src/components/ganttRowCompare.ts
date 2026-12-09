@@ -1,5 +1,16 @@
 import type { GanttRowItem } from '@/types';
+import type { TimelineGeometry } from '@/utils/timelineGeometry';
 import type { GanttRowProps } from './GanttRow';
+
+function sameGeometry(a: TimelineGeometry, b: TimelineGeometry): boolean {
+  if (a === b) return true;
+  return (
+    a.chartStartMs === b.chartStartMs &&
+    a.totalDays === b.totalDays &&
+    a.dayWidth === b.dayWidth &&
+    a.timeScale === b.timeScale
+  );
+}
 
 function sameStringArray(a?: readonly string[], b?: readonly string[]): boolean {
   if (a === b) return true;
@@ -79,11 +90,8 @@ function sameRowContent(a?: GanttRowItem, b?: GanttRowItem): boolean {
 export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps): boolean {
   if (
     !sameRowContent(prev.row, next.row) ||
-    prev.chartStart.getTime() !== next.chartStart.getTime() ||
-    prev.totalDays !== next.totalDays ||
     prev.today.getTime() !== next.today.getTime() ||
-    prev.dayWidth !== next.dayWidth ||
-    prev.timeScale !== next.timeScale ||
+    !sameGeometry(prev.geometry, next.geometry) ||
     prev.visibleColumns !== next.visibleColumns ||
     prev.colWidths !== next.colWidths ||
     prev.stickyOffsets !== next.stickyOffsets ||

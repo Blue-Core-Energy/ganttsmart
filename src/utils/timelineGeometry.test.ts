@@ -1,0 +1,346 @@
+import { describe, expect, it } from 'vitest';
+import type { TimeScale } from '@/types';
+import { parseIsoLocal } from './date';
+import { ROW_HEIGHT } from './ganttLayout';
+import {
+  anchorDayOffset,
+  anchoredScrollLeft,
+  createTimelineGeometry,
+  dayOffsetToMs,
+  MILESTONE_LABEL_HEIGHT,
+  MIN_BAR_VISUAL_WIDTH,
+  msToDayOffset,
+} from './timelineGeometry';
+
+const d = (iso: string) => parseIsoLocal(iso);
+
+describe('TimelineGeometry', () => {
+  const chartStart = d('2026-10-01');
+  const today = d('2026-11-13');
+
+  describe.each<{ scale: TimeScale; dayWidth: number; totalDays: number; fixedColsWidth: number }>([
+    { scale: 'day', dayWidth: 28, totalDays: 60, fixedColsWidth: 500 },
+    { scale: 'week', dayWidth: 10, totalDays: 140, fixedColsWidth: 420 },
+    { scale: 'month', dayWidth: 3.5, totalDays: 365, fixedColsWidth: 380 },
+    { scale: 'quarter', dayWidth: 1, totalDays: 730, fixedColsWidth: 340 },
+  ])('at $scale zoom (dayWidth=$dayWidth)', ({ scale, dayWidth, totalDays, fixedColsWidth }) => {
+    const geom = createTimelineGeometry({
+      chartStart,
+      totalDays,
+      dayWidth,
+      timeScale: scale,
+      fixedColsWidth,
+      today,
+    });
+
+    it('derives timelineWidth and contentWidth from fixedColsWidth + totalDays * dayWidth', () => {
+      expect(geom.timelineWidth).toBe(totalDays * dayWidth);
+      expect(geom.contentWidth).toBe(fixedColsWidth + totalDays * dayWidth);
+    });
+
+    it('satisfies xForDay(dayAtX(p)) === p round-trip across timeline offsets', () => {
+      for (const p of [0, 14, 100, 350.5, geom.timelineWidth - 1, geom.timelineWidth]) {
+        expect(geom.xForDay(geom.dayAtX(p))).toBeCloseTo(p, 10);
+      }
+      for (const offset of [0, 1, 7, 30, totalDays - 1]) {
+        const px = geom.xForDay(offset);
+        expect(geom.dayAtX(px)).toBe(offset);
+        expect(geom.xForDay(geom.dayAtX(px))).toBe(px);
+      }
+    });
+
+    it('maps dates and day offsets consistently and filters milestones strictly < totalDays', () => {
+      expect(geom.dayOffsetForDate(chartStart)).toBe(0);
+      expect(geom.xForDate('2026-10-01')).toBe(0);
+      expect(geom.xForDate('2026-10-11')).toBe(10 * dayWidth);
+      expect(geom.isDayOffsetInRange(-1)).toBe(false);
+      expect(geom.isDayOffsetInRange(0)).toBe(true);
+      expect(geom.isDayOffsetInRange(totalDays - 1)).toBe(true);
+      expect(geom.isDayOffsetInRange(totalDays)).toBe(false);
+    });
+
+    it('rounds pixel deltas to whole days without -0', () => {
+      expect(Object.is(geom.dayDeltaForPixels(-0.1), -0)).toBe(false);
+      expect(geom.dayDeltaForPixels(0)).toBe(0);
+      expect(geom.dayDeltaForPixels(dayWidth * 3)).toBe(3);
+      expect(geom.dayDeltaForPixels(-dayWidth * 2)).toBe(-2);
+    });
+
+    it('computes todayRect according to scale and range', () => {
+      const marker = geom.todayRect();
+      expect(marker).not.toBeNull();
+      if (!marker) return;
+      expect(marker.offset).toBe(43);
+      expect(marker.left).toBe(43 * dayWidth);
+      expect(marker.width).toBe(dayWidth);
+      expect(marker.lineLeft).toBe(43 * dayWidth + dayWidth / 2);
+      expect(marker.showCell).toBe(scale === 'day');
+      expect(marker.showLine).toBe(scale !== 'day');
+
+      expect(geom.todayRect(d('2026-09-30'))).toBeNull();
+      const atTotalDays = new Date(chartStart);
+      atTotalDays.setDate(atTotalDays.getDate() + totalDays);
+      expect(geom.todayRect(atTotalDays)).toBeNull();
+    });
+
+    it('produces gridBackgroundStyle for day/week and undefined for month/quarter', () => {
+      const bg = geom.gridBackgroundStyle();
+      if (scale === 'day' || scale === 'week') {
+        expect(bg).toBeDefined();
+        expect(bg?.backgroundImage).toContain('repeating-linear-gradient');
+      } else {
+        expect(bg).toBeUndefined();
+      }
+    });
+  });
+
+  describe('barRect', () => {
+    const dayWidth = 28;
+    const geom = createTimelineGeometry({
+      chartStart,
+      totalDays: 90,
+      dayWidth,
+      timeScale: 'day',
+      fixedColsWidth: 400,
+      today,
+    });
+
+    it('computes inclusive [startDate, dueDate] bars and floors widths at dayWidth', () => {
+      const withStart = geom.barRect({
+        startDate: '2026-10-05',
+        dueDate: '2026-10-13',
+        isDone: false,
+      });
+      expect(withStart).toEqual({
+        left: 4 * dayWidth,
+        width: 9 * dayWidth,
+        right: 13 * dayWidth,
+        visualWidth: 9 * dayWidth,
+        visualRight: 13 * dayWidth,
+      });
+
+      const singleDay = geom.barRect({
+        startDate: '2026-10-05',
+        dueDate: '2026-10-05',
+        isDone: false,
+      });
+      expect(singleDay.width).toBe(dayWidth);
+      expect(singleDay.visualWidth).toBe(dayWidth);
+
+      const inverted = geom.barRect({
+        startDate: '2026-10-10',
+        dueDate: '2026-10-05',
+        isDone: false,
+      });
+      expect(inverted.width).toBe(dayWidth);
+    });
+
+    it('ends overdue bars verbatim on dueDate instead of extending to today', () => {
+      const withoutStart = geom.barRect({
+        startDate: null,
+        dueDate: '2026-10-13',
+        isDone: false,
+      });
+      expect(withoutStart.left).toBe(11 * dayWidth);
+      expect(withoutStart.width).toBe(2 * dayWidth);
+
+      const futureWithoutStart = geom.barRect({
+        startDate: null,
+        dueDate: '2026-11-16',
+        isDone: false,
+      });
+      expect(futureWithoutStart.left).toBe(43 * dayWidth);
+      expect(futureWithoutStart.width).toBe(4 * dayWidth);
+    });
+
+    it('clamps negative left to 0 and enforces MIN_BAR_VISUAL_WIDTH for narrow bars', () => {
+      const onChartStart = geom.barRect({
+        startDate: null,
+        dueDate: '2026-10-01',
+        isDone: false,
+      });
+      expect(onChartStart.left).toBe(0);
+      expect(onChartStart.width).toBe(dayWidth);
+
+      const beforeChartStart = geom.barRect({
+        startDate: '2026-09-25',
+        dueDate: '2026-10-03',
+        isDone: false,
+      });
+      // Sep 25..Oct 3 = 9 days, Sep 25 is -6 days -> 9 - 6 = 3 days remaining at left = 0
+      expect(beforeChartStart.left).toBe(0);
+      expect(beforeChartStart.width).toBe(3 * dayWidth);
+
+      const narrowGeom = createTimelineGeometry({
+        chartStart,
+        totalDays: 365,
+        dayWidth: 2,
+        timeScale: 'month',
+        fixedColsWidth: 400,
+        today,
+      });
+      const narrow = narrowGeom.barRect({
+        startDate: '2026-10-05',
+        dueDate: '2026-10-07',
+        isDone: false,
+      });
+      expect(narrow.width).toBe(6);
+      expect(narrow.visualWidth).toBe(MIN_BAR_VISUAL_WIDTH);
+      expect(narrow.visualRight).toBe(narrow.left + MIN_BAR_VISUAL_WIDTH);
+    });
+  });
+
+  describe('milestoneRect and spanRect', () => {
+    const geom = createTimelineGeometry({
+      chartStart,
+      totalDays: 40,
+      dayWidth: 25,
+      timeScale: 'day',
+      fixedColsWidth: 400,
+      today,
+    });
+
+    it('positions milestones in lane 0/1 or vertically centered single-lane inline rows', () => {
+      const lane0 = geom.milestoneRect({ dayOffset: 4, labelWidth: 100, lane: 0 });
+      expect(lane0).toEqual({
+        x: 4 * 25 + 12.5,
+        left: 112.5 - 8,
+        right: 112.5 + 100 + 8,
+        width: 116,
+        top: 3,
+        bottom: 3 + MILESTONE_LABEL_HEIGHT,
+        height: MILESTONE_LABEL_HEIGHT,
+        flipped: false,
+      });
+
+      const lane1 = geom.milestoneRect({ dayOffset: 4, labelWidth: 100, lane: 1 });
+      expect(lane1.top).toBe(23);
+
+      const rightEdge = geom.milestoneRect({ dayOffset: 38, labelWidth: 120, lane: 0 });
+      expect(rightEdge.flipped).toBe(true);
+      expect(rightEdge.left).toBe(rightEdge.x - 120 - 8);
+      expect(rightEdge.right).toBe(rightEdge.x + 8);
+
+      const singleInline = geom.milestoneRect({
+        dayOffset: 4,
+        labelWidth: 80,
+        lane: 0,
+        hasMultipleLanes: false,
+      });
+      expect(singleInline.top).toBe((ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2);
+    });
+
+    it('computes spanRect relative to the timeline origin', () => {
+      expect(geom.spanRect({ offset: 5, days: 3 })).toEqual({
+        left: 125,
+        width: 75,
+        right: 200,
+      });
+    });
+  });
+
+  describe('pointer-anchored zoom', () => {
+    const fixedColsWidth = 500;
+
+    it('keeps the date under the pointer in place across a zoom', () => {
+      const dayWidth = 28;
+      const pointerOffsetX = 800;
+      const scrollLeft = 2000;
+
+      const offset = anchorDayOffset({ pointerOffsetX, scrollLeft, fixedColsWidth, dayWidth });
+      expect(offset).toBeCloseTo(2300 / 28, 6);
+
+      for (const nextDayWidth of [4, 7, 16, 40, 72]) {
+        const nextScrollLeft = anchoredScrollLeft({
+          anchorDayOffset: offset,
+          pointerOffsetX,
+          fixedColsWidth,
+          dayWidth: nextDayWidth,
+        });
+        const after = anchorDayOffset({
+          pointerOffsetX,
+          scrollLeft: nextScrollLeft,
+          fixedColsWidth,
+          dayWidth: nextDayWidth,
+        });
+        expect(nextScrollLeft).toBeGreaterThan(0);
+        expect(after).toBeCloseTo(offset, 6);
+      }
+    });
+
+    it('matches geometry helper methods for anchor and restore', () => {
+      const geom1 = createTimelineGeometry({
+        chartStart,
+        totalDays: 90,
+        dayWidth: 28,
+        timeScale: 'day',
+        fixedColsWidth,
+        today,
+      });
+      const offset = geom1.anchorDayOffsetAt(800, 2000);
+      const anchorMs = dayOffsetToMs(geom1.chartStartMs, offset);
+
+      const geom2 = createTimelineGeometry({
+        chartStart: d('2026-09-28'),
+        totalDays: 120,
+        dayWidth: 10,
+        timeScale: 'week',
+        fixedColsWidth,
+        today,
+      });
+      const restoredOffset = msToDayOffset(geom2.chartStartMs, anchorMs);
+      const scrollLeft = geom2.anchoredScrollLeftFor(restoredOffset, 800);
+      expect(geom2.anchorDayOffsetAt(800, scrollLeft)).toBeCloseTo(restoredOffset, 6);
+    });
+
+    it('clamps to 0 and maxScrollLeft cleanly', () => {
+      expect(anchorDayOffset({ pointerOffsetX: 100, scrollLeft: 0, fixedColsWidth, dayWidth: 28 })).toBe(0);
+      expect(anchoredScrollLeft({ anchorDayOffset: 0, pointerOffsetX: 900, fixedColsWidth, dayWidth: 28 })).toBe(0);
+      expect(
+        anchoredScrollLeft({
+          anchorDayOffset: 100,
+          pointerOffsetX: 100,
+          fixedColsWidth,
+          dayWidth: 28,
+          maxScrollLeft: 1200,
+        }),
+      ).toBe(1200);
+      expect(
+        anchoredScrollLeft({
+          anchorDayOffset: 10,
+          pointerOffsetX: 100,
+          fixedColsWidth,
+          dayWidth: 28,
+          maxScrollLeft: -50,
+        }),
+      ).toBe(0);
+      expect(
+        anchoredScrollLeft({
+          anchorDayOffset: 10,
+          pointerOffsetX: 100,
+          fixedColsWidth,
+          dayWidth: 28,
+          maxScrollLeft: Number.POSITIVE_INFINITY,
+        }),
+      ).toBe(680);
+      expect(
+        anchoredScrollLeft({
+          anchorDayOffset: 10,
+          pointerOffsetX: 100,
+          fixedColsWidth,
+          dayWidth: 28,
+          maxScrollLeft: Number.NEGATIVE_INFINITY,
+        }),
+      ).toBe(680);
+      expect(
+        anchoredScrollLeft({
+          anchorDayOffset: 10,
+          pointerOffsetX: 100,
+          fixedColsWidth,
+          dayWidth: 28,
+          maxScrollLeft: Number.NaN,
+        }),
+      ).toBe(680);
+    });
+  });
+});

@@ -9,7 +9,6 @@ import {
   type ProjectStatus,
   type RowInlineEditHandlers,
   type Task,
-  type TimeScale,
   type WorkflowState,
 } from '@/types';
 import { getColumnDef, type ColumnKey, type ColumnWidths } from '@/utils/scheduleColumns';
@@ -20,7 +19,6 @@ import { priorityBadgeClasses, priorityClass, statusDotColorFor } from '@/utils/
 import {
   addDays,
   addWorkdaysInclusive,
-  computeBarDayRange,
   countWorkdaysInclusive,
   daysBetween,
   formatDateCompact,
@@ -29,12 +27,12 @@ import {
   moveTaskDatesPreservingWorkdays,
   parseIsoLocal,
 } from '@/utils/date';
+import { resolveBarDrag, resolveBarStartBaseDate } from '@/utils/barDrag';
 import { buildNonWorkSpans, calendarFor } from '@/utils/daysOff';
 import {
   assignMilestoneLanes,
   classifyMilestones,
   estimateMilestoneWidth,
-  isMilestoneLabelFlipped,
   type ClassifiedMilestone,
 } from '@/utils/milestones';
 import {
@@ -44,7 +42,7 @@ import {
   scheduleStateClass,
 } from '@/utils/scheduleState';
 import { isTaskDone } from '@/utils/tasks';
-import { timelineGridBackgroundStyle } from '@/utils/timelineGrid';
+import { isMilestoneLabelFlipped, type TimelineGeometry } from '@/utils/timelineGeometry';
 import { findWorkflowStateForTask, sortWorkflowStatesForMenu } from '@/utils/workflowStates';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import type { ActiveBarDrag } from './DependencyArrows';
@@ -64,11 +62,8 @@ const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
 
 export interface GanttRowProps {
   row: GanttRowItem;
-  chartStart: Date;
-  totalDays: number;
   today: Date;
-  dayWidth: number;
-  timeScale?: TimeScale;
+  geometry: TimelineGeometry;
   visibleColumns: ColumnKey[];
   colWidths: ColumnWidths;
   stickyOffsets?: Partial<Record<ColumnKey, number>>;
@@ -126,11 +121,8 @@ const REORDER_MIME = 'application/x-gantt-task';
 
 const GanttRow = memo(function GanttRow({
   row,
-  chartStart,
-  totalDays,
   today,
-  dayWidth,
-  timeScale = 'day',
+  geometry,
   visibleColumns,
   colWidths,
   stickyOffsets,
@@ -209,7 +201,7 @@ const GanttRow = memo(function GanttRow({
   const itemStartDate = useMemo(() => (item.startDate ? parseIsoLocal(item.startDate) : null), [item.startDate]);
   const canEditDuration = canDragDue && hasStartDate;
 
-  const includeYear = multiYear || chartStart.getFullYear() !== today.getFullYear();
+  const includeYear = multiYear || geometry.chartStart.getFullYear() !== today.getFullYear();
   const todayYear = today.getFullYear();
   const formatCompactDateObj = (d: Date) =>
     formatDateCompact(formatIsoDate(d), includeYear || d.getFullYear() !== todayYear);
@@ -505,138 +497,67 @@ const GanttRow = memo(function GanttRow({
   const [isRowDragging, setIsRowDragging] = useState(false);
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
 
-  // Bar position — always render verbatim from startDate/today to dueDate (never extend overdue bars to today)
-  const { barLeft, barWidth } = useMemo(() => {
-    if (!dueDate) return { barLeft: 0, barWidth: 0 };
-    return computeBarDayRange({
-      chartStart,
-      today,
-      dueDate,
-      startDate: itemStartDate,
-      isDone,
-      dayWidth,
-    });
-  }, [chartStart, today, dueDate, itemStartDate, isDone, dayWidth]);
+  // Bar position & drag preview — single pure computation shared with ChartLayout and rAF arrow tracking
+  const dragMode = isDragging ? 'due' : isDraggingStart ? 'start' : isMoving ? 'move' : 'none';
+  const barDisplay = resolveBarDrag({
+    row: item,
+    geometry,
+    today,
+    calendar,
+    dragDelta,
+    startDragDelta,
+    moveDelta,
+    mode: dragMode,
+    includeYear,
+  });
+  const displayBarLeft = barDisplay.left;
+  const displayBarWidth = barDisplay.width;
+  const barLabel = barDisplay.label;
+  const barIsNarrow = barDisplay.isNarrow;
 
-  // Base start date for start-edge drag and whole-bar move
-  const barStartBaseDate = useMemo(() => {
-    if (itemStartDate) return itemStartDate;
-    if (!dueDate) return today;
-    if (isDone || overdue) return dueDate;
-    return today <= dueDate ? today : dueDate;
-  }, [itemStartDate, isDone, overdue, dueDate, today]);
-
-  const moveDays = Math.round(moveDelta / dayWidth);
-  const movedPreview =
-    dueDate && isMoving && moveDays !== 0
-      ? isIssueRow
-        ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, moveDays, calendar)
-        : { start: addDays(barStartBaseDate, moveDays), due: addDays(dueDate, moveDays) }
-      : null;
-
-  // Apply due date drag (extends/shrinks right edge), start drag (moves left edge), or whole-bar move
-  const maxStartDragPx = Math.max(0, barWidth - dayWidth);
-  const clampedStartDragDelta = Math.min(startDragDelta, maxStartDragPx);
-  let displayBarWidth = Math.max(barWidth + dragDelta - clampedStartDragDelta, dayWidth);
-  let displayBarLeft = barLeft + clampedStartDragDelta + moveDelta;
-  if (movedPreview) {
-    const rawLeft = daysBetween(chartStart, movedPreview.start) * dayWidth;
-    const rawWidth = Math.max((daysBetween(movedPreview.start, movedPreview.due) + 1) * dayWidth, dayWidth);
-    if (rawLeft < 0) {
-      displayBarLeft = 0;
-      displayBarWidth = Math.max(rawWidth + rawLeft, dayWidth);
-    } else {
-      displayBarLeft = rawLeft;
-      displayBarWidth = rawWidth;
-    }
-  }
-
-  // Calculate new dates from drag deltas
-  const minDragDays = itemStartDate && dueDate ? Math.min(0, -daysBetween(itemStartDate, dueDate)) : null;
-  const rawDragDays = Math.round(dragDelta / dayWidth);
-  const dragDays = minDragDays !== null ? Math.max(rawDragDays, minDragDays) : rawDragDays;
-  const newDueDate =
-    dueDate && dragDays !== 0
-      ? (() => {
-          const d = new Date(dueDate);
-          d.setDate(d.getDate() + dragDays);
-          return d;
-        })()
-      : null;
-
-  const maxStartDragDays = dueDate ? Math.max(0, daysBetween(barStartBaseDate, dueDate)) : null;
-  const rawStartDragDays = Math.round(startDragDelta / dayWidth);
-  const startDragDays = maxStartDragDays !== null ? Math.min(rawStartDragDays, maxStartDragDays) : rawStartDragDays;
-  const newStartDate =
-    startDragDays !== 0
-      ? (() => {
-          const d = new Date(barStartBaseDate);
-          d.setDate(d.getDate() + startDragDays);
-          return d;
-        })()
-      : null;
-
-  let barLabel: string;
-  if (isDragging && newDueDate) {
-    barLabel = formatCompactDateObj(newDueDate);
-  } else if (isDraggingStart && newStartDate) {
-    barLabel = formatCompactDateObj(newStartDate);
-  } else if (movedPreview) {
-    const sLabel = formatCompactDateObj(movedPreview.start);
-    const dLabel = formatCompactDateObj(movedPreview.due);
-    barLabel =
-      'workdays' in movedPreview && movedPreview.workdays > 0
-        ? `${sLabel} → ${dLabel} (${movedPreview.workdays}d)`
-        : `${sLabel} → ${dLabel}`;
-  } else if (isDone) {
-    barLabel = '✓ Done';
-  } else if (item.totalChildren > 0) {
-    barLabel = `${item.completedChildren}/${item.totalChildren}`;
-  } else if (item.isDuePlaceholder) {
-    barLabel = 'Ongoing';
-  } else {
-    barLabel = overdue ? `${Math.abs(daysLeft)}d late` : `${daysLeft}d`;
-  }
-
-  // When bar is too narrow for text, show label outside. The floor keeps labels
-  // outside compressed bars at week/month scale, where dayWidth is only a few px.
-  const barIsNarrow = displayBarWidth < Math.max(dayWidth * 1.8, 48);
+  // Base start date for start-edge commit on mouseup and keyboard nudging
+  const barStartBaseDate = useMemo(
+    () =>
+      resolveBarStartBaseDate({
+        startDate: itemStartDate,
+        dueDate,
+        isDone,
+        overdue,
+        today,
+      }),
+    [itemStartDate, dueDate, isDone, overdue, today],
+  );
 
   const computeDraggedRange = useCallback(
-    (dDelta: number, sDelta: number, mDelta: number, moving: boolean): { barLeft: number; barRight: number } => {
-      const mDays = Math.round(mDelta / dayWidth);
-      const preview =
-        dueDate && moving && mDays !== 0
-          ? isIssueRow
-            ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, mDays, calendar)
-            : { start: addDays(barStartBaseDate, mDays), due: addDays(dueDate, mDays) }
-          : null;
-
-      let width = Math.max(barWidth + dDelta - sDelta, dayWidth);
-      let left = barLeft + sDelta + mDelta;
-      if (preview) {
-        const rawLeft = daysBetween(chartStart, preview.start) * dayWidth;
-        const rawWidth = Math.max((daysBetween(preview.start, preview.due) + 1) * dayWidth, dayWidth);
-        if (rawLeft < 0) {
-          left = 0;
-          width = Math.max(rawWidth + rawLeft, dayWidth);
-        } else {
-          left = rawLeft;
-          width = rawWidth;
-        }
-      }
-      return { barLeft: left, barRight: left + Math.max(width, 20) };
+    (
+      dDelta: number,
+      sDelta: number,
+      mDelta: number,
+      mode: 'due' | 'start' | 'move',
+    ): { barLeft: number; barRight: number } => {
+      const resolved = resolveBarDrag({
+        row: item,
+        geometry,
+        today,
+        calendar,
+        dragDelta: dDelta,
+        startDragDelta: sDelta,
+        moveDelta: mDelta,
+        mode,
+        includeYear,
+      });
+      return { barLeft: resolved.left, barRight: resolved.visualRight };
     },
-    [barLeft, barWidth, barStartBaseDate, calendar, chartStart, dayWidth, dueDate, isIssueRow],
+    [item, geometry, today, calendar, includeYear],
   );
 
   const scheduleBarDragReport = useCallback(
-    (dDelta: number, sDelta: number, mDelta: number, moving: boolean) => {
+    (dDelta: number, sDelta: number, mDelta: number, mode: 'due' | 'start' | 'move') => {
       if (!onBarDrag) return;
       if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = requestAnimationFrame(() => {
         dragRafRef.current = null;
-        const range = computeDraggedRange(dDelta, sDelta, mDelta, moving);
+        const range = computeDraggedRange(dDelta, sDelta, mDelta, mode);
         onBarDrag({ rowKey: item.rowKey, id: item.id, ...range });
       });
     },
@@ -673,12 +594,12 @@ const GanttRow = memo(function GanttRow({
           if (!dragRef.current) return;
           const delta = ev.clientX - dragRef.current.startX;
           setDragDelta(delta);
-          scheduleBarDragReport(delta, 0, 0, false);
+          scheduleBarDragReport(delta, 0, 0, 'due');
         },
         onCancel: resetState,
         onEnd: (ev) => {
           const delta = dragRef.current ? ev.clientX - dragRef.current.startX : 0;
-          const days = Math.round(delta / dayWidth);
+          const days = geometry.dayDeltaForPixels(delta);
 
           // Reset all drag state BEFORE the mutation to avoid double-applying the delta
           resetState();
@@ -693,7 +614,7 @@ const GanttRow = memo(function GanttRow({
         },
       });
     },
-    [dayWidth, dueDate, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport, startDragGesture],
+    [geometry, dueDate, triggerReschedule, item.startDate, scheduleBarDragReport, clearBarDragReport, startDragGesture],
   );
 
   // Start date drag (left edge)
@@ -717,12 +638,12 @@ const GanttRow = memo(function GanttRow({
           if (!startDragRef.current) return;
           const delta = ev.clientX - startDragRef.current.startX;
           setStartDragDelta(delta);
-          scheduleBarDragReport(0, delta, 0, false);
+          scheduleBarDragReport(0, delta, 0, 'start');
         },
         onCancel: resetState,
         onEnd: (ev) => {
           const delta = startDragRef.current ? ev.clientX - startDragRef.current.startX : 0;
-          const days = Math.round(delta / dayWidth);
+          const days = geometry.dayDeltaForPixels(delta);
 
           // Reset all drag state BEFORE the mutation
           resetState();
@@ -738,7 +659,7 @@ const GanttRow = memo(function GanttRow({
       });
     },
     [
-      dayWidth,
+      geometry,
       barStartBaseDate,
       triggerRescheduleStart,
       item.due,
@@ -772,12 +693,12 @@ const GanttRow = memo(function GanttRow({
           const delta = ev.clientX - moveRef.current.startX;
           if (Math.abs(delta) > 3) didDragRef.current = true;
           setMoveDelta(delta);
-          scheduleBarDragReport(0, 0, delta, true);
+          scheduleBarDragReport(0, 0, delta, 'move');
         },
         onCancel: resetState,
         onEnd: (ev) => {
           const delta = moveRef.current ? ev.clientX - moveRef.current.startX : 0;
-          const days = Math.round(delta / dayWidth);
+          const days = geometry.dayDeltaForPixels(delta);
 
           // Reset all drag state BEFORE mutations
           resetState();
@@ -796,7 +717,7 @@ const GanttRow = memo(function GanttRow({
       });
     },
     [
-      dayWidth,
+      geometry,
       dueDate,
       barStartBaseDate,
       isIssueRow,
@@ -812,15 +733,15 @@ const GanttRow = memo(function GanttRow({
   );
 
   // CSS background grid style (eliminates per-day DOM nodes)
-  const timelineBackgroundStyle = useMemo(
-    () => timelineGridBackgroundStyle(chartStart, dayWidth, timeScale),
-    [chartStart, dayWidth, timeScale],
-  );
+  const timelineBackgroundStyle = useMemo(() => geometry.gridBackgroundStyle(), [geometry]);
 
   // Days off shading: spans positioned over the grid (issues only for personal days off; company-wide for all)
   const nonWorkSpans = useMemo(
-    () => (daysOff ? buildNonWorkSpans(daysOff, isIssueRow ? item.assignee : '', chartStart, totalDays) : []),
-    [daysOff, isIssueRow, item.assignee, chartStart, totalDays],
+    () =>
+      daysOff
+        ? buildNonWorkSpans(daysOff, isIssueRow ? item.assignee : '', geometry.chartStart, geometry.totalDays)
+        : [],
+    [daysOff, isIssueRow, item.assignee, geometry.chartStart, geometry.totalDays],
   );
 
   // Inline project milestones (only when enabled on project rows)
@@ -836,26 +757,20 @@ const GanttRow = memo(function GanttRow({
       today,
     });
     return scheduled
-      .map((m) => {
-        const mDate = parseIsoLocal(m.effectiveTargetDate);
-        const dayOffset = daysBetween(chartStart, mDate);
-        return { ...m, dayOffset };
-      })
-      .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
-  }, [showInlineMilestones, item.kind, item.milestones, item.due, projectTasksProp, today, chartStart, totalDays]);
+      .map((m) => ({ ...m, dayOffset: geometry.dayOffsetForDate(m.effectiveTargetDate) }))
+      .filter((m) => geometry.isDayOffsetInRange(m.dayOffset));
+  }, [showInlineMilestones, item.kind, item.milestones, item.due, projectTasksProp, today, geometry]);
 
   const inlineMilestoneLanes = useMemo(
     () =>
       inlineMilestones.length > 0
-        ? assignMilestoneLanes(inlineMilestones, dayWidth, totalDays * dayWidth)
+        ? assignMilestoneLanes(inlineMilestones, geometry.dayWidth, geometry.timelineWidth)
         : new Map<string, 0 | 1>(),
-    [inlineMilestones, dayWidth, totalDays],
+    [inlineMilestones, geometry],
   );
 
   // At week/month scale a whole cell spans many days, so mark today with a thin line instead
-  const todayOffset = daysBetween(chartStart, today);
-  const showTodayCell = timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays;
-  const showTodayLine = timeScale !== 'day' && todayOffset >= 0 && todayOffset < totalDays;
+  const todayMarker = geometry.todayRect(today);
 
   const progressWidth = item.totalChildren > 0 ? `${item.progress}%` : undefined;
   const statusDotColor = statusDotColorFor(item.statusType);
@@ -1918,30 +1833,30 @@ const GanttRow = memo(function GanttRow({
       })}
       {/* Chart */}
       <td className="p-0 relative border-b border-border-primary align-middle" style={{ height: ROW_HEIGHT }}>
-        <div className="relative h-full flex items-center" style={{ width: totalDays * dayWidth }}>
+        <div className="relative h-full flex items-center" style={{ width: geometry.timelineWidth }}>
           {/* Background grid — CSS gradients at day/week scale, plus today cell and days-off spans */}
           <div data-timeline-background className="absolute inset-0 cursor-grab" style={timelineBackgroundStyle}>
-            {showTodayCell && (
+            {todayMarker?.showCell && (
               <div
                 data-today-cell="true"
                 className="absolute top-0 bottom-0 border-r border-border-primary/30 bg-accent/[0.08] pointer-events-none"
-                style={{ left: todayOffset * dayWidth, width: dayWidth }}
+                style={{ left: todayMarker.left, width: todayMarker.width }}
               />
             )}
             <NonWorkSpanOverlays
               spans={nonWorkSpans}
               daysOff={daysOff}
-              dayWidth={dayWidth}
+              geometry={geometry}
               assigneeName={isIssueRow ? item.assignee : undefined}
             />
           </div>
 
           {/* Today marker at week/month scale (cells are too coarse to highlight) */}
-          {showTodayLine && (
+          {todayMarker?.showLine && (
             <div
               data-today-line
               className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-              style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
+              style={{ left: todayMarker.lineLeft }}
             />
           )}
 
@@ -1952,7 +1867,7 @@ const GanttRow = memo(function GanttRow({
               style={{
                 top: (ROW_HEIGHT - BAR_HEIGHT) / 2,
                 left: displayBarLeft,
-                width: Math.max(displayBarWidth, 20) + 20,
+                width: barDisplay.visualWidth + 20,
                 height: BAR_HEIGHT,
               }}
             >
@@ -2095,7 +2010,7 @@ const GanttRow = memo(function GanttRow({
                         aria-label="Add blocked task (drag to another task)"
                         {...tipProps}
                         className="absolute w-[18px] h-[24px] flex items-center justify-center pointer-events-auto cursor-crosshair z-[4] top-1/2 -translate-y-1/2 transition-opacity opacity-0 group-hover/row:opacity-100 group-hover/bar:opacity-100 hover:!opacity-100"
-                        style={{ left: Math.max(displayBarWidth, 20) + 4 }}
+                        style={{ left: barDisplay.visualWidth + 4 }}
                         onMouseDown={(e) => {
                           tipMouseDown();
                           e.preventDefault();
@@ -2125,7 +2040,7 @@ const GanttRow = memo(function GanttRow({
                 canConnect && !isDone ? ' transition-transform duration-150 group-hover/row:translate-x-[14px]' : ''
               }`}
               style={{
-                left: displayBarLeft + Math.max(displayBarWidth, 20) + 6,
+                left: barDisplay.visualRight + 6,
                 color: isDone ? 'var(--color-success)' : overdue ? 'var(--color-urgent)' : 'var(--color-text-muted)',
               }}
             >
@@ -2139,9 +2054,8 @@ const GanttRow = memo(function GanttRow({
             const isDraggingMilestone = activeMilestoneDrag?.id === m.id;
             const dragDelta = isDraggingMilestone ? activeMilestoneDrag.delta : 0;
             const lane = inlineMilestoneLanes.get(m.id) ?? 0;
-            const x = m.dayOffset * dayWidth + dayWidth / 2 + dragDelta;
             const anchorDate = m.effectiveTargetDate;
-            const dragDays = isDraggingMilestone ? Math.round(dragDelta / dayWidth) : 0;
+            const dragDays = isDraggingMilestone ? geometry.dayDeltaForPixels(dragDelta) : 0;
             const dragDateLabel =
               isDraggingMilestone && dragDays !== 0 && anchorDate
                 ? (() => {
@@ -2151,7 +2065,16 @@ const GanttRow = memo(function GanttRow({
                 : null;
             const labelText = dragDateLabel ?? m.name;
             const width = estimateMilestoneWidth(labelText);
-            const flipLeft = isMilestoneLabelFlipped(x, totalDays * dayWidth, width);
+            const hasMultipleLanes = inlineMilestoneLanes.size > 1;
+            const msRect = geometry.milestoneRect({
+              dayOffset: m.dayOffset,
+              labelWidth: width,
+              lane,
+              hasMultipleLanes,
+            });
+            const x = msRect.x + dragDelta;
+            const flipLeft =
+              dragDelta !== 0 ? isMilestoneLabelFlipped(x, geometry.timelineWidth, width) : msRect.flipped;
             const dateDisplay = m.isTargetImplicit ? `~${m.effectiveTargetDate} (estimated)` : m.effectiveTargetDate;
             const tooltip = allowDrag
               ? `${m.name} — ${dateDisplay} · drag to reschedule, click for details`
@@ -2162,9 +2085,9 @@ const GanttRow = memo(function GanttRow({
                 className="absolute pointer-events-none select-none"
                 style={{
                   left: x,
-                  top: inlineMilestoneLanes.size > 1 ? (lane === 0 ? 3 : 23) : '50%',
-                  transform: inlineMilestoneLanes.size > 1 ? undefined : 'translateY(-50%)',
-                  height: 18,
+                  top: hasMultipleLanes ? msRect.top : '50%',
+                  transform: hasMultipleLanes ? undefined : 'translateY(-50%)',
+                  height: msRect.height,
                   zIndex: isDraggingMilestone ? 10 : 4,
                 }}
               >

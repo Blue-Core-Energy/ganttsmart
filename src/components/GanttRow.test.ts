@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeIssueRow as buildIssueRow, makeRow as buildRow, makeTask } from '@/test/factories';
 import type { GanttRowItem, RowInlineEditHandlers, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
+import { createTimelineGeometry } from '@/utils/timelineGeometry';
 import GanttRow, { type GanttRowProps } from './GanttRow';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
 
@@ -21,11 +22,22 @@ const noopRowInlineEdit: RowInlineEditHandlers = {
   renameRow: vi.fn(() => Promise.resolve()),
 };
 
+const defaultChartStart = new Date('2026-05-01T00:00:00');
+const defaultToday = new Date('2026-05-10T00:00:00');
+const makeGeometry = (overrides: Partial<Parameters<typeof createTimelineGeometry>[0]> = {}) =>
+  createTimelineGeometry({
+    chartStart: defaultChartStart,
+    totalDays: 30,
+    dayWidth: 20,
+    timeScale: 'day',
+    fixedColsWidth: 0,
+    today: defaultToday,
+    ...overrides,
+  });
+
 const defaultProps = {
-  chartStart: new Date('2026-05-01T00:00:00'),
-  totalDays: 30,
-  today: new Date('2026-05-10T00:00:00'),
-  dayWidth: 20,
+  today: defaultToday,
+  geometry: makeGeometry(),
   visibleColumns: DEFAULT_VISIBLE_COLUMNS,
   colWidths: DEFAULT_COLUMN_WIDTHS,
   onRescheduleRow: vi.fn(() => Promise.resolve()),
@@ -605,8 +617,7 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
       createElement(GanttRow, {
         ...defaultProps,
         row,
-        timeScale: 'day',
-        totalDays: 30,
+        geometry: makeGeometry({ timeScale: 'day', totalDays: 30 }),
       }),
     );
 
@@ -630,8 +641,8 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
       createElement(GanttRow, {
         ...defaultProps,
         row,
-        timeScale: 'day',
         today: new Date('2026-06-15T00:00:00'),
+        geometry: makeGeometry({ timeScale: 'day', today: new Date('2026-06-15T00:00:00') }),
       }),
     );
     expect(outOfRangeHtml).not.toContain('data-today-cell');
@@ -640,7 +651,7 @@ describe('GanttRow - Zero per-day bgCells DOM explosion (IT-188)', () => {
       createElement(GanttRow, {
         ...defaultProps,
         row,
-        timeScale: 'month',
+        geometry: makeGeometry({ timeScale: 'month' }),
       }),
     );
     const bgStart = monthHtml.indexOf('data-timeline-background');
@@ -907,7 +918,7 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
       expect(document.body.style.cursor).toBe('');
 
       // Check clamping at dayWidth=30 (6-day bar: day 4..9 -> left=120, width=180, right=300)
-      await render({ dayWidth: 30 });
+      await render({ geometry: makeGeometry({ dayWidth: 30 }) });
       const wideHandle = tbody.querySelector<HTMLElement>('[data-resize-edge="start"]');
       const wideBar = tbody.querySelector<HTMLElement>('[data-task-bar="ENG-1"]');
       const wideWrapper = wideBar?.parentElement ?? null;
