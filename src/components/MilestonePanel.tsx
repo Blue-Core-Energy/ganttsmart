@@ -184,7 +184,7 @@ export default function MilestonePanel() {
                   {currentMilestone.targetDate ? (
                     formatDateShort(currentMilestone.targetDate)
                   ) : currentMilestone.isTargetImplicit && currentMilestone.effectiveTargetDate ? (
-                    <span className="italic opacity-75">~{formatDateShort(currentMilestone.effectiveTargetDate)}</span>
+                    <span className="italic">~{formatDateShort(currentMilestone.effectiveTargetDate)}</span>
                   ) : (
                     <span className="text-text-muted">Not set</span>
                   )}

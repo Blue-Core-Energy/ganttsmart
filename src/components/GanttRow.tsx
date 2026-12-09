@@ -904,7 +904,7 @@ const GanttRow = memo(function GanttRow({
     !hasDueDate || item.isDuePlaceholder
       ? 'var(--color-text-muted)'
       : isDone
-        ? 'var(--color-success)'
+        ? 'var(--color-done-due)'
         : overdue
           ? 'var(--color-urgent)'
           : daysLeft <= 7
@@ -987,7 +987,7 @@ const GanttRow = memo(function GanttRow({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-mono text-[10px] text-text-muted tracking-[0.03em] hover:text-accent hover:underline shrink-0"
+        className={`font-mono text-[10px] tracking-[0.03em] hover:text-accent hover:underline shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -995,7 +995,9 @@ const GanttRow = memo(function GanttRow({
         {item.id}
       </a>
     ) : (
-      <span className="font-mono text-[10px] text-text-muted tracking-[0.03em] shrink-0">{item.id}</span>
+      <span className={`font-mono text-[10px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>
+        {item.id}
+      </span>
     );
   };
 
@@ -1133,7 +1135,7 @@ const GanttRow = memo(function GanttRow({
                 ) : (
                   <div
                     data-task-title={cellAttrId}
-                    className={`min-w-0 flex-auto text-[13px] font-medium leading-snug truncate ${isDone ? 'text-text-secondary line-through opacity-75' : 'text-text-primary'}`}
+                    className={`min-w-0 flex-auto text-[13px] font-medium leading-snug truncate text-text-primary ${isDone ? 'line-through' : ''}`}
                     title={item.title}
                     onDoubleClick={
                       canInlineEdit
@@ -1194,7 +1196,7 @@ const GanttRow = memo(function GanttRow({
               aria-expanded={menu === 'assignee'}
               aria-label={`Change assignee, currently ${item.assignee}`}
               title={`${item.assignee} — click to change`}
-              className="text-[11.5px] text-text-secondary truncate min-w-0 text-left cursor-pointer outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent rounded"
+              className={`text-[11.5px] truncate min-w-0 text-left cursor-pointer outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent rounded ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
             >
               {item.assignee}
             </button>
@@ -1271,7 +1273,7 @@ const GanttRow = memo(function GanttRow({
                   <StatusIcon type={item.statusType} color={statusDotColor} size={14} />
                 </span>
               </span>
-              <span className="text-[11.5px] text-text-secondary truncate group-hover/status:text-text-primary">
+              <span className={`text-[11.5px] truncate group-hover/status:text-text-primary ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}>
                 {item.status}
               </span>
             </button>
@@ -1289,7 +1291,7 @@ const GanttRow = memo(function GanttRow({
           : undefined;
         const startLabel = hasStartDate ? (
           item.isStartImplicit ? (
-            <span className="italic opacity-75">~{formattedStart}</span>
+            <span className="italic">~{formattedStart}</span>
           ) : (
             formattedStart
           )
@@ -1356,7 +1358,7 @@ const GanttRow = memo(function GanttRow({
         const dueLabel = !hasRealDue ? (
           <span className="text-text-muted">—</span>
         ) : item.isDueImplicit ? (
-          <span className="italic opacity-75">~{formattedDue}</span>
+          <span className="italic">~{formattedDue}</span>
         ) : (
           formattedDue
         );
@@ -1938,7 +1940,7 @@ const GanttRow = memo(function GanttRow({
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 data-connect-cycle={connectHighlight === 'cycle' ? 'true' : undefined}
-                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white/95 z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
+                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[10.5px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
                   connectHighlight === 'cycle'
                     ? 'ring-2 ring-urgent ring-offset-1 ring-offset-bg-card brightness-105 shadow-lg'
                     : connectHighlight === 'valid' || isHighlighted
