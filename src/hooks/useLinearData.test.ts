@@ -1,10 +1,26 @@
-import { act } from 'react';
+// @vitest-environment happy-dom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DebounceCancelled } from '@/api/linear';
 import { cleanupHooks, makeTask as buildTask, renderHook } from '@/test/factories';
-import { useLinearData } from './useLinearData';
 import type { Task, WorkflowState } from '@/types';
+
+const { buildWorkspaceTreeRowsSpy } = vi.hoisted(() => ({
+  buildWorkspaceTreeRowsSpy: vi.fn<typeof import('@/utils/workspaceTree').buildWorkspaceTreeRows>(),
+}));
+
+vi.mock('@/utils/workspaceTree', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/workspaceTree')>();
+  buildWorkspaceTreeRowsSpy.mockImplementation(actual.buildWorkspaceTreeRows);
+  return {
+    ...actual,
+    buildWorkspaceTreeRows: buildWorkspaceTreeRowsSpy,
+  };
+});
+
+import { useLinearData } from './useLinearData';
 
 const mockLinear = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
@@ -41,34 +57,7 @@ vi.mock('@/api/linear', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/linear')>();
   return {
     ...actual,
-    fetchProjects: mockLinear.fetchProjects,
-    fetchInitiatives: mockLinear.fetchInitiatives,
-    fetchProjectDirectory: mockLinear.fetchProjectDirectory,
-    fetchProjectStatuses: mockLinear.fetchProjectStatuses,
-    fetchProjectMilestonesBatch: mockLinear.fetchProjectMilestonesBatch,
-    fetchIssues: mockLinear.fetchIssues,
-    fetchWorkflowStates: mockLinear.fetchWorkflowStates,
-    fetchAssignableUsers: mockLinear.fetchAssignableUsers,
-    fetchEntityExternalLinks: mockLinear.fetchEntityExternalLinks,
-    createEntityExternalLink: mockLinear.createEntityExternalLink,
-    updateIssueDueDate: mockLinear.updateIssueDueDate,
-    updateIssueStartDate: mockLinear.updateIssueStartDate,
-    updateIssueSchedule: mockLinear.updateIssueSchedule,
-    updateMilestoneTargetDate: mockLinear.updateMilestoneTargetDate,
-    updateIssueState: mockLinear.updateIssueState,
-    updateIssueAssignee: mockLinear.updateIssueAssignee,
-    updateIssueTitle: mockLinear.updateIssueTitle,
-    updateProjectSchedule: mockLinear.updateProjectSchedule,
-    updateProjectTitle: mockLinear.updateProjectTitle,
-    updateProjectLead: mockLinear.updateProjectLead,
-    updateProjectStatus: mockLinear.updateProjectStatus,
-    updateInitiativeSchedule: mockLinear.updateInitiativeSchedule,
-    updateInitiativeTitle: mockLinear.updateInitiativeTitle,
-    updateInitiativeOwner: mockLinear.updateInitiativeOwner,
-    updateInitiativeStatus: mockLinear.updateInitiativeStatus,
-    createIssueRelation: mockLinear.createIssueRelation,
-    removeIssueRelation: mockLinear.removeIssueRelation,
-    fetchIssueByIdentifier: mockLinear.fetchIssueByIdentifier,
+    ...mockLinear,
   };
 });
 
@@ -97,83 +86,36 @@ vi.mock('@/components/toastStore', () => ({
   toastSuccess: toastMocks.toastSuccess,
 }));
 
-interface MockElement {
-  tagName: string;
-  nodeType: number;
-  style: Record<string, string>;
-  setAttribute: (k: string, v: string) => void;
-  removeAttribute: (k: string) => void;
-  getAttribute: (k: string) => string | null;
-  childNodes: unknown[];
-  appendChild: <T>(child: T) => T;
-  removeChild: <T>(child: T) => T;
-  addEventListener: () => void;
-  removeEventListener: () => void;
-  ownerDocument: unknown;
-  parentNode?: unknown;
-}
-
 let keydownListener: ((e: unknown) => void) | null = null;
 let visibilityListener: (() => void) | null = null;
+let addListenerSpy: { mockRestore: () => void } | null = null;
+let removeListenerSpy: { mockRestore: () => void } | null = null;
 
 function setupDom() {
   keydownListener = null;
   visibilityListener = null;
-  const windowStub = {
-    location: { origin: 'http://localhost:3000', href: 'http://localhost:3000/', search: '' },
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    HTMLIFrameElement: class HTMLIFrameElement {
-      tagName = 'IFRAME';
-    },
-  };
+  localStorage.clear();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
-  const documentStub = {
-    visibilityState: 'visible',
-    createElement: (tag: string): MockElement => {
-      const el: MockElement = {
-        tagName: tag.toUpperCase(),
-        nodeType: 1,
-        style: {},
-        setAttribute: () => {},
-        removeAttribute: () => {},
-        getAttribute: () => null,
-        childNodes: [],
-        appendChild: <T>(child: T): T => {
-          el.childNodes.push(child);
-          return child;
-        },
-        removeChild: <T>(child: T): T => {
-          const i = el.childNodes.indexOf(child);
-          if (i >= 0) el.childNodes.splice(i, 1);
-          return child;
-        },
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        ownerDocument: documentStub,
-      };
-      return el;
-    },
-    createTextNode: (text: string) => ({ nodeType: 3, nodeValue: text }),
-    addEventListener: vi.fn((event: string, handler: (e: unknown) => void) => {
-      if (event === 'keydown') keydownListener = handler;
-      if (event === 'visibilitychange') visibilityListener = handler as () => void;
-    }),
-    removeEventListener: vi.fn((event: string) => {
-      if (event === 'keydown') keydownListener = null;
-      if (event === 'visibilitychange') visibilityListener = null;
-    }),
-    defaultView: windowStub,
-  };
-
-  vi.stubGlobal('window', windowStub);
-  vi.stubGlobal('document', documentStub);
-  vi.stubGlobal('localStorage', {
-    getItem: vi.fn(() => null),
-    setItem: vi.fn(),
-    removeItem: vi.fn(),
+  const origAdd = document.addEventListener.bind(document);
+  const origRemove = document.removeEventListener.bind(document);
+  addListenerSpy = vi.spyOn(document, 'addEventListener').mockImplementation((event, handler, opts) => {
+    if (event === 'keydown' && typeof handler === 'function') keydownListener = handler as (e: unknown) => void;
+    if (event === 'visibilitychange' && typeof handler === 'function') visibilityListener = handler as () => void;
+    origAdd(event, handler, opts);
   });
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  removeListenerSpy = vi.spyOn(document, 'removeEventListener').mockImplementation((event, handler, opts) => {
+    if (event === 'keydown') keydownListener = null;
+    if (event === 'visibilitychange') visibilityListener = null;
+    origRemove(event, handler, opts);
+  });
+}
+
+function teardownDom() {
+  addListenerSpy?.mockRestore();
+  removeListenerSpy?.mockRestore();
+  addListenerSpy = null;
+  removeListenerSpy = null;
 }
 
 const makeTask = (overrides: Partial<Task> = {}): Task =>
@@ -258,6 +200,7 @@ describe('useLinearData unified mutations and undo', () => {
 
   afterEach(async () => {
     await cleanupHooks();
+    teardownDom();
     vi.unstubAllGlobals();
   });
 
@@ -443,8 +386,9 @@ describe('useLinearData unified mutations and undo', () => {
     expect(mockLinear.updateIssueDueDate).not.toHaveBeenCalled();
 
     // 4. Ignored when a [role="dialog"] modal is open
-    const docWithDialog = document as unknown as { querySelector?: (sel: string) => unknown };
-    docWithDialog.querySelector = (sel: string) => (sel === '[role="dialog"]' ? {} : null);
+    const dialogEl = document.createElement('div');
+    dialogEl.setAttribute('role', 'dialog');
+    document.body.appendChild(dialogEl);
     await act(async () => {
       await Promise.resolve();
       keydownListener?.({
@@ -456,7 +400,7 @@ describe('useLinearData unified mutations and undo', () => {
       });
     });
     expect(mockLinear.updateIssueDueDate).not.toHaveBeenCalled();
-    docWithDialog.querySelector = () => null;
+    dialogEl.remove();
 
     // 5. Triggers undo with uppercase 'Z' (Caps Lock) when no dialog is open
     const preventDefaultZ = vi.fn();
@@ -1712,6 +1656,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
 
   afterEach(async () => {
     await cleanupHooks();
+    teardownDom();
     vi.unstubAllGlobals();
   });
 
@@ -3507,6 +3452,7 @@ describe('IT-196 useLinearData hardening', () => {
 
   afterEach(async () => {
     await cleanupHooks();
+    teardownDom();
     vi.unstubAllGlobals();
   });
 
@@ -3927,5 +3873,207 @@ describe('IT-196 useLinearData hardening', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(mockLinear.fetchProjectDirectory.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+
+  it('calls buildWorkspaceTreeRows only once when filters/search change while preserving project leads, initiative owners, and collapsed-project semantics', async () => {
+    mockLinear.fetchInitiatives.mockResolvedValue([
+      {
+        id: 'init-root',
+        slugId: 'I-1',
+        name: 'Root Init',
+        description: '',
+        content: '',
+        url: '',
+        status: 'Active',
+        statusType: 'started',
+        health: null,
+        priorityVal: 1,
+        priority: 'Urgent',
+        ownerName: 'Alice',
+        ownerId: 'u-1',
+        startDate: '2026-01-01',
+        targetDate: '2026-12-31',
+        targetDateResolution: null,
+        parentInitiativeId: null,
+      },
+      {
+        id: 'init-sub',
+        slugId: 'I-2',
+        name: 'Sub Init',
+        description: '',
+        content: '',
+        url: '',
+        status: 'Planned',
+        statusType: 'unstarted',
+        health: null,
+        priorityVal: 2,
+        priority: 'High',
+        ownerName: 'Dana',
+        ownerId: 'u-4',
+        startDate: '2026-02-01',
+        targetDate: '2026-11-30',
+        targetDateResolution: null,
+        parentInitiativeId: 'init-root',
+      },
+    ]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-a',
+        name: 'Project A',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'In Progress',
+        statusId: 'ps-1',
+        statusType: 'started',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'u-2',
+        initiativeIds: ['init-root'],
+        milestones: [],
+      },
+      {
+        id: 'proj-collapsed',
+        name: 'Project Collapsed',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-2',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Charlie',
+        leadId: 'u-3',
+        initiativeIds: ['init-sub'],
+        milestones: [],
+      },
+    ]);
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [makeTask({ id: 'COL-1', uuid: 'u-col-1', assignee: 'HiddenTaskAssignee', projectId: 'proj-collapsed' })],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Collapsed',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
+
+    // Initial unfiltered options include sub-initiative owner (Dana) and project leads (Bob),
+    // while collapsed init-sub hides proj-collapsed (Charlie) and its tasks (HiddenTaskAssignee).
+    expect(result.current.assignees).toEqual(['Bob', 'Dana']);
+    expect(result.current.statuses).toEqual(['In Progress', 'Planned']);
+
+    // Changing search runs buildWorkspaceTreeRows exactly once (not twice for unfilteredTreeRows)
+    buildWorkspaceTreeRowsSpy.mockClear();
+    await act(async () => {
+      result.current.setFilters({
+        assignee: '',
+        status: '',
+        search: 'Project',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+    expect(buildWorkspaceTreeRowsSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent keystroke also runs buildWorkspaceTreeRows exactly once
+    buildWorkspaceTreeRowsSpy.mockClear();
+    await act(async () => {
+      result.current.setFilters({
+        assignee: '',
+        status: '',
+        search: 'Project A',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+    expect(buildWorkspaceTreeRowsSpy).toHaveBeenCalledTimes(1);
+    expect(result.current.rows.map((r) => r.title)).toEqual(['Project A']);
+    expect(result.current.assignees).toEqual(['Bob', 'Dana']);
+
+    // Clearing filters reuses the memoized unfiltered tree without calling buildWorkspaceTreeRows again
+    buildWorkspaceTreeRowsSpy.mockClear();
+    await act(async () => {
+      result.current.setFilters({
+        assignee: '',
+        status: '',
+        search: '',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+    expect(buildWorkspaceTreeRowsSpy).toHaveBeenCalledTimes(0);
+
+    // Switching to assignee filter runs buildWorkspaceTreeRows exactly once
+    buildWorkspaceTreeRowsSpy.mockClear();
+    await act(async () => {
+      result.current.setFilters({
+        assignee: 'Bob',
+        status: '',
+        search: '',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+    expect(buildWorkspaceTreeRowsSpy).toHaveBeenCalledTimes(1);
+    expect(result.current.assignees).toEqual(['Bob', 'Dana']);
+    expect(result.current.statuses).toEqual(['In Progress', 'Planned']);
+  });
+
+  it('uses latest onAuthError ref in addProjectLinkToLinear without stale closure (B4)', async () => {
+    const firstOnAuthError = vi.fn();
+    const secondOnAuthError = vi.fn();
+    mockLinear.createEntityExternalLink.mockRejectedValueOnce(new Error('Linear authentication expired'));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let latestHook!: ReturnType<typeof useLinearData>;
+    function Harness({ onAuthError }: { onAuthError: () => void }) {
+      latestHook = useLinearData(onAuthError, { kind: 'initiative', value: 'init-root' });
+      return null;
+    }
+
+    await act(async () => {
+      await Promise.resolve();
+      root.render(createElement(Harness, { onAuthError: firstOnAuthError }));
+    });
+    const initialAddProjectLink = latestHook.addProjectLinkToLinear;
+
+    await act(async () => {
+      await Promise.resolve();
+      root.render(createElement(Harness, { onAuthError: secondOnAuthError }));
+    });
+    expect(latestHook.addProjectLinkToLinear).toBe(initialAddProjectLink);
+
+    await act(async () => {
+      await initialAddProjectLink();
+    });
+
+    expect(firstOnAuthError).not.toHaveBeenCalled();
+    expect(secondOnAuthError).toHaveBeenCalledTimes(1);
+    expect(toastMocks.toastError).toHaveBeenCalledWith('Linear session expired. Reconnecting...');
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
   });
 });
