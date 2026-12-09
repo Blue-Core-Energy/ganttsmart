@@ -34,14 +34,16 @@ import {
 } from '@/utils/dependencyArrows';
 import { BAR_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
 import { wouldCreateDependencyCycle } from '@/utils/dependencies';
-import { buildNonWorkSpans, formatDayOffRange } from '@/utils/daysOff';
+import { buildNonWorkSpans } from '@/utils/daysOff';
 import {
   buildCollapsedProjectHiddenInto,
   buildProjectGroups,
   buildUnscheduledProjectGroups,
   projectBarId,
 } from '@/utils/projectGroups';
+import { timelineGridBackgroundStyle } from '@/utils/timelineGrid';
 import { taskToRow } from '@/utils/workspaceTree';
+import { useDragGesture } from '@/hooks/useDragGesture';
 import {
   anchorDayOffset,
   anchoredScrollLeft,
@@ -81,6 +83,7 @@ import { openDetailPanel } from './detailPanelStore';
 import GanttRow from './GanttRow';
 import InfoTooltip from './InfoTooltip';
 import { openMilestonePanel } from './milestonePanelStore';
+import NonWorkSpanOverlays from './NonWorkSpanOverlays';
 import SingleDatePicker from './SingleDatePicker';
 
 interface Props {
@@ -92,7 +95,7 @@ interface Props {
   onRetry?: () => void;
   dayWidth: number;
   timeScale?: TimeScale;
-  /** Omit to render the timeline at a fixed zoom — e.g. exports and tests */
+  /** Omit to render the timeline at a fixed zoom — e.g. tests */
   onDayWidthChange?: (next: (current: number) => number) => void;
   onReschedule: (taskUuid: string, newDueDate: string) => Promise<unknown>;
   allKnownTasks?: Task[];
@@ -185,51 +188,26 @@ function ResizeHandle({
   onResizeCancel: () => void;
   onStepResize: (delta: number) => void;
 }) {
-  const cleanupRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => () => cleanupRef.current?.(), []);
+  const startResizeGesture = useDragGesture();
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      cleanupRef.current?.();
       const startX = e.clientX;
-      const prevCursor = document.body.style.cursor;
-      document.body.style.cursor = 'col-resize';
       onResizeStart();
 
-      const cleanup = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = prevCursor;
-        cleanupRef.current = null;
-      };
-
-      const onMove = (ev: MouseEvent) => {
-        onResize(col, ev.clientX - startX);
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanup();
-          onResizeCancel();
-        }
-      };
-
-      const onUp = () => {
-        cleanup();
-        onResizeEnd();
-      };
-
-      cleanupRef.current = cleanup;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
+      startResizeGesture({
+        cursor: 'col-resize',
+        onMove: (ev) => {
+          onResize(col, ev.clientX - startX);
+        },
+        onCancel: onResizeCancel,
+        onEnd: () => {
+          onResizeEnd();
+        },
+      });
     },
-    [col, onResizeStart, onResize, onResizeEnd, onResizeCancel],
+    [col, onResizeStart, onResize, onResizeEnd, onResizeCancel, startResizeGesture],
   );
 
   const handleKeyDown = useCallback(
@@ -264,34 +242,6 @@ function ResizeHandle({
       <div className="absolute right-0 top-0 bottom-0 w-px bg-border-primary group-hover:bg-accent group-focus-visible:bg-accent transition-colors" />
     </div>
   );
-}
-
-function timelineGridBackgroundStyle(
-  chartStart: Date,
-  dayWidth: number,
-  timeScale: TimeScale,
-): React.CSSProperties | undefined {
-  if (timeScale === 'day') {
-    const satOffset = (6 - chartStart.getDay() + 7) % 7;
-    const lineStart = Math.max(dayWidth - 1, 0);
-    return {
-      backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${String(lineStart)}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${String(lineStart)}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${String(dayWidth)}px), repeating-linear-gradient(to right, color-mix(in srgb, var(--color-bg-hover) 30%, transparent) 0, color-mix(in srgb, var(--color-bg-hover) 30%, transparent) ${String(2 * dayWidth)}px, transparent ${String(2 * dayWidth)}px, transparent ${String(7 * dayWidth)}px)`,
-      backgroundSize: `${String(dayWidth)}px 100%, ${String(7 * dayWidth)}px 100%`,
-      backgroundPosition: `0 0, ${String(satOffset * dayWidth)}px 0`,
-    };
-  }
-  if (timeScale === 'week') {
-    const weekPx = 7 * dayWidth;
-    const lineStart = Math.max(weekPx - 1, 0);
-    const daysToMonday = (1 - chartStart.getDay() + 7) % 7;
-    const shift = daysToMonday === 0 ? 0 : daysToMonday * dayWidth - weekPx;
-    return {
-      backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${String(lineStart)}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${String(lineStart)}px, color-mix(in srgb, var(--color-border-primary) 30%, transparent) ${String(weekPx)}px)`,
-      backgroundSize: `${String(weekPx)}px 100%`,
-      backgroundPosition: `${String(shift)}px 0`,
-    };
-  }
-  return undefined;
 }
 
 const EMPTY_TASKS: Task[] = [];
@@ -473,9 +423,7 @@ export default function GanttChart({
   // Milestone drag — live pixel offset for the diamond, committed on mouseup
   const [milestoneDrag, setMilestoneDrag] = useState<{ id: string; delta: number } | null>(null);
   const milestoneDragRef = useRef<{ id: string; startX: number; didDrag: boolean } | null>(null);
-  const milestoneDragCleanupRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => () => milestoneDragCleanupRef.current?.(), []);
+  const startMilestoneGesture = useDragGesture();
 
   // Header height drives where the pinned milestone row sits under the sticky header
   // (the header is sticky and its height varies with the time scale).
@@ -493,7 +441,7 @@ export default function GanttChart({
   const connectionPathRef = useRef<SVGPathElement>(null);
   const connectionHeadRef = useRef<SVGPathElement>(null);
   const connectingSourcePos = useRef<{ x: number; y: number } | null>(null);
-  const connectCleanupRef = useRef<(() => void) | null>(null);
+  const startConnectGesture = useDragGesture();
   const knownTasksListRef = useRef<Task[]>(tasks);
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectTarget, setConnectTarget] = useState<{ id: string; isCycle: boolean } | null>(null);
@@ -503,12 +451,113 @@ export default function GanttChart({
       const container = innerRef.current;
       if (!container) return;
 
-      connectCleanupRef.current?.();
-
       // Find exact source bar in the clicked row first (disambiguates shared projects under multiple initiatives)
       const rowBar = (e.currentTarget as Element | null)?.closest('.group\\/bar')?.querySelector('[data-task-bar]');
       const bar = (rowBar ?? container.querySelector(`[data-task-bar="${taskId}"]`)) as HTMLElement | null;
       if (!bar) return;
+
+      let lastTarget: { id: string; isCycle: boolean } | null = null;
+      const targetSelector = '[data-task-bar]:not([data-project-summary-bar]):not([data-non-issue-bar])';
+
+      const resetConnectVisuals = () => {
+        lastTarget = null;
+        setConnectTarget(null);
+
+        const svgEl = connectionSvgRef.current;
+        if (svgEl) svgEl.style.display = 'none';
+        const pathEl = connectionPathRef.current;
+        if (pathEl) {
+          pathEl.removeAttribute('d');
+          pathEl.removeAttribute('data-connect-cycle');
+          pathEl.style.stroke = 'var(--color-accent)';
+        }
+        const headEl = connectionHeadRef.current;
+        if (headEl) {
+          headEl.removeAttribute('d');
+          headEl.style.fill = 'var(--color-accent)';
+        }
+
+        connectingSourcePos.current = null;
+        setIsConnecting(false);
+      };
+
+      // Clean up any abandoned prior connect gesture before initializing the new drag's state/DOM.
+      startConnectGesture({
+        cursor: 'crosshair',
+        onCleanup: resetConnectVisuals,
+        onMove: (ev) => {
+          const src = connectingSourcePos.current;
+          const path = connectionPathRef.current;
+          const head = connectionHeadRef.current;
+          if (!src || !path || !head) return;
+
+          const rect = container.getBoundingClientRect();
+          const mx = ev.clientX - rect.left;
+          const my = ev.clientY - rect.top;
+
+          // Detect valid target bar under cursor
+          const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+          const targetBar = el?.closest(targetSelector) as HTMLElement | null;
+          const candidateId = targetBar?.getAttribute('data-task-bar') ?? null;
+          const nextBar = targetBar && candidateId && candidateId !== taskId ? targetBar : null;
+          const nextId = nextBar ? candidateId : null;
+
+          let endX = mx;
+          let endY = my;
+          if (nextBar) {
+            const targetRect = nextBar.getBoundingClientRect();
+            endX = (direction === 'blocks' ? targetRect.left : targetRect.right) - rect.left;
+            endY = targetRect.top + targetRect.height / 2 - rect.top;
+          }
+
+          const isCycle = nextId
+            ? wouldCreateDependencyCycle(
+                knownTasksListRef.current,
+                direction === 'blocks' ? taskId : nextId,
+                direction === 'blocks' ? nextId : taskId,
+              )
+            : false;
+
+          if (nextId !== (lastTarget?.id ?? null) || isCycle !== (lastTarget?.isCycle ?? false)) {
+            lastTarget = nextId ? { id: nextId, isCycle } : null;
+            setConnectTarget(lastTarget);
+          }
+
+          const endpoints =
+            direction === 'blocks'
+              ? { fromX: src.x, fromY: src.y, toX: endX, toY: endY }
+              : { fromX: endX, fromY: endY, toX: src.x, toY: src.y };
+          const rawPath = buildArrowPath(endpoints);
+          const { stemPath, headPath } = buildArrowGeometry(
+            rawPath,
+            direction === 'blocks' && !nextBar ? endpoints.toX + 3 : endpoints.toX,
+            endpoints.toY,
+          );
+
+          const color = isCycle ? 'var(--color-urgent)' : 'var(--color-accent)';
+          path.setAttribute('d', stemPath);
+          path.style.stroke = color;
+          if (isCycle) path.setAttribute('data-connect-cycle', 'true');
+          else path.removeAttribute('data-connect-cycle');
+
+          head.setAttribute('d', headPath);
+          head.style.fill = color;
+        },
+        onEnd: (ev) => {
+          // Check if dropped on a valid target
+          const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+          const targetBar = el?.closest(targetSelector) as HTMLElement | null;
+          const targetId = targetBar?.getAttribute('data-task-bar');
+
+          if (targetId && targetId !== taskId) {
+            if (direction === 'blocks') {
+              void onCreateRelation(taskId, targetId);
+            } else {
+              void onCreateRelation(targetId, taskId);
+            }
+          }
+        },
+      });
 
       setIsConnecting(true);
 
@@ -529,139 +578,9 @@ export default function GanttChart({
         svg.setAttribute('width', String(computedWidth));
         svg.setAttribute('height', String(computedHeight));
       }
-
-      document.body.style.cursor = 'crosshair';
-
-      let lastTarget: { id: string; isCycle: boolean } | null = null;
-      const targetSelector = '[data-task-bar]:not([data-project-summary-bar]):not([data-non-issue-bar])';
-
-      const cleanupDrag = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = '';
-
-        lastTarget = null;
-        setConnectTarget(null);
-
-        const svgEl = connectionSvgRef.current;
-        if (svgEl) svgEl.style.display = 'none';
-        const pathEl = connectionPathRef.current;
-        if (pathEl) {
-          pathEl.removeAttribute('d');
-          pathEl.removeAttribute('data-connect-cycle');
-          pathEl.style.stroke = 'var(--color-accent)';
-        }
-        const headEl = connectionHeadRef.current;
-        if (headEl) {
-          headEl.removeAttribute('d');
-          headEl.style.fill = 'var(--color-accent)';
-        }
-
-        connectingSourcePos.current = null;
-        setIsConnecting(false);
-        connectCleanupRef.current = null;
-      };
-
-      const onMove = (ev: MouseEvent) => {
-        const src = connectingSourcePos.current;
-        const path = connectionPathRef.current;
-        const head = connectionHeadRef.current;
-        if (!src || !path || !head) return;
-
-        const rect = container.getBoundingClientRect();
-        const mx = ev.clientX - rect.left;
-        const my = ev.clientY - rect.top;
-
-        // Detect valid target bar under cursor
-        const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-        const targetBar = el?.closest(targetSelector) as HTMLElement | null;
-        const candidateId = targetBar?.getAttribute('data-task-bar') ?? null;
-        const nextBar = targetBar && candidateId && candidateId !== taskId ? targetBar : null;
-        const nextId = nextBar ? candidateId : null;
-
-        let endX = mx;
-        let endY = my;
-        if (nextBar) {
-          const targetRect = nextBar.getBoundingClientRect();
-          endX = (direction === 'blocks' ? targetRect.left : targetRect.right) - rect.left;
-          endY = targetRect.top + targetRect.height / 2 - rect.top;
-        }
-
-        const isCycle = nextId
-          ? wouldCreateDependencyCycle(
-              knownTasksListRef.current,
-              direction === 'blocks' ? taskId : nextId,
-              direction === 'blocks' ? nextId : taskId,
-            )
-          : false;
-
-        if (nextId !== (lastTarget?.id ?? null) || isCycle !== (lastTarget?.isCycle ?? false)) {
-          lastTarget = nextId ? { id: nextId, isCycle } : null;
-          setConnectTarget(lastTarget);
-        }
-
-        const endpoints =
-          direction === 'blocks'
-            ? { fromX: src.x, fromY: src.y, toX: endX, toY: endY }
-            : { fromX: endX, fromY: endY, toX: src.x, toY: src.y };
-        const rawPath = buildArrowPath(endpoints);
-        const { stemPath, headPath } = buildArrowGeometry(
-          rawPath,
-          direction === 'blocks' && !nextBar ? endpoints.toX + 3 : endpoints.toX,
-          endpoints.toY,
-        );
-
-        const color = isCycle ? 'var(--color-urgent)' : 'var(--color-accent)';
-        path.setAttribute('d', stemPath);
-        path.style.stroke = color;
-        if (isCycle) path.setAttribute('data-connect-cycle', 'true');
-        else path.removeAttribute('data-connect-cycle');
-
-        head.setAttribute('d', headPath);
-        head.style.fill = color;
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanupDrag();
-        }
-      };
-
-      const onUp = (ev: MouseEvent) => {
-        cleanupDrag();
-
-        // Check if dropped on a valid target
-        const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-        const targetBar = el?.closest(targetSelector) as HTMLElement | null;
-        const targetId = targetBar?.getAttribute('data-task-bar');
-
-        if (targetId && targetId !== taskId) {
-          if (direction === 'blocks') {
-            void onCreateRelation(taskId, targetId);
-          } else {
-            void onCreateRelation(targetId, taskId);
-          }
-        }
-      };
-
-      connectCleanupRef.current = cleanupDrag;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
     },
-    [onCreateRelation],
+    [onCreateRelation, startConnectGesture],
   );
-
-  // Clean up connection state on unmount
-  useEffect(() => {
-    return () => {
-      connectCleanupRef.current?.();
-      document.body.style.cursor = '';
-    };
-  }, []);
 
   // Measure the header so the pinned milestone row sits directly below it. A callback ref
   // (not an effect) because the table mounts after the loading/error early returns.
@@ -1361,91 +1280,71 @@ export default function GanttChart({
         return;
       }
 
-      milestoneDragCleanupRef.current?.();
       milestoneDragRef.current = { id: milestone.id, startX: e.clientX, didDrag: false };
       setMilestoneDrag({ id: milestone.id, delta: 0 });
-      const prevCursor = document.body.style.cursor;
-      document.body.style.cursor = 'col-resize';
 
       let rafId: number | null = null;
       let lastFlush = 0;
 
-      const cleanup = () => {
-        if (rafId !== null) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        window.removeEventListener('keydown', onKeyDown, true);
-        document.body.style.cursor = prevCursor;
-        milestoneDragCleanupRef.current = null;
-      };
-
-      const onMove = (ev: MouseEvent) => {
-        const ref = milestoneDragRef.current;
-        if (!ref) return;
-        const delta = ev.clientX - ref.startX;
-        if (Math.abs(delta) > 3) ref.didDrag = true;
-        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        if (lastFlush === 0 || now - lastFlush >= 16) {
-          lastFlush = now;
+      startMilestoneGesture({
+        cursor: 'col-resize',
+        onCleanup: () => {
           if (rafId !== null) {
             cancelAnimationFrame(rafId);
             rafId = null;
           }
-          setMilestoneDrag({ id: ref.id, delta });
-        } else if (rafId === null) {
-          const pendingDelta = delta;
-          rafId = requestAnimationFrame(() => {
-            rafId = null;
-            lastFlush = typeof performance !== 'undefined' ? performance.now() : Date.now();
-            const active = milestoneDragRef.current;
-            if (active) setMilestoneDrag({ id: active.id, delta: pendingDelta });
-          });
-        }
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cleanup();
+        },
+        onMove: (ev) => {
+          const ref = milestoneDragRef.current;
+          if (!ref) return;
+          const delta = ev.clientX - ref.startX;
+          if (Math.abs(delta) > 3) ref.didDrag = true;
+          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          if (lastFlush === 0 || now - lastFlush >= 16) {
+            lastFlush = now;
+            if (rafId !== null) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            setMilestoneDrag({ id: ref.id, delta });
+          } else if (rafId === null) {
+            const pendingDelta = delta;
+            rafId = requestAnimationFrame(() => {
+              rafId = null;
+              lastFlush = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              const active = milestoneDragRef.current;
+              if (active) setMilestoneDrag({ id: active.id, delta: pendingDelta });
+            });
+          }
+        },
+        onCancel: () => {
           milestoneDragRef.current = null;
           setMilestoneDrag(null);
-        }
-      };
+        },
+        onEnd: (ev) => {
+          const ref = milestoneDragRef.current;
+          milestoneDragRef.current = null;
+          setMilestoneDrag(null);
+          if (!ref) return;
 
-      const onUp = (ev: MouseEvent) => {
-        cleanup();
+          // No movement → treat as a click and open the drawer
+          if (!ref.didDrag) {
+            openMilestonePanel(milestone, issues, { isExternal });
+            return;
+          }
 
-        const ref = milestoneDragRef.current;
-        milestoneDragRef.current = null;
-        setMilestoneDrag(null);
-        if (!ref) return;
+          const days = Math.round((ev.clientX - ref.startX) / dayWidth);
+          const anchorDate = milestone.effectiveTargetDate;
+          if (days === 0 || !anchorDate) return;
 
-        // No movement → treat as a click and open the drawer
-        if (!ref.didDrag) {
-          openMilestonePanel(milestone, issues, { isExternal });
-          return;
-        }
-
-        const days = Math.round((ev.clientX - ref.startX) / dayWidth);
-        const anchorDate = milestone.effectiveTargetDate;
-        if (days === 0 || !anchorDate) return;
-
-        const nd = parseIsoLocal(anchorDate);
-        nd.setDate(nd.getDate() + days);
-        const iso = `${String(nd.getFullYear())}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
-        void onUpdateMilestoneDate(milestone.id, iso);
-      };
-
-      milestoneDragCleanupRef.current = cleanup;
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      window.addEventListener('keydown', onKeyDown, true);
+          const nd = parseIsoLocal(anchorDate);
+          nd.setDate(nd.getDate() + days);
+          const iso = `${String(nd.getFullYear())}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
+          void onUpdateMilestoneDate(milestone.id, iso);
+        },
+      });
     },
-    [dayWidth, onUpdateMilestoneDate],
+    [dayWidth, onUpdateMilestoneDate, startMilestoneGesture],
   );
 
   const handleMilestoneClick = useCallback((milestone: ClassifiedMilestone, isExternal = false) => {
@@ -1863,75 +1762,24 @@ export default function GanttChart({
                 : `${String(totalUnscheduledMilestones)} ${totalUnscheduledMilestones === 1 ? 'milestone has' : 'milestones have'} no target date yet.`}
             </p>
           </div>
-          {isUnscheduledGrouped ? (
-            <div className="space-y-6">
-              {unscheduledProjectGroups.map((group) => (
-                <div key={group.id} data-unscheduled-project-group={group.id} className="space-y-3">
-                  <div className="text-xs font-semibold text-text-primary border-b border-border-primary pb-1">
-                    {group.name}
-                  </div>
-                  {group.unscheduledTasks.length > 0 && (
-                    <div data-testid="unscheduled-issues-group">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
-                        Issues
-                      </div>
-                      <UnscheduledList
-                        tasks={group.unscheduledTasks}
-                        {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
-                        {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
-                        expanded
-                      />
-                    </div>
-                  )}
-                  {group.unscheduledMilestones.length > 0 && (
-                    <div data-testid="unscheduled-milestones-group">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
-                        Milestones
-                      </div>
-                      <UnscheduledMilestoneList
-                        milestones={group.unscheduledMilestones}
-                        {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
-                        isExternal={!group.isPrimary}
-                        expanded
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {totalUnscheduledTasks > 0 && (
-                <div data-testid="unscheduled-issues-group">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
-                    {isProjectScope ? 'Issues' : 'Items'}
-                  </div>
-                  <UnscheduledList
-                    tasks={extraExternalUnscheduledTasks}
-                    rows={unifiedUnscheduledRows}
-                    {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
-                    onRescheduleRow={onRescheduleRow}
-                    {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
-                    allowExternalEdits={allowExternalEdits}
-                    expanded
-                  />
-                </div>
-              )}
-              {ungroupedUnscheduledMilestones.length > 0 && (
-                <div data-testid="unscheduled-milestones-group">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
-                    Milestones
-                  </div>
-                  <UnscheduledMilestoneList
-                    milestones={ungroupedUnscheduledMilestones}
-                    {...(ungroupedMilestoneDateHandler ? { onUpdateMilestoneDate: ungroupedMilestoneDateHandler } : {})}
-                    isExternal={ungroupedIsExternalMilestone}
-                    expanded
-                  />
-                </div>
-              )}
-            </div>
-          )}
+          <UnscheduledSections
+            variant="panel"
+            isUnscheduledGrouped={isUnscheduledGrouped}
+            unscheduledProjectGroups={unscheduledProjectGroups}
+            isProjectScope={isProjectScope}
+            totalUnscheduledTasks={totalUnscheduledTasks}
+            extraExternalUnscheduledTasks={extraExternalUnscheduledTasks}
+            unifiedUnscheduledRows={unifiedUnscheduledRows}
+            ungroupedUnscheduledMilestones={ungroupedUnscheduledMilestones}
+            ungroupedIsExternalMilestone={ungroupedIsExternalMilestone}
+            allowExternalEdits={allowExternalEdits}
+            onReschedule={onReschedule}
+            {...(ungroupedTaskRescheduleHandler ? { ungroupedTaskRescheduleHandler } : {})}
+            onRescheduleRow={onRescheduleRow}
+            {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+            onUpdateMilestoneDate={onUpdateMilestoneDate}
+            {...(ungroupedMilestoneDateHandler ? { ungroupedMilestoneDateHandler } : {})}
+          />
         </div>
       </div>
     );
@@ -2090,6 +1938,174 @@ export default function GanttChart({
     );
   };
 
+  const renderProjectGroup = (group: (typeof projectGroups)[number], groupVisibleRows: GanttRowItem[]) => {
+    const isGroupCollapsed = collapsedProjects.has(group.id);
+    const groupMilestonesInRange = group.scheduledMilestones
+      .map((m) => {
+        const mDate = parseIsoLocal(m.effectiveTargetDate);
+        const dayOffset = daysBetween(chartStart, mDate);
+        return { ...m, dayOffset };
+      })
+      .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
+    const groupLanes = assignMilestoneLanes(groupMilestonesInRange, dayWidth, totalDays * dayWidth);
+
+    const summaryStart = group.summaryStart;
+    const summaryEnd = group.summaryEnd;
+    const summaryStartOffset = summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
+    const summaryEndOffset = summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
+    const summaryLeft = summaryStartOffset * dayWidth;
+    const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
+
+    return (
+      <Fragment key={group.id}>
+        <tr
+          data-project-group={group.id}
+          data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
+          role="row"
+          tabIndex={0}
+          aria-label={`${group.name}, ${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+            } else if (e.key === 'Enter' || e.key === ' ') {
+              if ((e.target as HTMLElement).closest('button')) return;
+              e.preventDefault();
+              toggleProjectCollapsed(group.id);
+            }
+          }}
+          className="bg-bg-header/70 hover:bg-bg-hover/40 transition-colors"
+        >
+          {visibleColumns.map((key, i) => {
+            const stickyLeft = stickyColumnInfo.offsets[key];
+            const isSticky = stickyLeft !== undefined;
+            const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
+            const isFirstCol = i === 0;
+            return (
+              <td
+                key={key}
+                data-column-key={key}
+                data-frozen={isSticky ? 'true' : undefined}
+                className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
+                  key === 'task' ? 'px-[18px]' : 'px-3'
+                } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
+                  isFirstCol ? 'border-l-2 border-l-transparent' : ''
+                } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
+                style={{
+                  width: colWidths[key],
+                  minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
+                  maxWidth: colWidths[key],
+                  left: isSticky ? stickyLeft : undefined,
+                  height: MILESTONE_ROW_HEIGHT,
+                }}
+              >
+                {key === 'task' && (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      data-project-group-toggle={group.id}
+                      aria-expanded={!isGroupCollapsed}
+                      aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleProjectCollapsed(group.id);
+                      }}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="transition-transform duration-150"
+                        style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
+                      >
+                        <polyline points="9 18 15 12 9 6" />
+                      </svg>
+                    </button>
+                    <span className="text-[12px] font-semibold text-text-primary truncate">{group.name}</span>
+                    <span
+                      data-project-group-count={group.id}
+                      className="text-[10.5px] font-mono tabular-nums text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5 shrink-0"
+                    >
+                      {group.tasks.length}
+                    </span>
+                  </div>
+                )}
+              </td>
+            );
+          })}
+          <td
+            className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40"
+            style={{ height: MILESTONE_ROW_HEIGHT }}
+          >
+            <div className="relative h-full" style={{ width: totalDays * dayWidth }}>
+              <div
+                data-timeline-background
+                className="absolute inset-0 cursor-grab"
+                style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
+              />
+              <NonWorkSpanOverlays
+                spans={companyNonWorkSpans}
+                {...(daysOff ? { daysOff } : {})}
+                dayWidth={dayWidth}
+                pointerEventsNone
+              />
+              {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
+                <div
+                  data-today-cell="true"
+                  className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
+                  style={{ left: todayOffset * dayWidth, width: dayWidth }}
+                />
+              )}
+              {showTodayLine && (
+                <div
+                  data-today-line
+                  className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
+                  style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
+                />
+              )}
+              {summaryStart && summaryEnd && (
+                <div
+                  role="presentation"
+                  data-task-bar={projectBarId(group.id)}
+                  data-project-summary-bar={group.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleProjectCollapsed(group.id);
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
+                  className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
+                  style={{ left: summaryLeft, width: summaryWidth }}
+                />
+              )}
+              {renderMilestoneDiamonds(
+                groupMilestonesInRange,
+                groupLanes,
+                group.isPrimary || allowExternalEdits,
+                !group.isPrimary,
+              )}
+            </div>
+          </td>
+        </tr>
+        {groupVisibleRows.map(renderUnifiedRow)}
+      </Fragment>
+    );
+  };
+
   const thBase =
     'h-[52px] text-[11px] font-bold uppercase tracking-[0.07em] text-text-muted text-left border-b-2 border-border-primary bg-bg-header relative select-none border-r border-border-primary';
 
@@ -2184,71 +2200,24 @@ export default function GanttChart({
               data-testid="unscheduled-list-container"
               className="px-4 pb-4 max-h-[240px] overflow-y-auto space-y-3"
             >
-              {isUnscheduledGrouped ? (
-                unscheduledProjectGroups.map((group) => (
-                  <div key={group.id} data-unscheduled-project-group={group.id} className="space-y-2">
-                    <div className="text-xs font-semibold text-text-primary border-b border-border-primary/60 pb-1">
-                      {group.name}
-                    </div>
-                    {group.unscheduledTasks.length > 0 && (
-                      <div data-testid="unscheduled-issues-group">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                          Issues
-                        </div>
-                        <UnscheduledList
-                          tasks={group.unscheduledTasks}
-                          {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
-                          {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
-                        />
-                      </div>
-                    )}
-                    {group.unscheduledMilestones.length > 0 && (
-                      <div data-testid="unscheduled-milestones-group">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                          Milestones
-                        </div>
-                        <UnscheduledMilestoneList
-                          milestones={group.unscheduledMilestones}
-                          {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
-                          isExternal={!group.isPrimary}
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <>
-                  {totalUnscheduledTasks > 0 && (
-                    <div data-testid="unscheduled-issues-group">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                        {isProjectScope ? 'Issues' : 'Items'}
-                      </div>
-                      <UnscheduledList
-                        tasks={extraExternalUnscheduledTasks}
-                        rows={unifiedUnscheduledRows}
-                        {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
-                        onRescheduleRow={onRescheduleRow}
-                        {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
-                        allowExternalEdits={allowExternalEdits}
-                      />
-                    </div>
-                  )}
-                  {ungroupedUnscheduledMilestones.length > 0 && (
-                    <div data-testid="unscheduled-milestones-group">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                        Milestones
-                      </div>
-                      <UnscheduledMilestoneList
-                        milestones={ungroupedUnscheduledMilestones}
-                        {...(ungroupedMilestoneDateHandler
-                          ? { onUpdateMilestoneDate: ungroupedMilestoneDateHandler }
-                          : {})}
-                        isExternal={ungroupedIsExternalMilestone}
-                      />
-                    </div>
-                  )}
-                </>
-              )}
+              <UnscheduledSections
+                variant="drawer"
+                isUnscheduledGrouped={isUnscheduledGrouped}
+                unscheduledProjectGroups={unscheduledProjectGroups}
+                isProjectScope={isProjectScope}
+                totalUnscheduledTasks={totalUnscheduledTasks}
+                extraExternalUnscheduledTasks={extraExternalUnscheduledTasks}
+                unifiedUnscheduledRows={unifiedUnscheduledRows}
+                ungroupedUnscheduledMilestones={ungroupedUnscheduledMilestones}
+                ungroupedIsExternalMilestone={ungroupedIsExternalMilestone}
+                allowExternalEdits={allowExternalEdits}
+                onReschedule={onReschedule}
+                {...(ungroupedTaskRescheduleHandler ? { ungroupedTaskRescheduleHandler } : {})}
+                onRescheduleRow={onRescheduleRow}
+                {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+                onUpdateMilestoneDate={onUpdateMilestoneDate}
+                {...(ungroupedMilestoneDateHandler ? { ungroupedMilestoneDateHandler } : {})}
+              />
             </div>
           )}
         </div>
@@ -2508,183 +2477,10 @@ export default function GanttChart({
                 {projectGroups
                   .filter((g) => !g.isPrimary && g.tasks.some((t) => t.isExternal))
                   .map((group) => {
-                    const isGroupCollapsed = collapsedProjects.has(group.id);
-                    const groupMilestonesInRange = group.scheduledMilestones
-                      .map((m) => {
-                        const mDate = parseIsoLocal(m.effectiveTargetDate);
-                        const dayOffset = daysBetween(chartStart, mDate);
-                        return { ...m, dayOffset };
-                      })
-                      .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
-                    const groupLanes = assignMilestoneLanes(groupMilestonesInRange, dayWidth, totalDays * dayWidth);
-                    const groupVisibleRows = isGroupCollapsed
+                    const groupVisibleRows = collapsedProjects.has(group.id)
                       ? []
                       : group.tasks.filter((t) => t.isExternal).map((t) => taskToRow(t, t.id, 0, 0, false, false));
-                    const summaryStart = group.summaryStart;
-                    const summaryEnd = group.summaryEnd;
-                    const summaryStartOffset =
-                      summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
-                    const summaryEndOffset =
-                      summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
-                    const summaryLeft = summaryStartOffset * dayWidth;
-                    const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
-
-                    return (
-                      <Fragment key={group.id}>
-                        <tr
-                          data-project-group={group.id}
-                          data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
-                          role="row"
-                          tabIndex={0}
-                          aria-label={`${group.name}, ${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
-                          onKeyDown={(e) => {
-                            if (e.key === 'ArrowDown') {
-                              e.preventDefault();
-                              (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-                            } else if (e.key === 'ArrowUp') {
-                              e.preventDefault();
-                              (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-                            } else if (e.key === 'Enter' || e.key === ' ') {
-                              if ((e.target as HTMLElement).closest('button')) return;
-                              e.preventDefault();
-                              toggleProjectCollapsed(group.id);
-                            }
-                          }}
-                          className="bg-bg-header/70 hover:bg-bg-hover/40 transition-colors"
-                        >
-                          {visibleColumns.map((key, i) => {
-                            const stickyLeft = stickyColumnInfo.offsets[key];
-                            const isSticky = stickyLeft !== undefined;
-                            const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
-                            const isFirstCol = i === 0;
-                            return (
-                              <td
-                                key={key}
-                                data-column-key={key}
-                                data-frozen={isSticky ? 'true' : undefined}
-                                className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
-                                  key === 'task' ? 'px-[18px]' : 'px-3'
-                                } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
-                                  isFirstCol ? 'border-l-2 border-l-transparent' : ''
-                                } ${
-                                  isLastFrozen
-                                    ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]'
-                                    : ''
-                                }`}
-                                style={{
-                                  width: colWidths[key],
-                                  minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
-                                  maxWidth: colWidths[key],
-                                  left: isSticky ? stickyLeft : undefined,
-                                  height: MILESTONE_ROW_HEIGHT,
-                                }}
-                              >
-                                {key === 'task' && (
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <button
-                                      type="button"
-                                      data-project-group-toggle={group.id}
-                                      aria-expanded={!isGroupCollapsed}
-                                      aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        toggleProjectCollapsed(group.id);
-                                      }}
-                                      onMouseDown={(e) => {
-                                        e.stopPropagation();
-                                      }}
-                                      className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                                    >
-                                      <svg
-                                        width="12"
-                                        height="12"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        className="transition-transform duration-150"
-                                        style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
-                                      >
-                                        <polyline points="9 18 15 12 9 6" />
-                                      </svg>
-                                    </button>
-                                    <span className="text-[12px] font-semibold text-text-primary truncate">
-                                      {group.name}
-                                    </span>
-                                    <span
-                                      data-project-group-count={group.id}
-                                      className="text-[10.5px] font-mono tabular-nums text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5 shrink-0"
-                                    >
-                                      {group.tasks.length}
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-                            );
-                          })}
-                          <td
-                            className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40"
-                            style={{ height: MILESTONE_ROW_HEIGHT }}
-                          >
-                            <div className="relative h-full" style={{ width: totalDays * dayWidth }}>
-                              <div
-                                data-timeline-background
-                                className="absolute inset-0 cursor-grab"
-                                style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
-                              />
-                              {companyNonWorkSpans.map((span) => {
-                                const entry = daysOff?.find((e) => e.id === span.id);
-                                return (
-                                  <div
-                                    key={span.id}
-                                    data-day-off={span.label}
-                                    data-day-off-scope={span.scope}
-                                    className={`absolute top-0 bottom-0 pointer-events-none ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
-                                    style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
-                                    title={entry ? `${span.label} · ${formatDayOffRange(entry)}` : span.label}
-                                  />
-                                );
-                              })}
-                              {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
-                                <div
-                                  data-today-cell="true"
-                                  className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                                  style={{ left: todayOffset * dayWidth, width: dayWidth }}
-                                />
-                              )}
-                              {showTodayLine && (
-                                <div
-                                  data-today-line
-                                  className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                                  style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
-                                />
-                              )}
-                              {summaryStart && summaryEnd && (
-                                <div
-                                  role="presentation"
-                                  data-task-bar={projectBarId(group.id)}
-                                  data-project-summary-bar={group.id}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleProjectCollapsed(group.id);
-                                  }}
-                                  onMouseDown={(e) => {
-                                    e.stopPropagation();
-                                  }}
-                                  title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
-                                  className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
-                                  style={{ left: summaryLeft, width: summaryWidth }}
-                                />
-                              )}
-                              {renderMilestoneDiamonds(groupMilestonesInRange, groupLanes, allowExternalEdits, true)}
-                            </div>
-                          </td>
-                        </tr>
-                        {groupVisibleRows.map(renderUnifiedRow)}
-                      </Fragment>
-                    );
+                    return renderProjectGroup(group, groupVisibleRows);
                   })}
               </>
             ) : !isGroupedByProject ? (
@@ -2739,19 +2535,12 @@ export default function GanttChart({
                         className="absolute inset-0 cursor-grab"
                         style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
                       />
-                      {companyNonWorkSpans.map((span) => {
-                        const entry = daysOff?.find((e) => e.id === span.id);
-                        return (
-                          <div
-                            key={span.id}
-                            data-day-off={span.label}
-                            data-day-off-scope={span.scope}
-                            className={`absolute top-0 bottom-0 pointer-events-none ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
-                            style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
-                            title={entry ? `${span.label} · ${formatDayOffRange(entry)}` : span.label}
-                          />
-                        );
-                      })}
+                      <NonWorkSpanOverlays
+                        spans={companyNonWorkSpans}
+                        {...(daysOff ? { daysOff } : {})}
+                        dayWidth={dayWidth}
+                        pointerEventsNone
+                      />
                       {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
                         <div
                           data-today-cell="true"
@@ -2763,6 +2552,7 @@ export default function GanttChart({
                       {/* Today line marker */}
                       {showTodayLine && (
                         <div
+                          data-today-line
                           className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
                           style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
                         />
@@ -2778,193 +2568,9 @@ export default function GanttChart({
             ) : (
               projectGroups.map((group) => {
                 const isGroupCollapsed = collapsedProjects.has(group.id);
-                const groupMilestonesInRange = group.scheduledMilestones
-                  .map((m) => {
-                    const mDate = parseIsoLocal(m.effectiveTargetDate);
-                    const dayOffset = daysBetween(chartStart, mDate);
-                    return { ...m, dayOffset };
-                  })
-                  .filter((m) => m.dayOffset >= 0 && m.dayOffset < totalDays);
-                const groupLanes = assignMilestoneLanes(groupMilestonesInRange, dayWidth, totalDays * dayWidth);
                 const groupTaskUuids = new Set(group.tasks.map((t) => t.uuid));
                 const groupVisibleRows = isGroupCollapsed ? [] : unifiedRows.filter((r) => groupTaskUuids.has(r.uuid));
-
-                const summaryStart = group.summaryStart;
-                const summaryEnd = group.summaryEnd;
-                const summaryStartOffset =
-                  summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryStart)) : 0;
-                const summaryEndOffset =
-                  summaryStart && summaryEnd ? daysBetween(chartStart, parseIsoLocal(summaryEnd)) : 0;
-                const summaryLeft = summaryStartOffset * dayWidth;
-                const summaryWidth = Math.max((summaryEndOffset - summaryStartOffset + 1) * dayWidth, dayWidth);
-
-                return (
-                  <Fragment key={group.id}>
-                    <tr
-                      data-project-group={group.id}
-                      data-project-collapsed={isGroupCollapsed ? 'true' : undefined}
-                      role="row"
-                      tabIndex={0}
-                      aria-label={`${group.name}, ${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'}`}
-                      onKeyDown={(e) => {
-                        if (e.key === 'ArrowDown') {
-                          e.preventDefault();
-                          (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-                        } else if (e.key === 'ArrowUp') {
-                          e.preventDefault();
-                          (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-                        } else if (e.key === 'Enter' || e.key === ' ') {
-                          if ((e.target as HTMLElement).closest('button')) return;
-                          e.preventDefault();
-                          toggleProjectCollapsed(group.id);
-                        }
-                      }}
-                      className="bg-bg-header/70 hover:bg-bg-hover/40 transition-colors"
-                    >
-                      {visibleColumns.map((key, i) => {
-                        const stickyLeft = stickyColumnInfo.offsets[key];
-                        const isSticky = stickyLeft !== undefined;
-                        const isLastFrozen = key === stickyColumnInfo.lastFrozenKey;
-                        const isFirstCol = i === 0;
-
-                        return (
-                          <td
-                            key={key}
-                            data-column-key={key}
-                            data-frozen={isSticky ? 'true' : undefined}
-                            className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
-                              key === 'task' ? 'px-[18px]' : 'px-3'
-                            } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
-                              isFirstCol ? 'border-l-2 border-l-transparent' : ''
-                            } ${
-                              isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
-                            }`}
-                            style={{
-                              width: colWidths[key],
-                              minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
-                              maxWidth: colWidths[key],
-                              left: isSticky ? stickyLeft : undefined,
-                              height: MILESTONE_ROW_HEIGHT,
-                            }}
-                          >
-                            {key === 'task' && (
-                              <div className="flex items-center gap-2 min-w-0">
-                                <button
-                                  type="button"
-                                  data-project-group-toggle={group.id}
-                                  aria-expanded={!isGroupCollapsed}
-                                  aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.name} (${String(group.tasks.length)} ${group.tasks.length === 1 ? 'issue' : 'issues'})`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleProjectCollapsed(group.id);
-                                  }}
-                                  onMouseDown={(e) => {
-                                    e.stopPropagation();
-                                  }}
-                                  className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                                >
-                                  <svg
-                                    width="12"
-                                    height="12"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    className="transition-transform duration-150"
-                                    style={{ transform: isGroupCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
-                                  >
-                                    <polyline points="9 18 15 12 9 6" />
-                                  </svg>
-                                </button>
-                                <span className="text-[12px] font-semibold text-text-primary truncate">
-                                  {group.name}
-                                </span>
-                                <span
-                                  data-project-group-count={group.id}
-                                  className="text-[10.5px] font-mono tabular-nums text-text-muted bg-bg-hover rounded-[4px] px-1.5 py-0.5 shrink-0"
-                                >
-                                  {group.tasks.length}
-                                </span>
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                      <td
-                        className="p-0 relative border-b border-border-primary align-middle bg-bg-header/40"
-                        style={{ height: MILESTONE_ROW_HEIGHT }}
-                      >
-                        <div className="relative h-full" style={{ width: totalDays * dayWidth }}>
-                          {/* Background grid shared across rows */}
-                          <div
-                            data-timeline-background
-                            className="absolute inset-0 cursor-grab"
-                            style={timelineGridBackgroundStyle(chartStart, dayWidth, timeScale)}
-                          />
-                          {companyNonWorkSpans.map((span) => {
-                            const entry = daysOff?.find((e) => e.id === span.id);
-                            return (
-                              <div
-                                key={span.id}
-                                data-day-off={span.label}
-                                data-day-off-scope={span.scope}
-                                className={`absolute top-0 bottom-0 pointer-events-none ${span.scope === 'person' ? 'nonwork-person' : 'nonwork-company'}`}
-                                style={{ left: span.offset * dayWidth, width: span.days * dayWidth }}
-                                title={entry ? `${span.label} · ${formatDayOffRange(entry)}` : span.label}
-                              />
-                            );
-                          })}
-                          {timeScale === 'day' && todayOffset >= 0 && todayOffset < totalDays && (
-                            <div
-                              data-today-cell="true"
-                              className="absolute top-0 bottom-0 bg-accent/[0.08] pointer-events-none"
-                              style={{ left: todayOffset * dayWidth, width: dayWidth }}
-                            />
-                          )}
-
-                          {/* Today line marker */}
-                          {showTodayLine && (
-                            <div
-                              data-today-line
-                              className="absolute top-0 bottom-0 w-px bg-accent/50 pointer-events-none z-[1]"
-                              style={{ left: todayOffset * dayWidth + dayWidth / 2 }}
-                            />
-                          )}
-
-                          {/* Project summary span bar (also serves as collapsed arrow anchor) */}
-                          {summaryStart && summaryEnd && (
-                            <div
-                              role="presentation"
-                              data-task-bar={projectBarId(group.id)}
-                              data-project-summary-bar={group.id}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleProjectCollapsed(group.id);
-                              }}
-                              onMouseDown={(e) => {
-                                e.stopPropagation();
-                              }}
-                              title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
-                              className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
-                              style={{ left: summaryLeft, width: summaryWidth }}
-                            />
-                          )}
-
-                          {/* Project milestone diamonds */}
-                          {renderMilestoneDiamonds(
-                            groupMilestonesInRange,
-                            groupLanes,
-                            group.isPrimary || allowExternalEdits,
-                            !group.isPrimary,
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                    {groupVisibleRows.map(renderUnifiedRow)}
-                  </Fragment>
-                );
+                return renderProjectGroup(group, groupVisibleRows);
               })
             )}
           </tbody>
@@ -2997,7 +2603,6 @@ export default function GanttChart({
           timelineLeft={fixedColsWidth}
           contentWidth={fixedColsWidth + totalDays * dayWidth}
           contentHeight={arrowLayout.contentHeight}
-          dayWidth={dayWidth}
           fixedColsWidth={fixedColsWidth}
           activeBarDrag={activeBarDrag}
           selectedArrow={activeSelectedArrow}
@@ -3043,6 +2648,108 @@ export default function GanttChart({
       )}
     </div>
   );
+}
+
+/* Grouped/ungrouped Issues and Milestones inside either the empty-chart panel or the collapsible drawer. */
+function UnscheduledSections({
+  variant,
+  isUnscheduledGrouped,
+  unscheduledProjectGroups,
+  isProjectScope,
+  totalUnscheduledTasks,
+  extraExternalUnscheduledTasks,
+  unifiedUnscheduledRows,
+  ungroupedUnscheduledMilestones,
+  ungroupedIsExternalMilestone,
+  allowExternalEdits,
+  onReschedule,
+  ungroupedTaskRescheduleHandler,
+  onRescheduleRow,
+  onOpenRowDetail,
+  onUpdateMilestoneDate,
+  ungroupedMilestoneDateHandler,
+}: {
+  variant: 'panel' | 'drawer';
+  isUnscheduledGrouped: boolean;
+  unscheduledProjectGroups: ReturnType<typeof buildUnscheduledProjectGroups>;
+  isProjectScope: boolean;
+  totalUnscheduledTasks: number;
+  extraExternalUnscheduledTasks: Task[];
+  unifiedUnscheduledRows: GanttRowItem[];
+  ungroupedUnscheduledMilestones: Milestone[];
+  ungroupedIsExternalMilestone: boolean;
+  allowExternalEdits: boolean;
+  onReschedule: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  ungroupedTaskRescheduleHandler?: (taskUuid: string, newDueDate: string) => Promise<unknown>;
+  onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
+  onOpenRowDetail?: (row: GanttRowItem) => void;
+  onUpdateMilestoneDate: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+  ungroupedMilestoneDateHandler?: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
+}) {
+  const isPanel = variant === 'panel';
+  const headingClass = `text-[11px] font-semibold uppercase tracking-wider text-text-muted ${isPanel ? 'mb-2' : 'mb-1.5'}`;
+  const groupClass = isPanel ? 'space-y-3' : 'space-y-2';
+  const groupHeaderClass = `text-xs font-semibold text-text-primary border-b ${isPanel ? 'border-border-primary' : 'border-border-primary/60'} pb-1`;
+
+  const content = isUnscheduledGrouped ? (
+    unscheduledProjectGroups.map((group) => (
+      <div key={group.id} data-unscheduled-project-group={group.id} className={groupClass}>
+        <div className={groupHeaderClass}>{group.name}</div>
+        {group.unscheduledTasks.length > 0 && (
+          <div data-testid="unscheduled-issues-group">
+            <div className={headingClass}>Issues</div>
+            <UnscheduledList
+              tasks={group.unscheduledTasks}
+              {...(group.isPrimary || allowExternalEdits ? { onReschedule } : {})}
+              {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+              expanded={isPanel}
+            />
+          </div>
+        )}
+        {group.unscheduledMilestones.length > 0 && (
+          <div data-testid="unscheduled-milestones-group">
+            <div className={headingClass}>Milestones</div>
+            <UnscheduledMilestoneList
+              milestones={group.unscheduledMilestones}
+              {...(group.isPrimary || allowExternalEdits ? { onUpdateMilestoneDate } : {})}
+              isExternal={!group.isPrimary}
+              expanded={isPanel}
+            />
+          </div>
+        )}
+      </div>
+    ))
+  ) : (
+    <>
+      {totalUnscheduledTasks > 0 && (
+        <div data-testid="unscheduled-issues-group">
+          <div className={headingClass}>{isProjectScope ? 'Issues' : 'Items'}</div>
+          <UnscheduledList
+            tasks={extraExternalUnscheduledTasks}
+            rows={unifiedUnscheduledRows}
+            {...(ungroupedTaskRescheduleHandler ? { onReschedule: ungroupedTaskRescheduleHandler } : {})}
+            onRescheduleRow={onRescheduleRow}
+            {...(onOpenRowDetail ? { onOpenRowDetail } : {})}
+            allowExternalEdits={allowExternalEdits}
+            expanded={isPanel}
+          />
+        </div>
+      )}
+      {ungroupedUnscheduledMilestones.length > 0 && (
+        <div data-testid="unscheduled-milestones-group">
+          <div className={headingClass}>Milestones</div>
+          <UnscheduledMilestoneList
+            milestones={ungroupedUnscheduledMilestones}
+            {...(ungroupedMilestoneDateHandler ? { onUpdateMilestoneDate: ungroupedMilestoneDateHandler } : {})}
+            isExternal={ungroupedIsExternalMilestone}
+            expanded={isPanel}
+          />
+        </div>
+      )}
+    </>
+  );
+
+  return isPanel ? <div className="space-y-6">{content}</div> : <>{content}</>;
 }
 
 /* Inline list component for unscheduled tasks, projects, and initiatives. */
@@ -3361,16 +3068,22 @@ function UnscheduledMilestoneRow({
       </button>
       {onUpdateMilestoneDate ? (
         <div className="flex items-center gap-1.5 shrink-0">
-          <input
-            type="date"
-            aria-label={`Target date for ${milestone.name}`}
+          <SingleDatePicker
+            taskId={milestone.id}
+            kind="due"
+            cellAttr="none"
             value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-            }}
             disabled={busy}
-            className="bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs px-2 py-1 outline-none hover:border-border-secondary focus:border-accent disabled:opacity-50"
-          />
+            ariaLabel={`Target date for ${milestone.name}`}
+            popoverLabel={`Target date for ${milestone.name}`}
+            title={`Target date: ${date}`}
+            onChange={(iso) => {
+              setDate(iso);
+            }}
+            className="bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs font-mono tabular-nums px-2 py-1 outline-none hover:border-border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {date}
+          </SingleDatePicker>
           <button
             type="button"
             onClick={() => {

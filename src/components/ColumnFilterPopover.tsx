@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 import AnchoredPopover from '@/components/AnchoredPopover';
+import { DAY_PICKER_RANGE_CLASSNAMES } from '@/components/dayPickerClassNames';
 import LazyDayPicker from '@/components/LazyDayPicker';
 import StatusIcon from '@/components/StatusIcon';
 import type { Filters } from '@/types';
@@ -63,7 +64,6 @@ function handleListboxNavigation(e: React.KeyboardEvent, listboxEl: HTMLElement 
   return false;
 }
 
-const NAV_ROW_HEIGHT = 'h-7';
 const VIEWPORT_MARGIN = 8;
 
 function CheckIcon() {
@@ -645,29 +645,7 @@ function DateRangeFilterPopover({
         onSelect={setDraft}
         numberOfMonths={wideEnough ? 2 : 1}
         showOutsideDays
-        classNames={{
-          root: 'text-text-primary text-xs',
-          months: 'relative flex gap-4',
-          month_caption: `flex items-center justify-center ${NAV_ROW_HEIGHT} mb-2 text-sm font-semibold text-text-primary`,
-          nav: `absolute inset-x-0 top-0 z-10 flex items-center justify-between ${NAV_ROW_HEIGHT}`,
-          button_previous:
-            'p-1 rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
-          button_next:
-            'p-1 rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
-          weekdays: 'flex',
-          weekday: 'w-9 text-center text-[10px] font-medium text-text-muted py-1',
-          week: 'flex',
-          day: 'w-9 h-8 text-center text-xs',
-          day_button:
-            'w-full h-full rounded-[4px] hover:bg-accent/10 hover:text-accent transition-colors cursor-pointer',
-          selected: 'bg-accent text-white rounded-[4px] font-medium',
-          range_start: 'bg-accent text-white rounded-l-[4px] font-medium',
-          range_end: 'bg-accent text-white rounded-r-[4px] font-medium',
-          range_middle: 'bg-accent/15 text-accent',
-          today: 'font-bold text-accent',
-          outside: 'text-text-muted/40',
-          disabled: 'text-text-muted/30',
-        }}
+        classNames={DAY_PICKER_RANGE_CLASSNAMES}
       />
 
       <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-border-primary/60 text-xs">

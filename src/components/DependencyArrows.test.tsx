@@ -68,6 +68,22 @@ describe('DependencyArrows component', () => {
     vi.unstubAllGlobals();
   });
 
+  function makeBar(
+    id: string,
+    rect: { left: number; right: number; top: number; bottom: number },
+    rowKey = id,
+  ): BarRect {
+    return {
+      rowKey,
+      id,
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom,
+      centerY: (rect.top + rect.bottom) / 2,
+    };
+  }
+
   function setupTaskBar(
     id: string,
     rect: { left: number; right: number; top: number; bottom: number },
@@ -89,9 +105,11 @@ describe('DependencyArrows component', () => {
   }
 
   it('renders non-selected arrows inside one <g opacity="0.72"> with opaque strokes and no junction dots', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('B', { left: 100, right: 200, top: 90, bottom: 110 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('B', { left: 100, right: 200, top: 90, bottom: 110 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -100,7 +118,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     const bgGroup = container?.querySelector('g[data-arrow-group="background"]');
@@ -120,8 +140,10 @@ describe('DependencyArrows component', () => {
   });
 
   it('draws explicit <path> triangle arrowheads 3px short of toX with no <marker> elements', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -129,7 +151,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     const svg = container?.querySelector('svg');
@@ -156,8 +180,10 @@ describe('DependencyArrows component', () => {
   });
 
   it('tags transparent hit paths with data-export-hide and 8px desktop hit stroke', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -165,7 +191,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     const hitTarget = container?.querySelector('path[data-arrow-hit-target="A->T"]');
@@ -178,9 +206,11 @@ describe('DependencyArrows component', () => {
   });
 
   it('dims unrelated arrows to 0.15 group opacity when an arrow is selected', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('B', { left: 100, right: 200, top: 90, bottom: 110 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('B', { left: 100, right: 200, top: 90, bottom: 110 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -193,6 +223,7 @@ describe('DependencyArrows component', () => {
         <DependencyArrows
           edges={edges}
           containerRef={{ current: chartContainer }}
+          bars={bars}
           contentWidth={1000}
           selectedArrow={{ sourceId: 'B', targetId: 'T' }}
         />,
@@ -210,9 +241,11 @@ describe('DependencyArrows component', () => {
   });
 
   it('applies severity colors and dasharrays (violated > crossProject > normal)', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('B', { left: 100, right: 200, top: 90, bottom: 110 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('B', { left: 100, right: 200, top: 90, bottom: 110 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const crossEdges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: true },
@@ -222,7 +255,12 @@ describe('DependencyArrows component', () => {
     await act(async () => {
       await Promise.resolve();
       root?.render(
-        <DependencyArrows edges={crossEdges} containerRef={{ current: chartContainer }} contentWidth={1000} />,
+        <DependencyArrows
+          edges={crossEdges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          contentWidth={1000}
+        />,
       );
     });
 
@@ -239,6 +277,7 @@ describe('DependencyArrows component', () => {
         <DependencyArrows
           edges={crossEdges}
           containerRef={{ current: chartContainer }}
+          bars={bars}
           depViolations={depViolations}
           contentWidth={1000}
         />,
@@ -252,8 +291,10 @@ describe('DependencyArrows component', () => {
 
   it('uses theme-adaptive neutral colors for normal arrows and updates on html.light toggle', async () => {
     document.documentElement.classList.remove('light');
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('T', { left: 400, right: 500, top: 190, bottom: 210 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('T', { left: 400, right: 500, top: 190, bottom: 210 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -261,7 +302,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     const normalHead = container?.querySelector('path[data-arrow-head="A->T"]');
@@ -285,9 +328,13 @@ describe('DependencyArrows component', () => {
   it('highlights connected predecessor/successor arrows on bar hover and dims unrelated arrows', async () => {
     const barA = setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
     const barB = setupTaskBar('B', { left: 200, right: 300, top: 90, bottom: 110 });
-    setupTaskBar('C', { left: 400, right: 500, top: 140, bottom: 160 });
-    setupTaskBar('X', { left: 600, right: 700, top: 40, bottom: 60 });
-    setupTaskBar('Y', { left: 800, right: 900, top: 140, bottom: 160 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('B', { left: 200, right: 300, top: 90, bottom: 110 }),
+      makeBar('C', { left: 400, right: 500, top: 140, bottom: 160 }),
+      makeBar('X', { left: 600, right: 700, top: 40, bottom: 60 }),
+      makeBar('Y', { left: 800, right: 900, top: 140, bottom: 160 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'B', members: [{ sourceId: 'A', targetId: 'B' }], crossProject: false },
@@ -297,7 +344,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     expect(container?.querySelector('g[data-arrow-group="background"]')?.getAttribute('opacity')).toBe('0.72');
@@ -339,8 +388,10 @@ describe('DependencyArrows component', () => {
   });
 
   it('renders <title> tooltips including rolled-up count and conflict count', async () => {
-    setupTaskBar('P', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('Q', { left: 300, right: 400, top: 100, bottom: 120 });
+    const bars: BarRect[] = [
+      makeBar('P', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('Q', { left: 300, right: 400, top: 100, bottom: 120 }),
+    ];
 
     const edges: DependencyEdge[] = [
       {
@@ -362,6 +413,7 @@ describe('DependencyArrows component', () => {
         <DependencyArrows
           edges={edges}
           containerRef={{ current: chartContainer }}
+          bars={bars}
           depViolations={depViolations}
           contentWidth={1000}
         />,
@@ -373,8 +425,10 @@ describe('DependencyArrows component', () => {
   });
 
   it('adds role="button" and tabIndex={0}, selects on Enter/Space, and removes selected arrow on Delete/Backspace', async () => {
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('T', { left: 300, right: 400, top: 100, bottom: 120 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('T', { left: 300, right: 400, top: 100, bottom: 120 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -388,6 +442,7 @@ describe('DependencyArrows component', () => {
         <DependencyArrows
           edges={edges}
           containerRef={{ current: chartContainer }}
+          bars={bars}
           contentWidth={1000}
           selectedArrow={null}
           onSelectArrow={onSelectArrow}
@@ -417,6 +472,7 @@ describe('DependencyArrows component', () => {
         <DependencyArrows
           edges={edges}
           containerRef={{ current: chartContainer }}
+          bars={bars}
           contentWidth={1000}
           selectedArrow={{ sourceId: 'A', targetId: 'T' }}
           onSelectArrow={onSelectArrow}
@@ -518,11 +574,13 @@ describe('DependencyArrows component', () => {
     expect(draggedD.startsWith('M 800 100')).toBe(true);
   });
 
-  it('guards zero-size rects and disambiguates duplicate data-task-bar IDs in DOM fallback mode', async () => {
-    setupTaskBar('ZERO', { left: 0, right: 0, top: 0, bottom: 0 });
-    setupTaskBar('A', { left: 100, right: 200, top: 40, bottom: 60 }, 'init:1/proj:shared/A');
-    setupTaskBar('A', { left: 100, right: 200, top: 240, bottom: 260 }, 'init:2/proj:shared/A');
-    setupTaskBar('B', { left: 300, right: 400, top: 280, bottom: 300 }, 'init:2/proj:only2/B');
+  it('guards zero-size rects and disambiguates duplicate bar IDs', async () => {
+    const bars: BarRect[] = [
+      makeBar('ZERO', { left: 0, right: 0, top: 0, bottom: 0 }),
+      makeBar('A', { left: 100, right: 200, top: 40, bottom: 60 }, 'init:1/proj:shared/A'),
+      makeBar('A', { left: 100, right: 200, top: 240, bottom: 260 }, 'init:2/proj:shared/A'),
+      makeBar('B', { left: 300, right: 400, top: 280, bottom: 300 }, 'init:2/proj:only2/B'),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'ZERO', targetId: 'B', members: [{ sourceId: 'ZERO', targetId: 'B' }], crossProject: false },
@@ -531,7 +589,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     // ZERO rect skipped
@@ -579,8 +639,10 @@ describe('DependencyArrows component', () => {
       return queued.length;
     });
 
-    setupTaskBar('A', { left: 0, right: 100, top: 40, bottom: 60 });
-    setupTaskBar('T', { left: 300, right: 400, top: 100, bottom: 120 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('T', { left: 300, right: 400, top: 100, bottom: 120 }),
+    ];
 
     const edges: DependencyEdge[] = [
       { sourceId: 'A', targetId: 'T', members: [{ sourceId: 'A', targetId: 'T' }], crossProject: false },
@@ -588,7 +650,9 @@ describe('DependencyArrows component', () => {
 
     await act(async () => {
       await Promise.resolve();
-      root?.render(<DependencyArrows edges={edges} containerRef={{ current: chartContainer }} contentWidth={1000} />);
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
     });
 
     expect(queued).toHaveLength(0);

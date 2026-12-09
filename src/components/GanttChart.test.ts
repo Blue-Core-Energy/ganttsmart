@@ -2453,4 +2453,212 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('uses SingleDatePicker in UnscheduledMilestoneRow and keeps the unscheduled drawer open when clicking inside the portalled popover', async () => {
+    await import('react-day-picker');
+    const onUpdateMilestoneDate = vi.fn().mockResolvedValue(true);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const unscheduledMs: Milestone = {
+      id: 'ms-unsched-1',
+      name: 'Alpha Release',
+      targetDate: null,
+      sortOrder: 1,
+    };
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask()],
+              unscheduledTasks: [],
+              milestones: [unscheduledMs],
+              loading: false,
+              error: '',
+              dayWidth: 20,
+              onUpdateMilestoneDate,
+            }),
+          ),
+        );
+      });
+
+      const msCard = host.querySelector<HTMLElement>('[data-unscheduled-milestone="ms-unsched-1"]');
+      expect(msCard).not.toBeNull();
+      expect(msCard?.querySelector('input[type="date"]')).toBeNull();
+
+      const drawerToggle = host.querySelector<HTMLButtonElement>('[data-testid="unscheduled-section"] > button');
+      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
+
+      const dateTrigger = msCard?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Target date for Alpha Release"]',
+      );
+      expect(dateTrigger).not.toBeNull();
+
+      // Open SingleDatePicker popover (portalled to document.body)
+      await act(async () => {
+        dateTrigger?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        dateTrigger?.click();
+        await Promise.resolve();
+      });
+
+      const popover = document.body.querySelector<HTMLElement>(
+        '[data-popover="due-date"][data-popover-task="ms-unsched-1"]',
+      );
+      expect(popover).not.toBeNull();
+
+      // Clicking inside the portalled [data-popover] calendar must NOT close the unscheduled drawer
+      await act(async () => {
+        popover?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        popover?.click();
+        await Promise.resolve();
+      });
+      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
+      expect(host.querySelector('[data-testid="unscheduled-list-container"]')).not.toBeNull();
+
+      // Escape closes the popover while keeping the unscheduled drawer open
+      await act(async () => {
+        popover?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[data-popover="due-date"]')).toBeNull();
+      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
+
+      // Re-open, select a day inside the calendar, and click Schedule
+      await act(async () => {
+        dateTrigger?.click();
+        await Promise.resolve();
+      });
+      const reopened = document.body.querySelector<HTMLElement>(
+        '[data-popover="due-date"][data-popover-task="ms-unsched-1"]',
+      );
+      const dayButtons = reopened?.querySelectorAll<HTMLButtonElement>('td button[data-day], td[data-day] button');
+      const targetDayEl = reopened?.querySelector<HTMLElement>('td[data-day]:not([data-outside="true"])');
+      const targetIso = targetDayEl?.getAttribute('data-day');
+      const targetDayBtn = targetDayEl?.querySelector<HTMLButtonElement>('button') ?? dayButtons?.[10];
+      expect(targetDayBtn).not.toBeUndefined();
+      await act(async () => {
+        targetDayBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        targetDayBtn?.click();
+        await Promise.resolve();
+      });
+      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
+
+      const scheduleBtn = msCard?.querySelector<HTMLButtonElement>('button[aria-label="Schedule Alpha Release"]');
+      await act(async () => {
+        scheduleBtn?.click();
+        await Promise.resolve();
+      });
+      expect(onUpdateMilestoneDate).toHaveBeenCalledTimes(1);
+      if (targetIso) {
+        expect(onUpdateMilestoneDate).toHaveBeenCalledWith('ms-unsched-1', targetIso);
+      }
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('renders data-today-line on the pinned milestone row at week scale (B6)', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 10,
+          timeScale: 'week',
+        }),
+      ),
+    );
+
+    const msRowStart = html.indexOf('data-milestone-row');
+    const msRowEnd = html.indexOf('</tr>', msRowStart);
+    expect(msRowStart).toBeGreaterThan(-1);
+    expect(msRowEnd).toBeGreaterThan(msRowStart);
+    const msRowHtml = html.slice(msRowStart, msRowEnd);
+    expect(msRowHtml).toContain('data-today-line');
+  });
+
+  it('cleans up an orphaned connect drag before initializing a restarted connect drag', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    document.elementFromPoint = vi.fn(() => null);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-05-05', due: '2026-05-12' })],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 20,
+            }),
+          ),
+        );
+      });
+
+      const dot = host.querySelector<HTMLElement>('[data-connect-dot="blocks"]');
+      expect(dot).not.toBeNull();
+      if (!dot) return;
+
+      // Start first connect drag and abandon without mouseup
+      await act(async () => {
+        dot.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 50 }));
+        await Promise.resolve();
+      });
+
+      // Start a second connect drag while the first is still active
+      await act(async () => {
+        dot.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 110, clientY: 55 }));
+        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 220, clientY: 80 }));
+        await Promise.resolve();
+      });
+
+      const previewSvg = host.querySelector<SVGSVGElement>('svg[aria-hidden="true"]');
+      const paths = previewSvg ? Array.from(previewSvg.querySelectorAll('path')) : [];
+      expect(previewSvg?.style.display).not.toBe('none');
+      expect(paths[0]?.getAttribute('d')).toBeTruthy();
+
+      await act(async () => {
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 220, clientY: 80 }));
+        await Promise.resolve();
+      });
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
 });
