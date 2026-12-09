@@ -3,9 +3,9 @@ import { formatDayOffRange, type NonWorkSpan } from '@/utils/daysOff';
 
 interface NonWorkSpanOverlaysProps {
   spans: readonly NonWorkSpan[];
-  daysOff?: readonly DayOff[];
+  daysOff?: readonly DayOff[] | undefined;
   dayWidth: number;
-  assigneeName?: string;
+  assigneeName?: string | undefined;
   pointerEventsNone?: boolean;
 }
 

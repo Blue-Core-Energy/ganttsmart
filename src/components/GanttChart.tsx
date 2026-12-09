@@ -456,26 +456,6 @@ export default function GanttChart({
       const bar = (rowBar ?? container.querySelector(`[data-task-bar="${taskId}"]`)) as HTMLElement | null;
       if (!bar) return;
 
-      setIsConnecting(true);
-
-      const containerRect = container.getBoundingClientRect();
-      const barRect = bar.getBoundingClientRect();
-      connectingSourcePos.current = {
-        x: (direction === 'blocks' ? barRect.right : barRect.left) - containerRect.left,
-        y: barRect.top + barRect.height / 2 - containerRect.top,
-      };
-
-      // Show connection SVG
-      const svg = connectionSvgRef.current;
-      if (svg) {
-        const table = container.querySelector('table');
-        const computedWidth = table ? table.offsetWidth : container.clientWidth;
-        const computedHeight = table ? table.offsetHeight : container.clientHeight;
-        svg.style.display = '';
-        svg.setAttribute('width', String(computedWidth));
-        svg.setAttribute('height', String(computedHeight));
-      }
-
       let lastTarget: { id: string; isCycle: boolean } | null = null;
       const targetSelector = '[data-task-bar]:not([data-project-summary-bar]):not([data-non-issue-bar])';
 
@@ -501,6 +481,7 @@ export default function GanttChart({
         setIsConnecting(false);
       };
 
+      // Clean up any abandoned prior connect gesture before initializing the new drag's state/DOM.
       startConnectGesture({
         cursor: 'crosshair',
         onCleanup: resetConnectVisuals,
@@ -577,6 +558,26 @@ export default function GanttChart({
           }
         },
       });
+
+      setIsConnecting(true);
+
+      const containerRect = container.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      connectingSourcePos.current = {
+        x: (direction === 'blocks' ? barRect.right : barRect.left) - containerRect.left,
+        y: barRect.top + barRect.height / 2 - containerRect.top,
+      };
+
+      // Show connection SVG
+      const svg = connectionSvgRef.current;
+      if (svg) {
+        const table = container.querySelector('table');
+        const computedWidth = table ? table.offsetWidth : container.clientWidth;
+        const computedHeight = table ? table.offsetHeight : container.clientHeight;
+        svg.style.display = '';
+        svg.setAttribute('width', String(computedWidth));
+        svg.setAttribute('height', String(computedHeight));
+      }
     },
     [onCreateRelation, startConnectGesture],
   );

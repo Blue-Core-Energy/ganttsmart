@@ -2591,4 +2591,74 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
     const msRowHtml = html.slice(msRowStart, msRowEnd);
     expect(msRowHtml).toContain('data-today-line');
   });
+
+  it('cleans up an orphaned connect drag before initializing a restarted connect drag', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    document.elementFromPoint = vi.fn(() => null);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-05-05', due: '2026-05-12' })],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 20,
+            }),
+          ),
+        );
+      });
+
+      const dot = host.querySelector<HTMLElement>('[data-connect-dot="blocks"]');
+      expect(dot).not.toBeNull();
+      if (!dot) return;
+
+      // Start first connect drag and abandon without mouseup
+      await act(async () => {
+        dot.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 50 }));
+        await Promise.resolve();
+      });
+
+      // Start a second connect drag while the first is still active
+      await act(async () => {
+        dot.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 110, clientY: 55 }));
+        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 220, clientY: 80 }));
+        await Promise.resolve();
+      });
+
+      const previewSvg = host.querySelector<SVGSVGElement>('svg[aria-hidden="true"]');
+      const paths = previewSvg ? Array.from(previewSvg.querySelectorAll('path')) : [];
+      expect(previewSvg?.style.display).not.toBe('none');
+      expect(paths[0]?.getAttribute('d')).toBeTruthy();
+
+      await act(async () => {
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 220, clientY: 80 }));
+        await Promise.resolve();
+      });
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
 });

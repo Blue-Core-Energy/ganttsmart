@@ -98,4 +98,17 @@ describe('useDragGesture', () => {
     expect(secondCleanup).toHaveBeenCalledTimes(1);
     expect(document.body.style.cursor).toBe('auto');
   });
+
+  it('clears active cleanup ref before invoking onCleanup to prevent re-entrant double-cleanup', () => {
+    const firstCleanup = vi.fn(() => {
+      // Calling startDrag inside onCleanup must not re-invoke firstCleanup
+      startDrag?.({ cursor: 'crosshair', onMove: vi.fn(), onEnd: vi.fn() });
+    });
+
+    startDrag?.({ cursor: 'col-resize', onMove: vi.fn(), onEnd: vi.fn(), onCleanup: firstCleanup });
+    document.dispatchEvent(new MouseEvent('mouseup'));
+
+    expect(firstCleanup).toHaveBeenCalledTimes(1);
+    expect(document.body.style.cursor).toBe('crosshair');
+  });
 });

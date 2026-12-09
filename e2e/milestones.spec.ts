@@ -382,6 +382,7 @@ test.describe('GanttSmart GCP app', () => {
     await msRow.getByRole('button', { name: 'Target date for Unassigned Milestone' }).click();
     const popover = page.locator('[data-popover="due-date"][data-popover-task="ms-unassigned"]');
     await expect(popover).toBeVisible();
+    await expect(popover.locator('[data-day]').first()).toBeVisible();
     const targetDayBtn = popover.locator(`[data-day="${scheduleTargetDate}"] button`);
     if ((await targetDayBtn.count()) === 0) {
       await popover.getByRole('button', { name: /next month/i }).click();

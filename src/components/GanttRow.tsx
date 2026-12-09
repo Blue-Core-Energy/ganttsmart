@@ -1917,9 +1917,9 @@ const GanttRow = memo(function GanttRow({
             )}
             <NonWorkSpanOverlays
               spans={nonWorkSpans}
-              {...(daysOff ? { daysOff } : {})}
+              daysOff={daysOff}
               dayWidth={dayWidth}
-              {...(isIssueRow ? { assigneeName: item.assignee } : {})}
+              assigneeName={isIssueRow ? item.assignee : undefined}
             />
           </div>
 

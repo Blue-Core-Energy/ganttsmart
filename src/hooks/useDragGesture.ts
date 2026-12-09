@@ -30,6 +30,7 @@ export function useDragGesture(): (options: DragGestureOptions) => void {
     }
 
     const cleanup = () => {
+      cleanupRef.current = null;
       document.removeEventListener('mousemove', handleMove);
       document.removeEventListener('mouseup', handleUp);
       window.removeEventListener('keydown', handleKeyDown, true);
@@ -37,7 +38,6 @@ export function useDragGesture(): (options: DragGestureOptions) => void {
         document.body.style.cursor = prevCursor;
       }
       onCleanup?.();
-      cleanupRef.current = null;
     };
 
     const handleMove = (ev: MouseEvent) => {
