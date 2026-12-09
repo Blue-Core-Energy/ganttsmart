@@ -16,6 +16,8 @@
 | 5 | Implementation Integrity | 3 / 4 | **3 / 4** | Added explicit `type="button"`, typographic `…`, `autoComplete="off"` / `spellCheck={false}` on search/ID inputs, and Account menu `Tab` dismissal; `PRODUCT.md`/`DESIGN.md` deferred (`S-07`) |
 | **Total** | | **14 / 20** (Good) | **18 / 20** (**Excellent**) | **+4 points across Accessibility, Theming, and Responsive Design** |
 
+- **Implicit-Due & External Bar Contrast:** Removed `opacity-75`/`opacity-80` from implicit-due and external read-only bars (`src/components/GanttRow.tsx:1956`, keeping dashed outlines) so bar text meets >=4.5:1 contrast.
+
 ### Post-Fix Verification Evidence
 
 - **Unit & DOM tests (`npm test`):** 89 test files, 1,188 passed (25 skipped).

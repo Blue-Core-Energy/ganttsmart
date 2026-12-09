@@ -55,6 +55,8 @@
      scales mean different things and are free to drift apart. */
   --color-state-done: #3f7856;
   --color-state-done-dark: #2d5a40;
+  --color-state-done-hover: #15803d;
+  --color-state-done-hover-dark: #14532d;
   --color-state-overdue: #dc2626;
   --color-state-overdue-dark: #991b1b;
   --color-state-in-progress: #2563eb;
@@ -92,6 +94,8 @@
     --color-day-off-company: #f472b6;
     --color-day-off-person: #14b8a6;
     --color-state-done: #3f7856;
+    --color-state-done-hover: #15803d;
+    --color-state-done-hover-dark: #14532d;
     --color-state-overdue: #dc2626;
     --color-state-overdue-dark: #b91c1c;
     --color-state-in-progress: #3062e0;
@@ -229,6 +233,11 @@ body {
   background: rgba(0, 0, 0, 0.16);
   border-radius: 0 4px 4px 0;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.gantt-bar:hover::after {
+  opacity: 1;
 }
 
 /* Schedule-state bar colours: each class only names its pair of colour tokens */
@@ -238,8 +247,8 @@ body {
 }
 .group:hover .bar-done,
 .group:focus-within .bar-done {
-  --bar-color: #15803d;
-  --bar-color-dark: #14532d;
+  --bar-color: var(--color-state-done-hover);
+  --bar-color-dark: var(--color-state-done-hover-dark);
 }
 .bar-overdue {
   --bar-color: var(--color-state-overdue);
