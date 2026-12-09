@@ -111,38 +111,38 @@
     }
   },
   "currentBaseline": {
-    "commit": "6b9bf7e",
+    "commit": "3365439",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 307318,
-    "initialLoadGzip": 88023,
+    "initialLoadRaw": 308796,
+    "initialLoadGzip": 88735,
     "chunks": {
       "App.js": {
-        "raw": 14225,
-        "gzip": 5011
+        "raw": 14445,
+        "gzip": 5060
       },
       "DaysOffDialog.js": {
-        "raw": 6651,
-        "gzip": 2250
+        "raw": 6649,
+        "gzip": 2247
       },
       "DetailPanel.js": {
-        "raw": 16027,
-        "gzip": 4093
+        "raw": 16115,
+        "gzip": 4110
       },
       "FeedbackDialog.js": {
-        "raw": 12716,
-        "gzip": 3626
+        "raw": 12817,
+        "gzip": 3669
       },
       "GanttView.js": {
-        "raw": 331488,
-        "gzip": 89920
+        "raw": 331658,
+        "gzip": 90079
       },
       "MilestonePanel.js": {
-        "raw": 5928,
-        "gzip": 2314
+        "raw": 5901,
+        "gzip": 2306
       },
       "NotFound.js": {
-        "raw": 1062,
-        "gzip": 486
+        "raw": 1063,
+        "gzip": 490
       },
       "compact.js": {
         "raw": 117,
@@ -150,35 +150,35 @@
       },
       "detailPanelStore.js": {
         "raw": 6053,
-        "gzip": 2638
+        "gzip": 2637
       },
       "es.js": {
         "raw": 12503,
-        "gzip": 4950
+        "gzip": 4970
       },
       "esm.js": {
         "raw": 68318,
-        "gzip": 19860
+        "gzip": 19883
       },
       "html2canvas.js": {
         "raw": 199409,
-        "gzip": 46299
+        "gzip": 45864
       },
       "index.css": {
-        "raw": 70834,
-        "gzip": 11781
+        "raw": 72307,
+        "gzip": 12180
       },
       "index.js": {
-        "raw": 6727,
-        "gzip": 2828
+        "raw": 6732,
+        "gzip": 2819
       },
       "index.es.js": {
         "raw": 151287,
-        "gzip": 48369
+        "gzip": 48430
       },
       "jspdf.es.min.js": {
         "raw": 398785,
-        "gzip": 128196
+        "gzip": 127769
       },
       "lucide.js": {
         "raw": 9973,
@@ -186,31 +186,31 @@
       },
       "purify.es.js": {
         "raw": 30470,
-        "gzip": 12087
+        "gzip": 12054
       },
       "react.js": {
         "raw": 189525,
-        "gzip": 58828
+        "gzip": 59041
       },
       "rolldown-runtime.js": {
         "raw": 726,
-        "gzip": 429
+        "gzip": 431
       },
       "router.js": {
         "raw": 38811,
-        "gzip": 13796
+        "gzip": 13869
       },
       "tasks.js": {
-        "raw": 7015,
-        "gzip": 2688
+        "raw": 7007,
+        "gzip": 2687
       },
       "useSlideOverPanel.js": {
-        "raw": 4467,
-        "gzip": 1836
+        "raw": 5559,
+        "gzip": 2239
       },
       "theme-init.js": {
         "raw": 695,
-        "gzip": 389
+        "gzip": 395
       }
     }
   }
