@@ -1,4 +1,4 @@
-import { PROJECTS_MAX_PAGES, gql, paginateFrom, type PageConnection } from './client';
+import { LinearRequestFailed, PROJECTS_MAX_PAGES, gql, paginateFrom, type PageConnection } from './client';
 import { getFeedbackConfig, type FeedbackEnv, type FeedbackType } from '@/utils/feedback';
 import { buildEntityDeepLink } from '@/utils/projectDeepLink';
 
@@ -43,12 +43,8 @@ export interface CreatedLinearIssue {
   url: string;
 }
 
-export class FeedbackTargetNotFoundError extends Error {
+export class FeedbackTargetNotFoundError extends LinearRequestFailed {
   readonly code = 'FEEDBACK_TARGET_NOT_FOUND';
-  constructor(message: string) {
-    super(message);
-    this.name = 'FeedbackTargetNotFoundError';
-  }
 }
 
 function normalizeUrl(url: string | null | undefined): string {
@@ -282,7 +278,7 @@ export async function createFeedbackIssue({
   const payload = data.issueCreate;
 
   if (!payload?.success || !payload.issue) {
-    throw new Error('Linear did not confirm issue creation.');
+    throw new LinearRequestFailed('Linear did not confirm issue creation.');
   }
 
   return payload.issue;
@@ -413,7 +409,7 @@ export async function createEntityExternalLink(
   const res = data.entityExternalLinkCreate;
 
   if (!res?.success || !res.entityExternalLink) {
-    throw new Error(`Could not create external link on Linear ${target.kind}`);
+    throw new LinearRequestFailed(`Could not create external link on Linear ${target.kind}`);
   }
 
   return {

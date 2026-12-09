@@ -1,5 +1,17 @@
 import { backend } from '@/backend';
 import type { AssignableUser } from '@/types';
+import {
+  LinearAuthExpired,
+  LinearError,
+  LinearRateLimited,
+  LinearRequestFailed,
+  LinearTransient,
+  classifyLinearGraphQLError,
+  classifyLinearHttpError,
+  type GraphQLErrorItem,
+} from './errors';
+
+export { LinearAuthExpired, LinearError, LinearRateLimited, LinearRequestFailed, LinearTransient };
 
 // ---- Rate limiter: concurrency queue ----
 let pendingRequests = 0;
@@ -65,16 +77,6 @@ export interface GqlOptions {
   retryable?: boolean;
 }
 
-interface GraphQLErrorItem {
-  message?: string;
-  extensions?: { code?: string };
-}
-
-function isRateLimitGraphQLError(errors: GraphQLErrorItem[], firstMsg: string): boolean {
-  if (/rate.?limit/i.test(firstMsg)) return true;
-  return errors.some((err) => err.extensions?.code?.toUpperCase() === 'RATELIMITED');
-}
-
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -103,31 +105,21 @@ export async function gql<T = Record<string, unknown>>(
   try {
     const res = await backend.linearRequest(variables !== undefined ? { query, variables } : { query });
 
-    // Rate limited — retry after delay
-    if (res.status === 429) {
-      if (retries > 0) {
-        nextRetry = {
-          waitMs: parseRetryAfterMs(res.headers.get('retry-after')),
-          options: { retries: retries - 1, networkRetries, retryable },
-        };
-      } else {
-        throw new Error('Rate limited by Linear API. Please wait a moment and try again.');
-      }
-    } else if (!res.ok) {
+    if (!res.ok) {
       const text = await res.text().catch(() => '');
-      if (res.status === 401) throw new Error('Linear authentication expired. Please reconnect.');
-      if (res.status >= 500 && retries > 0) {
+      const err = classifyLinearHttpError(res.status, text || res.statusText);
+      if (retries > 0 && (err instanceof LinearRateLimited || err instanceof LinearTransient)) {
         nextRetry = {
-          waitMs: 1000,
+          waitMs: err instanceof LinearRateLimited ? parseRetryAfterMs(res.headers.get('retry-after')) : 1000,
           options: { retries: retries - 1, networkRetries, retryable },
         };
       } else {
-        throw new Error(`Linear API error (${res.status}): ${text || res.statusText}`);
+        throw err;
       }
     } else {
       const data: unknown = await res.json();
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('Invalid GraphQL response');
+        throw new LinearRequestFailed('Invalid GraphQL response');
       }
 
       const rawErrors = (data as { errors?: unknown }).errors;
@@ -136,25 +128,19 @@ export async function gql<T = Record<string, unknown>>(
         const errorList: GraphQLErrorItem[] = Array.isArray(rawErrors)
           ? (rawErrors as GraphQLErrorItem[])
           : [rawErrors as GraphQLErrorItem];
-        const msg = errorList[0]?.message || 'Unknown GraphQL error';
-        if (retries > 0 && isRateLimitGraphQLError(errorList, msg)) {
+        const err = classifyLinearGraphQLError(errorList);
+        if (retries > 0 && (err instanceof LinearRateLimited || err instanceof LinearTransient)) {
           nextRetry = {
-            waitMs: parseRetryAfterMs(res.headers.get('retry-after')),
-            options: { retries: retries - 1, networkRetries, retryable },
-          };
-        } else if (retries > 0 && (msg.includes('timeout') || msg.includes('unavailable'))) {
-          // Retry on transient errors
-          nextRetry = {
-            waitMs: 1000,
+            waitMs: err instanceof LinearRateLimited ? parseRetryAfterMs(res.headers.get('retry-after')) : 1000,
             options: { retries: retries - 1, networkRetries, retryable },
           };
         } else {
-          throw new Error(msg);
+          throw err;
         }
       } else {
         const payload = (data as { data?: unknown }).data;
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-          throw new Error('Invalid GraphQL response');
+          throw new LinearRequestFailed('Invalid GraphQL response');
         }
         return payload as T;
       }
@@ -317,7 +303,7 @@ export async function confirmMutation(
 ): Promise<void> {
   const data = await gql<Record<string, { success?: boolean } | null | undefined>>(query, variables, options);
   if (data[mutationName]?.success === false) {
-    throw new Error(failureMessage);
+    throw new LinearRequestFailed(failureMessage);
   }
 }
 

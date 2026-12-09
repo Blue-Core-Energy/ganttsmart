@@ -1,4 +1,5 @@
 import {
+  LinearRequestFailed,
   confirmMutation,
   createDebouncedPatchFlusher,
   debouncedApiCall,
@@ -41,7 +42,7 @@ function writeIssueSchedule(
       } | null;
     }>(ISSUE_SCHEDULE_QUERY, { id: issueId });
     const issue = data.issue;
-    if (!issue) throw new Error('Linear issue not found.');
+    if (!issue) throw new LinearRequestFailed('Linear issue not found.');
 
     const existing = pickScheduleComment(issue.comments?.nodes ?? []);
     const current = resolveIssueSchedule(
@@ -337,7 +338,7 @@ function writeInitiativeSchedule(initiativeId: string, patch: InitiativeSchedule
       } | null;
     }>(INITIATIVE_SCHEDULE_QUERY, { id: initiativeId });
     const initiative = currentData.initiative;
-    if (!initiative) throw new Error('Linear initiative not found.');
+    if (!initiative) throw new LinearRequestFailed('Linear initiative not found.');
 
     const currentStart = parseInitiativeStartDate(initiative.content, initiative.description);
     const currentTarget = initiative.targetDate ?? null;

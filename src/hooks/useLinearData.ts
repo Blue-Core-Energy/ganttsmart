@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   DebounceCancelled,
+  LinearAuthExpired,
   type ProjectExternalLink,
   createEntityExternalLink,
   createIssueRelation,
@@ -806,8 +807,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   );
 
   const handleAuthExpired = useCallback(
-    (message: string, silent = false): boolean => {
-      if (!message.includes('authentication expired')) return false;
+    (error: unknown, silent = false): boolean => {
+      if (!(error instanceof LinearAuthExpired)) return false;
       if (!silent) toastError('Linear session expired. Reconnecting...');
       onAuthErrorRef.current?.();
       return true;
@@ -854,8 +855,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           } catch (e) {
             if (e instanceof DebounceCancelled) return false;
             command.rollbackRevert?.();
-            const msg = (e as Error).message || '';
-            if (!handleAuthExpired(msg)) {
+            if (!handleAuthExpired(e)) {
+              const msg = (e as Error).message || '';
               toastError(`Failed to undo ${command.label}: ${msg}`);
             }
             return false;
@@ -896,13 +897,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
 
       // Check auth expiration errors
       for (const r of [initRes, projDirRes, statusRes]) {
-        if (
-          r.status === 'rejected' &&
-          r.reason instanceof Error &&
-          r.reason.message.includes('authentication expired')
-        ) {
-          if (!options.silent) toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
+        if (r.status === 'rejected' && handleAuthExpired(r.reason, options.silent)) {
           throw r.reason;
         }
       }
@@ -956,12 +951,11 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             milestones: [],
           }));
         } catch (e) {
-          const msg = (e as Error).message;
-          if (handleAuthExpired(msg, options.silent)) {
+          if (handleAuthExpired(e, options.silent)) {
             throw e;
           }
           if (!options.silent) {
-            toastError(`Failed to load projects: ${msg}`);
+            toastError(`Failed to load projects: ${(e as Error).message}`);
             throw e;
           }
         }
@@ -1008,7 +1002,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         projects: loadedProjs ?? [...projectsByIdRef.current.values()],
       };
     },
-    [initiativesByIdRef, projectsByIdRef, onAuthErrorRef, handleAuthExpired],
+    [initiativesByIdRef, projectsByIdRef, handleAuthExpired],
   );
 
   const loadMilestonesForProjects = useCallback(
@@ -1049,7 +1043,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       } catch (e) {
         // Allow retry on transient milestone fetch failure and forward auth expiry
         for (const id of newlyAdded) loadedMilestoneProjectIdsRef.current.delete(id);
-        handleAuthExpired((e as Error).message || '', true);
+        handleAuthExpired(e, true);
       }
     },
     [handleAuthExpired],
@@ -1231,11 +1225,11 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         return loadedEntry;
       } catch (e) {
         if (options.throwOnError) throw e;
-        const msg = (e as Error).message || '';
         if (options.silent) {
-          handleAuthExpired(msg, true);
+          handleAuthExpired(e, true);
           return null;
         }
+        const msg = (e as Error).message || '';
         if (
           activeScopeRef.current.kind === 'project' &&
           activeScopeRef.current.id === projectId &&
@@ -1244,7 +1238,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         ) {
           setError(msg);
         }
-        if (handleAuthExpired(msg)) {
+        if (handleAuthExpired(e)) {
           return null;
         }
         toastError(`Failed to load issues: ${msg}`, () => void loadProjectIssuesIntoCache(projectId, options));
@@ -1448,12 +1442,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) break;
         const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
         if (rejected.length > 0) {
-          const authErr = rejected.find(
-            (r) => r.reason instanceof Error && r.reason.message.includes('authentication expired'),
-          );
+          const authErr = rejected.find((r) => r.reason instanceof LinearAuthExpired);
           if (authErr) {
-            toastError('Linear session expired. Reconnecting...');
-            onAuthErrorRef.current?.();
+            handleAuthExpired(authErr.reason);
           } else {
             const firstMsg = (rejected[0]?.reason as Error | undefined)?.message || 'Unknown error';
             toastError(`Failed to load project issues: ${firstMsg}`);
@@ -1467,7 +1458,13 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         setLoadingAllProjects(false);
       }
     }
-  }, [treeResult.unloadedProjectIds, loadProjectIssuesIntoCache, activeScopeRef, onAuthErrorRef, tasksByProjectIdRef]);
+  }, [
+    treeResult.unloadedProjectIds,
+    loadProjectIssuesIntoCache,
+    activeScopeRef,
+    tasksByProjectIdRef,
+    handleAuthExpired,
+  ]);
 
   const applyInitialScopeFromDirectory = useCallback(
     async (loadedInits: InitiativeNode[], loadedProjs: ProjectNode[], showSpinner: boolean): Promise<void> => {
@@ -1662,8 +1659,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         if (e instanceof DebounceCancelled) return false;
         clearBase?.();
         revertLocal();
-        const msg = (e as Error).message || '';
-        if (!handleAuthExpired(msg)) {
+        if (!handleAuthExpired(e)) {
+          const msg = (e as Error).message || '';
           toastError(
             `${failureMessage}: ${msg}`,
             onRetry
@@ -3206,14 +3203,14 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           return { added: [], failed };
         }
 
-        let authExpiredDuringLookup = false;
+        let authExpiredDuringLookup: unknown = null;
         for (const [idx, res] of fetchResults.entries()) {
           const requestedId = toFetch[idx];
           if (requestedId === undefined) continue;
           if (res.status === 'rejected') {
             const msg = res.reason instanceof Error ? res.reason.message : String(res.reason || 'Failed to load issue');
-            if (msg.includes('authentication expired')) {
-              authExpiredDuringLookup = true;
+            if (res.reason instanceof LinearAuthExpired) {
+              authExpiredDuringLookup = res.reason;
             }
             failed.push({ id: requestedId, reason: msg });
             continue;
@@ -3239,8 +3236,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         }
 
         if (authExpiredDuringLookup) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
+          handleAuthExpired(authExpiredDuringLookup);
         }
       }
 
@@ -3303,7 +3299,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
 
         const succeededPairs: RelationPair[] = [];
         const failedPairs: RelationPair[] = [];
-        let authExpiredDuringPersist = false;
+        let authExpiredDuringPersist: unknown = null;
 
         for (const [idx, res] of persistResults.entries()) {
           const pair = validPairs[idx];
@@ -3314,16 +3310,15 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             failedPairs.push(pair);
             const msg =
               res.reason instanceof Error ? res.reason.message : String(res.reason || 'Failed to create relation');
-            if (msg.includes('authentication expired')) {
-              authExpiredDuringPersist = true;
+            if (res.reason instanceof LinearAuthExpired) {
+              authExpiredDuringPersist = res.reason;
             }
             failed.push({ id: pair.counterpartyId, reason: msg });
           }
         }
 
         if (authExpiredDuringPersist) {
-          toastError('Linear session expired. Reconnecting...');
-          onAuthErrorRef.current?.();
+          handleAuthExpired(authExpiredDuringPersist);
         }
 
         if (failedPairs.length > 0) {
@@ -3458,7 +3453,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       allKnownTasksRef,
       activeScopeRef,
       showExternalRef,
-      onAuthErrorRef,
+      handleAuthExpired,
       updateAllCachedTasks,
       updateProjectTasksInCache,
       pushUndoableToast,
@@ -3507,9 +3502,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         toast(`${scope.kind === 'initiative' ? 'Initiative' : 'Project'} is already linked in Linear`, 'info');
       }
     } catch (e) {
-      const msg = (e as Error).message;
-      if (handleAuthExpired(msg)) return;
-      toastError(`Failed to add link to Linear: ${msg}`);
+      if (handleAuthExpired(e)) return;
+      toastError(`Failed to add link to Linear: ${(e as Error).message}`);
     } finally {
       setLinkingToLinear(false);
     }
@@ -3624,6 +3618,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     setDayWidth,
     timeScale,
     filters,
+    deferredFilters,
     setFilters,
     selectProject,
     refresh,

@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DebounceCancelled } from '@/api/linear';
+import { DebounceCancelled, LinearAuthExpired } from '@/api/linear';
 import { cleanupHooks, makeTask as buildTask, renderHook } from '@/test/factories';
 import type { Task, WorkflowState } from '@/types';
 
@@ -947,11 +947,11 @@ describe('useLinearData unified mutations and undo', () => {
     expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-10');
   });
 
-  it('forwards authentication expired error to onAuthError', async () => {
+  it('forwards LinearAuthExpired error to onAuthError regardless of message wording', async () => {
     const onAuthError = vi.fn();
     const { result } = await renderHook(() => useLinearData(onAuthError));
 
-    mockLinear.updateIssueDueDate.mockRejectedValueOnce(new Error('Linear authentication expired'));
+    mockLinear.updateIssueDueDate.mockRejectedValueOnce(new LinearAuthExpired('Token revoked by Linear'));
 
     await act(async () => {
       await result.current.reschedule('u-1', '2026-03-10');
@@ -1474,9 +1474,9 @@ describe('useLinearData unified mutations and undo', () => {
     expect(result.current.externalUnscheduledTasks).toEqual([]);
   });
 
-  it('createRelationsByIdentifiers handles authentication expired in lookup and persist via onAuthError', async () => {
+  it('createRelationsByIdentifiers handles LinearAuthExpired in lookup and persist via onAuthError', async () => {
     const onAuthError = vi.fn();
-    mockLinear.fetchIssueByIdentifier.mockRejectedValueOnce(new Error('Linear authentication expired'));
+    mockLinear.fetchIssueByIdentifier.mockRejectedValueOnce(new LinearAuthExpired());
 
     const { result } = await renderHook(() => useLinearData(onAuthError));
 
@@ -1487,10 +1487,10 @@ describe('useLinearData unified mutations and undo', () => {
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(toastMocks.toastError).toHaveBeenCalledWith('Linear session expired. Reconnecting...');
 
-    // Also test authentication expired during createIssueRelation
+    // Also test LinearAuthExpired during createIssueRelation
     onAuthError.mockClear();
     toastMocks.clear();
-    mockLinear.createIssueRelation.mockRejectedValueOnce(new Error('Linear authentication expired'));
+    mockLinear.createIssueRelation.mockRejectedValueOnce(new LinearAuthExpired('Linear token invalidated'));
 
     let res2!: { added: string[]; failed: Array<{ id: string; reason: string }> };
     await act(async () => {
@@ -1500,7 +1500,7 @@ describe('useLinearData unified mutations and undo', () => {
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(toastMocks.toastError).toHaveBeenCalledWith('Linear session expired. Reconnecting...');
     expect(res2.added).toEqual([]);
-    expect(res2.failed).toEqual([{ id: 'ENG-2', reason: 'Linear authentication expired' }]);
+    expect(res2.failed).toEqual([{ id: 'ENG-2', reason: 'Linear token invalidated' }]);
     expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual([]);
   });
 
@@ -1889,11 +1889,11 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     const { result } = await renderHook(() => useLinearData(onAuthError, { kind: 'initiative', value: 'init-root' }));
     expect(result.current.unloadedProjectIds).toHaveLength(6);
 
-    // Chunk 1 succeeds (4 projects), chunk 2 project fails with auth expired -> stops & calls onAuthError once
+    // Chunk 1 succeeds (4 projects), chunk 2 project fails with LinearAuthExpired -> stops & calls onAuthError once
     let calls = 0;
     mockLinear.fetchIssues.mockImplementation((pid: string) => {
       calls++;
-      if (calls === 5) return Promise.reject(new Error('Linear authentication expired'));
+      if (calls === 5) return Promise.reject(new LinearAuthExpired());
       return Promise.resolve({
         tasks: [makeTask({ id: `${pid}-1`, uuid: `u-${pid}-1`, projectId: pid })],
         unscheduledTasks: [],
@@ -4040,7 +4040,7 @@ describe('IT-196 useLinearData hardening', () => {
   it('uses latest onAuthError ref in addProjectLinkToLinear without stale closure (B4)', async () => {
     const firstOnAuthError = vi.fn();
     const secondOnAuthError = vi.fn();
-    mockLinear.createEntityExternalLink.mockRejectedValueOnce(new Error('Linear authentication expired'));
+    mockLinear.createEntityExternalLink.mockRejectedValueOnce(new LinearAuthExpired());
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -4075,5 +4075,51 @@ describe('IT-196 useLinearData hardening', () => {
       root.unmount();
     });
     container.remove();
+  });
+
+  it('exposes deferredFilters aligned with filteredTasks and rows (IT-250)', async () => {
+    const task1 = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Alpha task' });
+    const task2 = makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Beta task' });
+    mockLinear.fetchIssues.mockResolvedValue({
+      projectName: 'Project Alpha',
+      projectStartDate: null,
+      projectTargetDate: null,
+      tasks: [task1, task2],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      milestones: [],
+      externalProjects: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+    expect(result.current.deferredFilters).toEqual(result.current.filters);
+
+    await act(async () => {
+      result.current.setFilters({
+        assignee: '',
+        status: '',
+        search: 'Alpha',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.filters.search).toBe('Alpha');
+    expect(result.current.deferredFilters).toEqual(result.current.filters);
+    expect(result.current.filteredTasks.map((t) => t.id)).toEqual(['ENG-1']);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1']);
+  });
+
+  it('forwards LinearAuthExpired from loadDirectory to onAuthError regardless of message wording', async () => {
+    const onAuthError = vi.fn();
+    mockLinear.fetchInitiatives.mockRejectedValueOnce(new LinearAuthExpired('OAuth grant revoked'));
+
+    await renderHook(() => useLinearData(onAuthError, { kind: 'workspace', value: '' }));
+
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(toastMocks.toastError).toHaveBeenCalledWith('Linear session expired. Reconnecting...');
   });
 });

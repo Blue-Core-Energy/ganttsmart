@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, deleteRequest, onSessionExpired, postJson, SessionExpiredError } from './api';
+import {
+  apiFetch,
+  deleteRequest,
+  getJson,
+  LinearAuthExpired,
+  LinearError,
+  onSessionExpired,
+  postJson,
+  SessionExpiredError,
+} from './api';
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -248,5 +257,18 @@ describe('postJson', () => {
     fetchMock.mockResolvedValue(new Response('Bad Gateway', { status: 502 }));
 
     await expect(postJson('/api/days-off')).rejects.toThrow('Request failed (HTTP 502)');
+  });
+
+  it('throws LinearAuthExpired (not SessionExpiredError) when getJson/postJson receives a 401 reconnect response', async () => {
+    const body = { error: 'Linear authentication expired. Please reconnect.', reconnect: true };
+    fetchMock.mockResolvedValueOnce(json(401, body)).mockResolvedValueOnce(json(401, body));
+
+    const getErr = await getJson('/api/linear/check').catch((e: unknown) => e);
+    expect(getErr).toBeInstanceOf(LinearAuthExpired);
+    expect(getErr).toBeInstanceOf(LinearError);
+    expect(getErr).not.toBeInstanceOf(SessionExpiredError);
+
+    const postErr = await postJson('/api/linear/sync').catch((e: unknown) => e);
+    expect(postErr).toBeInstanceOf(LinearAuthExpired);
   });
 });

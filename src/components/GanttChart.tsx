@@ -128,8 +128,10 @@ interface Props {
   ignoreCollapsed?: boolean;
   /** Shared days off: shaded on the timeline and skipped by workday math. Omit for none. */
   daysOff?: DayOff[];
-  /** Active task/schedule filters */
+  /** Active task/schedule filters (live state for controlled search input and filter popovers) */
   filters?: Filters;
+  /** Deferred filters matching `rows` / `unscheduledRows` during search keystrokes */
+  deferredFilters?: Filters;
   /** Callback fired when filters change via column headers or clear actions */
   onFiltersChange?: (filters: Filters) => void;
   /** Available assignees for assignee column filter */
@@ -279,6 +281,7 @@ export default function GanttChart({
   ignoreCollapsed = false,
   daysOff,
   filters,
+  deferredFilters,
   onFiltersChange,
   assignees,
   statuses,
@@ -848,12 +851,13 @@ export default function GanttChart({
   const unifiedRows = useMemo(() => propRows ?? [], [propRows]);
   const unifiedUnscheduledRows = useMemo(() => propUnscheduledRows ?? [], [propUnscheduledRows]);
   const hasAnyExpandableRow = useMemo(() => unifiedRows.some((r) => r.isExpandable), [unifiedRows]);
+  const rowFilters = deferredFilters ?? filters;
   const extraExternalUnscheduledTasks = useMemo(() => {
     if (externalUnscheduledTasks.length === 0) return EMPTY_TASKS;
-    const filteredExt = filters ? filterTasks(externalUnscheduledTasks, filters) : externalUnscheduledTasks;
+    const filteredExt = rowFilters ? filterTasks(externalUnscheduledTasks, rowFilters) : externalUnscheduledTasks;
     const seen = new Set(unifiedUnscheduledRows.map((r) => r.uuid));
     return filteredExt.filter((t) => !seen.has(t.uuid));
-  }, [externalUnscheduledTasks, filters, unifiedUnscheduledRows]);
+  }, [externalUnscheduledTasks, rowFilters, unifiedUnscheduledRows]);
 
   const unfilteredTasksForMilestones = useMemo(() => {
     const base = milestoneTasks ?? tasks;
@@ -886,11 +890,11 @@ export default function GanttChart({
         today,
       }),
     );
-    if (!filters) return groups;
+    if (!rowFilters) return groups;
     return groups
       .map((group) => ({
         ...group,
-        unscheduledTasks: filterTasks(group.unscheduledTasks, filters),
+        unscheduledTasks: filterTasks(group.unscheduledTasks, rowFilters),
       }))
       .filter((group) => group.unscheduledTasks.length > 0 || group.unscheduledMilestones.length > 0);
   }, [
@@ -904,7 +908,7 @@ export default function GanttChart({
     externalProjects,
     unfilteredTasksForMilestones,
     today,
-    filters,
+    rowFilters,
   ]);
   const isUnscheduledGrouped = isProjectScope && unscheduledProjectGroups.length >= 2;
   const singleUnscheduledGroup = unscheduledProjectGroups.length === 1 ? unscheduledProjectGroups[0] : undefined;
@@ -2186,10 +2190,10 @@ export default function GanttChart({
                   Boolean(filters && onFiltersChange);
                 const isFilterActive = isFilterable
                   ? key === 'assignee'
-                    ? Boolean(filters?.assignee)
+                    ? Boolean(rowFilters?.assignee)
                     : key === 'status'
-                      ? Boolean(filters?.status || !filters?.showCompleted)
-                      : Boolean(filters?.dateFrom || filters?.dateTo)
+                      ? Boolean(rowFilters?.status || !rowFilters?.showCompleted)
+                      : Boolean(rowFilters?.dateFrom || rowFilters?.dateTo)
                   : false;
                 const isFilterOpen = openFilterKey === key;
 
