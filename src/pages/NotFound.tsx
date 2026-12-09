@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 
 export default function NotFound() {
   return (
-    <div className="fixed inset-0 bg-bg-primary flex items-center justify-center">
+    <main className="fixed inset-0 bg-bg-primary flex items-center justify-center">
       <div className="text-center px-6">
         <div className="text-8xl font-bold text-accent/20 mb-4">404</div>
         <h1 className="text-2xl font-bold text-text-primary mb-2">Page not found</h1>
@@ -24,6 +24,6 @@ export default function NotFound() {
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

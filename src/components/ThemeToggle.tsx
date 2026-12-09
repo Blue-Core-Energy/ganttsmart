@@ -31,7 +31,7 @@ export default function ThemeToggle({ theme, onThemeChange }: Props) {
             onClick={() => {
               onThemeChange(opt.value);
             }}
-            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+            className={`flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
               active
                 ? 'bg-bg-card text-text-primary shadow-sm border border-border-secondary'
                 : 'text-text-muted hover:text-text-secondary border border-transparent'

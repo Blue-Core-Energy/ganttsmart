@@ -1615,10 +1615,17 @@ export default function GanttChart({
   // Early returns — after all hooks
   if (loading) {
     return (
-      <div className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
+      <div
+        role="status"
+        aria-live="polite"
+        className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center"
+      >
         <div className="text-center text-text-secondary">
-          <div className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin" />
-          <div className="text-sm">Fetching issues from Linear...</div>
+          <div
+            aria-hidden="true"
+            className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin"
+          />
+          <div className="text-sm">Fetching issues from Linear…</div>
           <p className="text-xs text-text-muted mt-1">This may take a few seconds</p>
         </div>
       </div>
@@ -1627,12 +1634,12 @@ export default function GanttChart({
 
   if (error) {
     return (
-      <div className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
+      <div role="alert" className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center">
         <div className="text-center py-20 px-6">
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-urgent/10 flex items-center justify-center">
             <CircleAlert size={24} strokeWidth={1.5} className="text-urgent" aria-hidden="true" />
           </div>
-          <h3 className="text-base font-semibold text-text-primary mb-2">Something went wrong</h3>
+          <h2 className="text-base font-semibold text-text-primary mb-2">Something went wrong</h2>
           <p className="text-sm text-text-secondary mb-1 max-w-md mx-auto">{error}</p>
           {onRetry && (
             <button
@@ -1659,9 +1666,9 @@ export default function GanttChart({
           <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
             <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
           </div>
-          <h3 className="text-base font-semibold text-text-primary mb-2">
+          <h2 className="text-base font-semibold text-text-primary mb-2">
             {isProjectScope ? 'No tasks to display' : 'No items to display'}
-          </h3>
+          </h2>
           <p className="text-sm text-text-secondary max-w-sm mx-auto mb-4">
             {isProjectScope
               ? "This could mean your current filters don't match any tasks, or the selected project has no issues yet."
@@ -1727,9 +1734,9 @@ export default function GanttChart({
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
               <Calendar size={24} strokeWidth={1.5} className="text-accent" aria-hidden="true" />
             </div>
-            <h3 className="text-base font-semibold text-text-primary mb-2">
+            <h2 className="text-base font-semibold text-text-primary mb-2">
               {isProjectScope ? 'No issues with dates yet' : 'No items with dates yet'}
-            </h3>
+            </h2>
             <p className="text-sm text-text-secondary max-w-md mx-auto">
               {totalUnscheduledTasks > 0
                 ? isProjectScope
@@ -1802,7 +1809,7 @@ export default function GanttChart({
             data-milestone-implicit={m.isTargetImplicit ? 'true' : undefined}
             role="button"
             tabIndex={0}
-            className={`absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+            className={`absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
               canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
             }`}
             onMouseDown={(e) => {
@@ -1991,7 +1998,7 @@ export default function GanttChart({
                       onMouseDown={(e) => {
                         e.stopPropagation();
                       }}
-                      className="inline-flex items-center justify-center w-5 h-5 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="inline-flex items-center justify-center w-6 h-6 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <ChevronRight
                         size={12}
@@ -2257,12 +2264,14 @@ export default function GanttChart({
                             data-search-input="true"
                             aria-label={searchPlaceholder}
                             placeholder={searchPlaceholder}
+                            autoComplete="off"
+                            spellCheck={false}
                             value={filters.search}
                             onChange={(e) => {
                               onFiltersChange({ ...filters, search: e.target.value });
                             }}
                             className={`h-7 w-full min-w-0 pl-6 ${
-                              filters.search ? 'pr-6' : 'pr-2'
+                              filters.search ? 'pr-7' : 'pr-2'
                             } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
                           />
                           {filters.search && (
@@ -2275,7 +2284,7 @@ export default function GanttChart({
                                 onFiltersChange({ ...filters, search: '' });
                                 searchInputRef.current?.focus();
                               }}
-                              className="absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                             >
                               <X size={10} strokeWidth={1.5} aria-hidden="true" />
                             </button>
@@ -2302,7 +2311,7 @@ export default function GanttChart({
                             e.stopPropagation();
                             setOpenFilterKey((prev) => (prev === key ? null : key));
                           }}
-                          className={`inline-flex items-center justify-center w-4 h-4 rounded transition-all cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                          className={`inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                             isFilterActive
                               ? 'text-accent bg-accent/15 hover:bg-accent/25 opacity-100'
                               : isFilterOpen
@@ -2357,7 +2366,7 @@ export default function GanttChart({
                           data-header-current={d.isCurrent ? 'true' : undefined}
                           className={`text-[10px] text-center py-1.5 shrink-0 border-r border-border-primary/60 overflow-hidden whitespace-nowrap ${
                             d.isCurrent
-                              ? 'text-accent font-bold bg-accent/[0.08]'
+                              ? 'text-accent-text font-bold bg-accent/[0.08]'
                               : d.isWeekend
                                 ? 'bg-bg-hover/40 text-text-muted'
                                 : 'text-text-muted'
@@ -2371,7 +2380,7 @@ export default function GanttChart({
                           <div className="leading-none">{d.label}</div>
                           {d.sub !== undefined && (
                             <div
-                              className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent' : 'text-text-muted/70'}`}
+                              className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent-text' : 'text-text-muted'}`}
                             >
                               {d.sub}
                             </div>

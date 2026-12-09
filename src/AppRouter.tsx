@@ -28,7 +28,7 @@ function RouteErrorFallback() {
       <div className="bg-bg-card border border-border-secondary rounded-lg p-6 max-w-sm w-full text-center shadow-xl">
         <h2 className="text-base font-semibold text-text-primary mb-2">Unable to load view</h2>
         <p className="text-xs text-text-secondary mb-4">
-          A new version of GanttSmart may have been deployed. Reload the page to continue.
+          A new version of GanttSmart may have been deployed. Reload to continue.
         </p>
         <button
           type="button"

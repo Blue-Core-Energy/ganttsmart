@@ -138,6 +138,8 @@ export default function CellMenu({
             aria-autocomplete="list"
             aria-activedescendant={activeDescendantId}
             aria-label={searchPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

@@ -7,8 +7,9 @@ export const DAY_PICKER_CLASSNAMES = {
   month_caption: `flex items-center justify-center ${NAV_ROW_HEIGHT} mb-2 text-sm font-semibold text-text-primary`,
   nav: `absolute inset-x-0 top-0 z-10 flex items-center justify-between ${NAV_ROW_HEIGHT}`,
   button_previous:
-    'p-1 rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
-  button_next: 'p-1 rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
+    'w-7 h-7 inline-flex items-center justify-center rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
+  button_next:
+    'w-7 h-7 inline-flex items-center justify-center rounded hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer',
   weekdays: 'flex',
   weekday: 'w-9 text-center text-[10px] font-medium text-text-muted py-1',
   week: 'flex',

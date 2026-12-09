@@ -56,7 +56,7 @@ export default function ColumnPicker({ open, onOpenChange, visible, onChange }: 
             aria-label="Choose columns"
             data-export-hide
             {...tipProps}
-            className={`inline-flex items-center justify-center w-5 h-5 rounded transition-colors cursor-pointer print:hidden hover:bg-bg-hover hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            className={`inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors cursor-pointer print:hidden hover:bg-bg-hover hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               open ? 'text-accent' : 'text-text-muted/70'
             }`}
           >
@@ -122,7 +122,7 @@ export default function ColumnPicker({ open, onOpenChange, visible, onChange }: 
               onClick={() => {
                 onChange([...DEFAULT_VISIBLE_COLUMNS]);
               }}
-              className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
+              className="inline-flex items-center h-6 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
             >
               Reset to defaults
             </button>

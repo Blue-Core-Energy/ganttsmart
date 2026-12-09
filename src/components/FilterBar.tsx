@@ -102,7 +102,7 @@ export default function FilterBar({
                 }}
                 aria-pressed={filters.showCompleted}
                 title={filters.showCompleted ? 'Hide completed tasks' : 'Show completed tasks'}
-                className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-all border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
+                className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-colors border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
                   filters.showCompleted
                     ? 'border-low/60 text-low bg-low/10'
                     : 'bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
@@ -127,7 +127,7 @@ export default function FilterBar({
                     }}
                     aria-pressed={showExternal}
                     {...tipProps}
-                    className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-all border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
+                    className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-colors border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
                       showExternal
                         ? 'border-accent/60 text-accent bg-accent/10'
                         : 'bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
@@ -149,7 +149,7 @@ export default function FilterBar({
                       }}
                       aria-pressed={allowExternalEdits}
                       {...tipProps}
-                      className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-all border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
+                      className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium cursor-pointer transition-colors border select-none active:scale-95 inline-flex items-center gap-1.5 shrink-0 ${
                         allowExternalEdits
                           ? 'border-medium/60 text-medium bg-medium/10'
                           : 'bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
@@ -174,7 +174,7 @@ export default function FilterBar({
             hasMainRow ? 'border-t border-border-primary/50' : ''
           }`}
         >
-          <span className="text-[10.5px] uppercase tracking-wider text-text-muted font-semibold mr-1">Filters</span>
+          <span className="text-[11px] uppercase tracking-wider text-text-muted font-semibold mr-1">Filters</span>
           {hasSearch && (
             <ActiveChip
               label={`"${filters.search}"`}
@@ -223,7 +223,7 @@ export default function FilterBar({
           <button
             type="button"
             onClick={clearAll}
-            className="ml-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
+            className="ml-1 inline-flex items-center h-6 px-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
           >
             Clear all
           </button>
@@ -240,7 +240,7 @@ function ActiveChip({ label, clearLabel, onClear }: { label: string; clearLabel:
       <button
         type="button"
         onClick={onClear}
-        className="flex items-center justify-center w-4 h-4 rounded hover:bg-accent/20 cursor-pointer"
+        className="flex items-center justify-center w-6 h-6 -mr-1 rounded hover:bg-accent/20 cursor-pointer"
         aria-label={clearLabel}
         title={clearLabel}
       >

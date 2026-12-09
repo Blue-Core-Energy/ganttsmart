@@ -270,7 +270,7 @@ export default function DependencyCellPopover({
                   data-remove-dep={id}
                   aria-label={`Remove ${id}`}
                   onClick={() => void handleRemove(id)}
-                  className="shrink-0 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer p-0.5 rounded focus:outline-none"
+                  className="shrink-0 w-6 h-6 -m-1 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <X size={10} strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -291,6 +291,8 @@ export default function DependencyCellPopover({
           aria-activedescendant={activeDescendantId}
           aria-label={direction === 'blockedBy' ? 'Add blocker issue' : 'Add blocked issue'}
           aria-busy={submitting}
+          autoComplete="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

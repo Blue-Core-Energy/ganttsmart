@@ -13,7 +13,7 @@ function ArrowSwatch({ color, dasharray }: { color: string; dasharray?: string }
 export default memo(function Legend() {
   return (
     <div data-testid="chart-legend" className="flex flex-col gap-3">
-      <div className="text-[10.5px] uppercase tracking-wider text-text-muted font-semibold">Schedule states</div>
+      <div className="text-[11px] uppercase tracking-wider text-text-muted font-semibold">Schedule states</div>
       <div className="grid grid-cols-1 gap-2">
         {SCHEDULE_STATES.map((state) => (
           <div key={state} className="flex items-center gap-2 text-[12px] text-text-secondary font-medium">
@@ -43,7 +43,7 @@ export default memo(function Legend() {
         </div>
       </div>
 
-      <div className="border-t border-border-primary pt-2 text-[10.5px] uppercase tracking-wider text-text-muted font-semibold">
+      <div className="border-t border-border-primary pt-2 text-[11px] uppercase tracking-wider text-text-muted font-semibold">
         Dependencies
       </div>
 
@@ -62,7 +62,7 @@ export default memo(function Legend() {
         </div>
       </div>
 
-      <div className="border-t border-border-primary pt-2 text-[10.5px] uppercase tracking-wider text-text-muted font-semibold">
+      <div className="border-t border-border-primary pt-2 text-[11px] uppercase tracking-wider text-text-muted font-semibold">
         Initiative health
       </div>
 

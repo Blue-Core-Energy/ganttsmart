@@ -104,7 +104,10 @@ function ProgressBar({
         </span>
       </div>
       <div className="w-full h-1.5 rounded-full bg-bg-hover overflow-hidden">
-        <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${percent}%` }} />
+        <div
+          className="h-full rounded-full bg-accent transition-colors duration-300"
+          style={{ width: `${percent}%` }}
+        />
       </div>
     </div>
   );
@@ -191,7 +194,9 @@ function DependencyChip({
       )}
       {removeHandler && (
         <button
-          className={`ml-0.5 p-0.5 rounded transition-colors cursor-pointer ${removeBtnCls}`}
+          type="button"
+          className={`ml-0.5 -m-1 w-6 h-6 inline-flex items-center justify-center rounded transition-colors cursor-pointer ${removeBtnCls}`}
+          aria-label={`Remove dependency: ${sourceId} → ${targetId}`}
           title={`Remove dependency: ${sourceId} → ${targetId}`}
           onClick={() => {
             void removeHandler(sourceId, targetId);

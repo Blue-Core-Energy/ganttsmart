@@ -393,7 +393,7 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
     expect(htmlReadOnly).toContain('bg-bg-card/95 border border-border-primary/70 rounded px-1.5');
   });
 
-  it('scopes Done row opacity to non-chart cells and applies opacity-65 directly to the bar element', () => {
+  it('scopes Done row opacity to non-chart cells and keeps Done bars opaque for WCAG AA contrast', () => {
     const doneRow = makeIssueRow({ status: 'Done', statusType: 'completed' });
     const html = renderToStaticMarkup(
       createElement(GanttRow, {
@@ -404,7 +404,8 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
 
     expect(html).toContain('[&amp;&gt;td:not(:last-child)&gt;*]:opacity-65');
     expect(html).not.toContain('[&amp;&gt;td&gt;*]:opacity-65');
-    expect(html).toMatch(/data-task-bar="ENG-1"[^>]*class="[^"]*z-\[2\][^"]*opacity-65/);
+    expect(html).toMatch(/data-task-bar="ENG-1"[^>]*class="[^"]*z-\[2\][^"]*bar-done/);
+    expect(html).not.toMatch(/data-task-bar="ENG-1"[^>]*opacity-65/);
   });
 
   it('renders urgent ring and data-connect-cycle on cycle connection target without clobbering bar classes', () => {

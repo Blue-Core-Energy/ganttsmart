@@ -59,7 +59,7 @@ export default function Onboarding({ onComplete }: Props) {
         {steps.map((_, i) => (
           <div
             key={i}
-            className={`w-2 h-2 rounded-full transition-all ${
+            className={`w-2 h-2 rounded-full transition-colors ${
               i === step ? 'bg-accent w-6' : i < step ? 'bg-accent/50' : 'bg-border-secondary'
             }`}
           />
@@ -81,6 +81,7 @@ export default function Onboarding({ onComplete }: Props) {
       {/* Actions */}
       <div className="flex items-center justify-between mt-6">
         <button
+          type="button"
           onClick={onComplete}
           className="text-xs text-text-muted hover:text-text-secondary transition-colors cursor-pointer"
         >
@@ -90,6 +91,7 @@ export default function Onboarding({ onComplete }: Props) {
         <div className="flex gap-2">
           {step > 0 && (
             <button
+              type="button"
               onClick={() => {
                 setStep(step - 1);
               }}
@@ -99,6 +101,7 @@ export default function Onboarding({ onComplete }: Props) {
             </button>
           )}
           <button
+            type="button"
             onClick={() => {
               if (isLast) onComplete();
               else setStep(step + 1);

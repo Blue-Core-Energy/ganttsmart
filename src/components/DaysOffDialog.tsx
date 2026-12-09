@@ -243,7 +243,7 @@ function EntryGroup({
   if (entries.length === 0) return null;
   return (
     <section>
-      <h3 className="text-[10.5px] uppercase tracking-wider text-text-muted font-semibold mb-1.5">{title}</h3>
+      <h3 className="text-[11px] uppercase tracking-wider text-text-muted font-semibold mb-1.5">{title}</h3>
       <ul className="flex flex-col gap-1.5">
         {entries.map((e) => (
           <li

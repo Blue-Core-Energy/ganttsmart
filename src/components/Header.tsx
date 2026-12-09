@@ -122,6 +122,14 @@ export default memo(function Header({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        requestAnimationFrame(() => {
+          if (accountRef.current && !accountRef.current.contains(document.activeElement)) {
+            closeAccountMenu();
+          }
+        });
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -204,7 +212,7 @@ export default memo(function Header({
         )}
 
         {/* Refresh */}
-        <button onClick={onRefresh} className={ghostBtn} title="Refresh (R)">
+        <button type="button" onClick={onRefresh} className={ghostBtn} title="Refresh (R)">
           {loading ? (
             <span className="inline-block w-3.5 h-3.5 border-2 border-text-muted border-t-accent rounded-full animate-spin" />
           ) : (
@@ -506,7 +514,7 @@ export default memo(function Header({
 
               {/* Theme */}
               <div className="px-2.5 py-1.5 flex flex-col gap-1.5">
-                <span className="text-[10.5px] font-medium text-text-muted">Theme</span>
+                <span className="text-[11px] font-medium text-text-muted">Theme</span>
                 <ThemeToggle theme={theme} onThemeChange={onThemeChange} />
               </div>
 

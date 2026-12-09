@@ -6,6 +6,17 @@
   color-scheme: dark;
 }
 
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
+[role='dialog'],
+[role='dialog'] .overflow-y-auto {
+  overscroll-behavior: contain;
+}
+
 /* ---- Theme tokens — dark default via @media not print; light & print share the 24 shared tokens below ---- */
 @theme {
   --color-bg-primary: #08090a;
@@ -16,40 +27,42 @@
   --color-border-primary: #22242a;
   --color-border-secondary: #2e313a;
   --color-text-primary: #f7f8f8;
-  --color-text-secondary: #8a8f98;
-  --color-text-muted: #808694;
+  --color-text-secondary: #a1a7b3;
+  --color-text-muted: #9ba1ae;
   --color-accent: #5e6ad2;
-  --color-accent-light: #717ce1;
+  --color-accent-light: #525ec9;
+  --color-accent-text: #4653c0;
   --color-urgent: #dc2626;
   --color-urgent-dark: #991b1b;
-  --color-high: #ea580c;
+  --color-high: #c2410c;
   --color-high-dark: #9a3412;
-  --color-medium: #d97706;
+  --color-medium: #b45309;
   --color-medium-dark: #92400e;
-  --color-low: #16a34a;
+  --color-low: #15803d;
   --color-low-dark: #14532d;
-  --color-none: #8a8f98;
-  --color-none-dark: #5c616c;
-  --color-success: #16a34a;
-  --color-success-hover: #15803d;
-  --color-milestone: #d97706;
-  --color-milestone-border: #b45309;
+  --color-none: #555b66;
+  --color-none-dark: #555b66;
+  --color-success: #15803d;
+  --color-success-hover: #166534;
+  --color-done-due: #052e16;
+  --color-milestone: #b45309;
+  --color-milestone-border: #92400e;
   --color-cross-project: #7c3aed;
   --color-day-off-company: #db2777;
   --color-day-off-person: #0d9488;
   /* Schedule state — what a Gantt bar's colour means (see src/utils/scheduleState.ts). Four of
      these match a priority colour today; they are kept separate on purpose, because the two
      scales mean different things and are free to drift apart. */
-  --color-state-done: #16a34a;
-  --color-state-done-dark: #15803d;
+  --color-state-done: #3f7856;
+  --color-state-done-dark: #2d5a40;
   --color-state-overdue: #dc2626;
   --color-state-overdue-dark: #991b1b;
   --color-state-in-progress: #2563eb;
   --color-state-in-progress-dark: #1d4ed8;
-  --color-state-late-start: #d97706;
-  --color-state-late-start-dark: #92400e;
-  --color-state-not-started: #71717a;
-  --color-state-not-started-dark: #52525b;
+  --color-state-late-start: #a14608;
+  --color-state-late-start-dark: #7c2d12;
+  --color-state-not-started: #52525b;
+  --color-state-not-started-dark: #3f3f46;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
@@ -59,6 +72,7 @@
   :root:not(.light) {
     --color-bg-card: #101114;
     --color-bg-hover: #1f2127;
+    --color-accent-text: #8b95eb;
     --color-urgent: #ef4444;
     --color-urgent-dark: #b91c1c;
     --color-high: #f97316;
@@ -67,20 +81,23 @@
     --color-medium-dark: #b45309;
     --color-low: #22c55e;
     --color-low-dark: #15803d;
+    --color-none: #9ca3af;
+    --color-none-dark: #6b7280;
     --color-success: #22c55e;
     --color-success-hover: #16a34a;
+    --color-done-due: #4ade80;
     --color-milestone: #f59e0b;
     --color-milestone-border: #fbbf24;
     --color-cross-project: #8b5cf6;
     --color-day-off-company: #f472b6;
     --color-day-off-person: #14b8a6;
-    --color-state-done: #22c55e;
-    --color-state-overdue: #ef4444;
+    --color-state-done: #3f7856;
+    --color-state-overdue: #dc2626;
     --color-state-overdue-dark: #b91c1c;
-    --color-state-in-progress: #3b82f6;
-    --color-state-late-start: #f59e0b;
-    --color-state-late-start-dark: #b45309;
-    --color-state-not-started: #a1a1aa;
+    --color-state-in-progress: #3062e0;
+    --color-state-late-start: #a14608;
+    --color-state-late-start-dark: #7c2d12;
+    --color-state-not-started: #686873;
   }
 }
 
@@ -93,12 +110,13 @@ html.light {
   --color-border-primary: #e6e8ec;
   --color-border-secondary: #d6d9e0;
   --color-text-primary: #1b1d22;
-  --color-text-secondary: #5e6470;
-  --color-text-muted: #666c78;
+  --color-text-secondary: #4b505c;
+  --color-text-muted: #555b66;
   --color-accent: #5e6ad2;
   --color-accent-light: #4e5bc4;
-  --color-none: #5e6470;
-  --color-none-dark: #9096a2;
+  --color-accent-text: #4653c0;
+  --color-none: #555b66;
+  --color-none-dark: #686e7a;
 }
 
 body {
@@ -118,22 +136,55 @@ body {
 }
 
 /* Focus accessibility */
-*:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+@layer base {
+  *:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 40%, transparent);
+  }
+}
+
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link:focus {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  z-index: 400;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* Default transitions on interactive elements */
-button,
-select,
-input,
-a {
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.1s ease;
+@layer base {
+  button,
+  select,
+  input,
+  a {
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      transform 0.1s ease;
+  }
 }
 
 /* Scrollbar — thinner, more refined */
@@ -164,7 +215,7 @@ a {
   left: 0;
   right: 0;
   height: 50%;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 4px 4px 0 0;
   pointer-events: none;
 }
@@ -184,6 +235,11 @@ a {
 .bar-done {
   --bar-color: var(--color-state-done);
   --bar-color-dark: var(--color-state-done-dark);
+}
+.group:hover .bar-done,
+.group:focus-within .bar-done {
+  --bar-color: #15803d;
+  --bar-color-dark: #14532d;
 }
 .bar-overdue {
   --bar-color: var(--color-state-overdue);
@@ -221,7 +277,7 @@ a {
 }
 
 html.light .gantt-bar::before {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 /* Focus-visible for keyboard accessibility */
@@ -264,14 +320,23 @@ tr:focus-visible {
   }
 }
 
-/* Reduced motion — disable animations for accessibility */
+/* Reduced motion — replace lateral/transform motion while preserving opacity and state feedback */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .transition-transform {
+    transition-duration: 0s !important;
+  }
+
+  .active\:scale-95:active {
+    transform: none !important;
   }
 }
 
