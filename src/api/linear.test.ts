@@ -42,6 +42,11 @@ import {
   FeedbackTargetNotFoundError,
   clearAssignableUsersCache,
   DebounceCancelled,
+  LinearAuthExpired,
+  LinearError,
+  LinearRateLimited,
+  LinearRequestFailed,
+  LinearTransient,
   debouncedApiCall,
   fetchAssignableUsers,
   fetchEntityExternalLinks,
@@ -1758,7 +1763,9 @@ describe('inline issue edits (assignee, title) and assignable users', () => {
 
   it('fetchAssignableUsers does not cache failures', async () => {
     linearRequestMock.mockResolvedValueOnce(new Response('boom', { status: 400 }));
-    await expect(fetchAssignableUsers('team-1')).rejects.toThrow('Linear API error (400)');
+    const err = await fetchAssignableUsers('team-1').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LinearRequestFailed);
+    expect((err as LinearRequestFailed).status).toBe(400);
 
     linearRequestMock.mockResolvedValueOnce(
       jsonResponse({
@@ -1784,7 +1791,7 @@ describe('isRetryableNetworkError', () => {
   });
 
   it('excludes non-network errors and non-objects', () => {
-    expect(isRetryableNetworkError(new Error('Linear authentication expired. Please reconnect.'))).toBe(false);
+    expect(isRetryableNetworkError(new LinearAuthExpired())).toBe(false);
     expect(isRetryableNetworkError(new SyntaxError('Unexpected token'))).toBe(false);
     expect(isRetryableNetworkError(null)).toBe(false);
     expect(isRetryableNetworkError(undefined)).toBe(false);
@@ -1904,12 +1911,12 @@ describe('gql retry behavior', () => {
 
   it('does not retry on 401 auth expiry, HTTP 4xx, GraphQL errors, or invalid JSON SyntaxError', async () => {
     linearRequestMock.mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
-    await expect(fetchViewer()).rejects.toThrow('Linear authentication expired. Please reconnect.');
+    await expect(fetchViewer()).rejects.toBeInstanceOf(LinearAuthExpired);
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
     linearRequestMock.mockResolvedValueOnce(new Response('Bad Request', { status: 400, statusText: 'Bad Request' }));
-    await expect(fetchViewer()).rejects.toThrow('Linear API error (400): Bad Request');
+    await expect(fetchViewer()).rejects.toBeInstanceOf(LinearRequestFailed);
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
@@ -1919,16 +1926,16 @@ describe('gql retry behavior', () => {
         headers: { 'content-type': 'application/json' },
       }),
     );
-    await expect(fetchViewer()).rejects.toThrow('Entity not found');
+    await expect(fetchViewer()).rejects.toBeInstanceOf(LinearRequestFailed);
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
 
     linearRequestMock.mockReset();
     linearRequestMock.mockResolvedValueOnce(new Response('<html>502</html>', { status: 200 }));
-    await expect(fetchViewer()).rejects.toThrow();
+    await expect(fetchViewer()).rejects.toMatchObject({ name: 'SyntaxError' });
     expect(linearRequestMock).toHaveBeenCalledTimes(1);
   });
 
-  it('continues retrying 5xx responses up to 2 times as before', async () => {
+  it('continues retrying 5xx responses up to 2 times and throws LinearTransient when exhausted', async () => {
     linearRequestMock
       .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
       .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
@@ -1944,10 +1951,67 @@ describe('gql retry behavior', () => {
     linearRequestMock.mockReset();
     linearRequestMock.mockImplementation(() => Promise.resolve(new Response('Server Error', { status: 500 })));
     const failingPromise = fetchViewer();
-    const failingAssertion = expect(failingPromise).rejects.toThrow('Linear API error (500): Server Error');
+    const failingAssertion = expect(failingPromise).rejects.toBeInstanceOf(LinearTransient);
     await vi.advanceTimersByTimeAsync(5000);
     await failingAssertion;
 
+    expect(linearRequestMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries 429 and transient GraphQL errors and throws LinearRateLimited or LinearTransient when exhausted', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    linearRequestMock.mockImplementation(() =>
+      Promise.resolve(new Response('Too Many Requests', { status: 429, headers: { 'retry-after': '1' } })),
+    );
+    const rateLimitedPromise = fetchViewer();
+    const rateLimitedAssertion = expect(rateLimitedPromise).rejects.toBeInstanceOf(LinearRateLimited);
+    await vi.advanceTimersByTimeAsync(5000);
+    await rateLimitedAssertion;
+    expect(linearRequestMock).toHaveBeenCalledTimes(3);
+
+    linearRequestMock.mockReset();
+    linearRequestMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ errors: [{ message: 'Rate limit exceeded', extensions: { code: 'RATELIMITED' } }] }),
+          { status: 200, headers: { 'content-type': 'application/json', 'retry-after': '1' } },
+        ),
+      ),
+    );
+    const gqlRatePromise = fetchViewer();
+    const gqlRateAssertion = expect(gqlRatePromise).rejects.toBeInstanceOf(LinearRateLimited);
+    await vi.advanceTimersByTimeAsync(5000);
+    await gqlRateAssertion;
+    expect(linearRequestMock).toHaveBeenCalledTimes(3);
+
+    linearRequestMock.mockReset();
+    linearRequestMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ errors: [{ message: 'Service temporarily unavailable' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    const transientGqlPromise = fetchViewer();
+    const transientGqlAssertion = expect(transientGqlPromise).rejects.toBeInstanceOf(LinearTransient);
+    await vi.advanceTimersByTimeAsync(5000);
+    await transientGqlAssertion;
+    expect(linearRequestMock).toHaveBeenCalledTimes(3);
+
+    linearRequestMock.mockReset();
+    linearRequestMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ errors: [{ message: 'Upstream request timeout' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    const timeoutGqlPromise = fetchViewer();
+    const timeoutGqlAssertion = expect(timeoutGqlPromise).rejects.toBeInstanceOf(LinearTransient);
+    await vi.advanceTimersByTimeAsync(5000);
+    await timeoutGqlAssertion;
     expect(linearRequestMock).toHaveBeenCalledTimes(3);
   });
 });
@@ -3044,7 +3108,7 @@ describe('fetchIssueByIdentifier', () => {
     );
   });
 
-  it('preserves authentication expired error as-is', async () => {
+  it('preserves LinearAuthExpired and LinearTransient across fetchIssueByIdentifier without masking as not-found', async () => {
     linearRequestMock.mockResolvedValueOnce(
       new Response('Unauthorized', {
         status: 401,
@@ -3052,9 +3116,15 @@ describe('fetchIssueByIdentifier', () => {
       }),
     );
 
-    await expect(fetchIssueByIdentifier('ENG-1', 'proj-local')).rejects.toThrow(
-      'Linear authentication expired. Please reconnect.',
-    );
+    const err = await fetchIssueByIdentifier('ENG-1', 'proj-local').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LinearAuthExpired);
+    expect(err).toBeInstanceOf(LinearError);
+
+    linearRequestMock.mockReset();
+    linearRequestMock.mockResolvedValue(new Response('Upstream not found', { status: 502 }));
+    const transientErr = await fetchIssueByIdentifier('ENG-1', 'proj-local').catch((e: unknown) => e);
+    expect(transientErr).toBeInstanceOf(LinearTransient);
+    expect((transientErr as LinearTransient).status).toBe(502);
   });
 
   it('keeps ISSUE_BY_IDENTIFIER_QUERY complexity well below Linear 10,000 limit', () => {
@@ -3315,7 +3385,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      await expect(fetchViewer()).rejects.toThrow('Invalid GraphQL response');
+      await expect(fetchViewer()).rejects.toBeInstanceOf(LinearRequestFailed);
 
       linearRequestMock.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'not-an-object' }), {
@@ -3323,7 +3393,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      await expect(fetchViewer()).rejects.toThrow('Invalid GraphQL response');
+      await expect(fetchViewer()).rejects.toBeInstanceOf(LinearRequestFailed);
     });
 
     it('parses integer and HTTP-date Retry-After headers clamped to [1s, 30s] with jitter', () => {
@@ -3390,8 +3460,8 @@ describe('IT-196 Linear GraphQL hardening', () => {
           }),
         )
         .mockResolvedValueOnce(new Response('Server Error', { status: 503 }));
-      await expect(createFeedbackIssue({ type: 'bug', title: 'Bug', description: 'Details' })).rejects.toThrow(
-        'Linear API error (503)',
+      await expect(createFeedbackIssue({ type: 'bug', title: 'Bug', description: 'Details' })).rejects.toBeInstanceOf(
+        LinearTransient,
       );
       expect(linearRequestMock).toHaveBeenCalledTimes(2); // 1 resolveFeedbackTarget + 1 non-retried issueCreate
 
@@ -3421,8 +3491,8 @@ describe('IT-196 Linear GraphQL hardening', () => {
       );
       await vi.advanceTimersByTimeAsync(350);
       const err = await caught;
-      expect(err).toBeInstanceOf(Error);
-      expect((err as Error).message).toContain('Linear API error (502)');
+      expect(err).toBeInstanceOf(LinearTransient);
+      expect((err as LinearTransient).status).toBe(502);
       expect(linearRequestMock).toHaveBeenCalledTimes(2); // 1 read + 1 non-retried commentCreate
     });
   });

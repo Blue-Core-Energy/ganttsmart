@@ -1,4 +1,5 @@
 import {
+  LinearRequestFailed,
   PROJECTS_MAX_PAGES,
   getOrLoadAssignableUsers,
   gql,
@@ -44,7 +45,7 @@ function localTodayIso(): string {
 export async function fetchViewer(): Promise<{ id: string; name: string }> {
   const data = await gql<{ viewer?: { id: string; name: string } | null }>('{ viewer { id name } }');
   const viewer = data.viewer;
-  if (!viewer) throw new Error('Invalid API key');
+  if (!viewer) throw new LinearRequestFailed('Invalid API key');
   return viewer;
 }
 
@@ -621,7 +622,7 @@ export async function fetchIssues(
 
   const typedData = data as { project?: ProjectFetchPayload | null };
   const project = typedData.project;
-  if (!project) throw new Error('Project not found');
+  if (!project) throw new LinearRequestFailed('Project not found');
 
   async function collectAllIssuePages(
     initial: IssuePageConnection | undefined,
@@ -1192,20 +1193,19 @@ export async function fetchIssueByIdentifier(
       identifier: normalizedId,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (/entity not found|not found/i.test(message)) {
-      throw new Error(`Issue ${normalizedId} not found`);
+    if (err instanceof LinearRequestFailed && /entity not found|not found/i.test(err.message)) {
+      throw new LinearRequestFailed(`Issue ${normalizedId} not found`, err.status);
     }
     throw err;
   }
 
   const node = data.issue;
   if (!node) {
-    throw new Error(`Issue ${normalizedId} not found`);
+    throw new LinearRequestFailed(`Issue ${normalizedId} not found`);
   }
 
   if (isIgnoredIssueState(node.state, node.canceledAt)) {
-    throw new Error(`Issue ${node.identifier} is canceled or duplicate`);
+    throw new LinearRequestFailed(`Issue ${node.identifier} is canceled or duplicate`);
   }
 
   const comment = pickScheduleComment(node.comments?.nodes ?? []);
