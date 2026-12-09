@@ -111,18 +111,18 @@
     }
   },
   "currentBaseline": {
-    "commit": "3365439",
+    "commit": "11c0b77",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 308796,
-    "initialLoadGzip": 88735,
+    "initialLoadRaw": 308897,
+    "initialLoadGzip": 88779,
     "chunks": {
       "App.js": {
         "raw": 14445,
-        "gzip": 5060
+        "gzip": 5059
       },
       "DaysOffDialog.js": {
         "raw": 6649,
-        "gzip": 2247
+        "gzip": 2248
       },
       "DetailPanel.js": {
         "raw": 16115,
@@ -130,11 +130,11 @@
       },
       "FeedbackDialog.js": {
         "raw": 12817,
-        "gzip": 3669
+        "gzip": 3671
       },
       "GanttView.js": {
-        "raw": 331658,
-        "gzip": 90079
+        "raw": 331972,
+        "gzip": 90121
       },
       "MilestonePanel.js": {
         "raw": 5901,
@@ -165,8 +165,8 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 72307,
-        "gzip": 12180
+        "raw": 72408,
+        "gzip": 12224
       },
       "index.js": {
         "raw": 6732,
@@ -178,7 +178,7 @@
       },
       "jspdf.es.min.js": {
         "raw": 398785,
-        "gzip": 127769
+        "gzip": 127767
       },
       "lucide.js": {
         "raw": 9973,
@@ -205,8 +205,8 @@
         "gzip": 2687
       },
       "useSlideOverPanel.js": {
-        "raw": 5559,
-        "gzip": 2239
+        "raw": 5586,
+        "gzip": 2271
       },
       "theme-init.js": {
         "raw": 695,
