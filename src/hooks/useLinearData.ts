@@ -3624,6 +3624,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     setDayWidth,
     timeScale,
     filters,
+    deferredFilters,
     setFilters,
     selectProject,
     refresh,

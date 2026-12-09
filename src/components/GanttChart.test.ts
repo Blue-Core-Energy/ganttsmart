@@ -2662,3 +2662,90 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
     }
   });
 });
+
+describe('GanttChart deferredFilters alignment (IT-250)', () => {
+  it('uses deferredFilters for unscheduled filtering and filter indicators while keeping live filters on the search input', () => {
+    const sched = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Scheduled task' });
+    const unschedA = makeTask({
+      id: 'ENG-2',
+      uuid: 'u-2',
+      title: 'Alpha unscheduled',
+      due: '',
+      startDate: null,
+      isUnscheduled: true,
+      projectId: 'proj-1',
+      projectName: 'Core',
+    });
+    const unschedB = makeTask({
+      id: 'ENG-3',
+      uuid: 'u-3',
+      title: 'Beta unscheduled',
+      due: '',
+      startDate: null,
+      isUnscheduled: true,
+      projectId: 'proj-1',
+      projectName: 'Core',
+    });
+    const extUnschedA = makeTask({
+      id: 'EXT-1',
+      uuid: 'u-ext-1',
+      title: 'Alpha external unscheduled',
+      due: '',
+      startDate: null,
+      isExternal: true,
+      projectId: 'proj-ext',
+      projectName: 'External',
+    });
+    const extUnschedB = makeTask({
+      id: 'EXT-2',
+      uuid: 'u-ext-2',
+      title: 'Beta external unscheduled',
+      due: '',
+      startDate: null,
+      isExternal: true,
+      projectId: 'proj-ext',
+      projectName: 'External',
+    });
+
+    const sharedProps = withRows({
+      tasks: [sched],
+      unscheduledTasks: [unschedA, unschedB],
+      externalUnscheduledTasks: [extUnschedA, extUnschedB],
+      externalProjects: [{ id: 'proj-ext', name: 'External', startDate: null, targetDate: null, milestones: [] }],
+      projectId: 'proj-1',
+      projectName: 'Core',
+      milestones: [],
+      loading: false,
+      error: '',
+      dayWidth: 28,
+      activeScope: { kind: 'project', id: 'proj-1' },
+      filters: makeFilters({ search: 'Alpha', assignee: 'Alice' }),
+      deferredFilters: makeFilters({ search: '', assignee: '' }),
+      onFiltersChange: vi.fn(),
+    });
+
+    const urgentHtml = renderToStaticMarkup(createElement(GanttChart, sharedProps));
+
+    // Search input stays controlled by live filters.search so typing never lags
+    expect(urgentHtml).toContain('value="Alpha"');
+    // Grouped unscheduled lists (both primary & external) and column-filter indicator follow deferredFilters
+    expect(urgentHtml).toContain('Alpha unscheduled');
+    expect(urgentHtml).toContain('Beta unscheduled');
+    expect(urgentHtml).toContain('Alpha external unscheduled');
+    expect(urgentHtml).toContain('Beta external unscheduled');
+    expect(urgentHtml).not.toContain('data-filter-active="true"');
+
+    // Once deferredFilters catches up, unscheduled groups and filter indicators update together
+    const settledHtml = renderToStaticMarkup(
+      createElement(GanttChart, {
+        ...sharedProps,
+        deferredFilters: makeFilters({ search: 'Alpha', assignee: 'Alice' }),
+      }),
+    );
+    expect(settledHtml).toContain('Alpha unscheduled');
+    expect(settledHtml).not.toContain('Beta unscheduled');
+    expect(settledHtml).toContain('Alpha external unscheduled');
+    expect(settledHtml).not.toContain('Beta external unscheduled');
+    expect(settledHtml).toContain('data-filter-active="true"');
+  });
+});

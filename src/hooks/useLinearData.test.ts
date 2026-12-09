@@ -4076,4 +4076,40 @@ describe('IT-196 useLinearData hardening', () => {
     });
     container.remove();
   });
+
+  it('exposes deferredFilters aligned with filteredTasks and rows (IT-250)', async () => {
+    const task1 = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Alpha task' });
+    const task2 = makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Beta task' });
+    mockLinear.fetchIssues.mockResolvedValue({
+      projectName: 'Project Alpha',
+      projectStartDate: null,
+      projectTargetDate: null,
+      tasks: [task1, task2],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      milestones: [],
+      externalProjects: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+    expect(result.current.deferredFilters).toEqual(result.current.filters);
+
+    await act(async () => {
+      result.current.setFilters({
+        assignee: '',
+        status: '',
+        search: 'Alpha',
+        dateFrom: '',
+        dateTo: '',
+        showCompleted: true,
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.filters.search).toBe('Alpha');
+    expect(result.current.deferredFilters).toEqual(result.current.filters);
+    expect(result.current.filteredTasks.map((t) => t.id)).toEqual(['ENG-1']);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1']);
+  });
 });
