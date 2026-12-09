@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Lock } from 'lucide-react';
 import {
   PRIORITY_MAP,
   type AssignableUser,
@@ -1031,21 +1032,13 @@ const GanttRow = memo(function GanttRow({
       }}
       className="w-[18px] h-[18px] -ml-0.5 shrink-0 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+      <ChevronRight
+        size={12}
+        strokeWidth={1.5}
         className="transition-transform duration-150"
         style={{ transform: effectiveCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
         aria-hidden="true"
-      >
-        <polyline points="9 18 15 12 9 6" />
-      </svg>
+      />
     </button>
   ) : (
     <span className="w-[18px] shrink-0 -ml-0.5" aria-hidden="true" />
@@ -2026,21 +2019,7 @@ const GanttRow = memo(function GanttRow({
                     }
                   >
                     {item.isExternal && isExternalReadOnly && !isAnyDrag && (
-                      <svg
-                        width="9"
-                        height="9"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="shrink-0 opacity-85"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                        <path d="M7 11V7a5 5 0 0110 0v4" />
-                      </svg>
+                      <Lock size={9} strokeWidth={1.5} className="shrink-0 opacity-85" aria-hidden="true" />
                     )}
                     <span className="truncate">{isAnyDrag ? barLabel : isDone ? '✓ Done' : item.title}</span>
                   </span>

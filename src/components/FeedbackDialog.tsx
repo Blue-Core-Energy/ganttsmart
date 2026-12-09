@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { Bug, Lightbulb, X } from 'lucide-react';
 import { createFeedbackIssue, FeedbackTargetNotFoundError, type CreatedLinearIssue } from '@/api/linear';
 import {
   buildLinearNewIssueUrl,
@@ -212,19 +213,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
           aria-label="Close feedback dialog"
           className="p-1.5 flex items-center justify-center rounded-md text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors cursor-pointer"
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <X size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
 
@@ -297,20 +286,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                 : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover/60'
             }`}
           >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 18h6" />
-              <path d="M10 22h4" />
-              <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0018 8 6 6 0 006 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 018.91 14" />
-            </svg>
+            <Lightbulb size={13} strokeWidth={1.5} aria-hidden="true" />
             Feature Request
           </button>
           <button
@@ -330,28 +306,7 @@ export default function FeedbackDialog({ initialType, projectName, onClose }: Pr
                 : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover/60'
             }`}
           >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m8 2 1.88 1.88" />
-              <path d="M14.12 3.88 16 2" />
-              <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
-              <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
-              <path d="M12 20v-9" />
-              <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
-              <path d="M6 13H2" />
-              <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
-              <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
-              <path d="M22 13h-4" />
-              <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
-            </svg>
+            <Bug size={13} strokeWidth={1.5} aria-hidden="true" />
             Bug Report
           </button>
         </div>

@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Check, Link, Lock, LockOpen, X } from 'lucide-react';
 import type { Filters } from '@/types';
 import InfoTooltip from './InfoTooltip';
 
@@ -16,93 +17,11 @@ interface Props {
   onLoadAllProjects?: () => unknown;
 }
 
-// Icons
-function CrossProjectIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
-      <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
-    </svg>
-  );
-}
-
 function LockIcon({ unlocked }: { unlocked?: boolean }) {
   return unlocked ? (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 019.9-1" />
-    </svg>
+    <LockOpen size={11} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
   ) : (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0110 0v4" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  );
-}
-
-function XIcon() {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <line x1="18" y1="6" x2="6" y2="18" />
-      <line x1="6" y1="6" x2="18" y2="18" />
-    </svg>
+    <Lock size={11} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
   );
 }
 
@@ -189,7 +108,7 @@ export default function FilterBar({
                     : 'bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
                 }`}
               >
-                <CheckIcon />
+                <Check size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                 Completed
               </button>
             </>
@@ -214,7 +133,7 @@ export default function FilterBar({
                         : 'bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
                     }`}
                   >
-                    <CrossProjectIcon />
+                    <Link size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                     Cross-project
                     <span className="font-mono text-[10px] opacity-80">{externalCount}</span>
                   </button>
@@ -325,7 +244,7 @@ function ActiveChip({ label, clearLabel, onClear }: { label: string; clearLabel:
         aria-label={clearLabel}
         title={clearLabel}
       >
-        <XIcon />
+        <X size={11} strokeWidth={1.5} aria-hidden="true" />
       </button>
     </span>
   );

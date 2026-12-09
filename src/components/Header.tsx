@@ -1,4 +1,14 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  CalendarX,
+  ChevronDown,
+  CircleCheckBig,
+  CircleQuestionMark,
+  ExternalLink,
+  Link,
+  MessageSquarePlus,
+  RefreshCw,
+} from 'lucide-react';
 import type { ThemePreference } from '@/hooks/useTheme';
 import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
 import { Avatar } from '@/utils/avatar';
@@ -45,140 +55,16 @@ const iconBtn =
 const ghostBtn =
   'flex items-center gap-1.5 px-2.5 h-8 rounded-md text-xs font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-pointer whitespace-nowrap shrink-0';
 
-function FeedbackIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      <path d="M12 7v6" />
-      <path d="M9 10h6" />
-    </svg>
-  );
-}
-
-function HelpCircleIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="10" />
-      <path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3" />
-      <line x1="12" y1="17" x2="12.01" y2="17" />
-    </svg>
-  );
-}
-
-function LinkPlusIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-    </svg>
-  );
-}
-
 function ExternalLinkIcon({ className = 'shrink-0' }: { className?: string }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-      <polyline points="15 3 21 3 21 9" />
-      <line x1="10" y1="14" x2="21" y2="3" />
-    </svg>
-  );
-}
-
-function CalendarOffIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0"
-    >
-      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-      <line x1="16" y1="2" x2="16" y2="6" />
-      <line x1="8" y1="2" x2="8" y2="6" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-      <path d="M9 15l6 4M15 15l-6 4" />
-    </svg>
-  );
+  return <ExternalLink size={12} strokeWidth={1.5} className={className} aria-hidden="true" />;
 }
 
 function CheckCircleIcon() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-      <polyline points="22 4 12 14.01 9 11.01" />
-    </svg>
-  );
+  return <CircleCheckBig size={13} strokeWidth={1.5} aria-hidden="true" />;
 }
 
 function ChevronDownIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  );
+  return <ChevronDown size={12} strokeWidth={1.5} className={className} aria-hidden="true" />;
 }
 
 export default memo(function Header({
@@ -322,20 +208,7 @@ export default memo(function Header({
           {loading ? (
             <span className="inline-block w-3.5 h-3.5 border-2 border-text-muted border-t-accent rounded-full animate-spin" />
           ) : (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
-            </svg>
+            <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />
           )}
           <span>Sync</span>
         </button>
@@ -355,7 +228,7 @@ export default memo(function Header({
           aria-label="Feedback"
           title="Feedback"
         >
-          <FeedbackIcon />
+          <MessageSquarePlus size={14} strokeWidth={1.5} aria-hidden="true" />
           <span>Feedback</span>
         </button>
 
@@ -397,7 +270,7 @@ export default memo(function Header({
           title="Show chart legend"
           className={showLegend ? `${ghostBtn} bg-bg-hover text-text-primary` : ghostBtn}
         >
-          <HelpCircleIcon />
+          <CircleQuestionMark size={14} strokeWidth={1.5} aria-hidden="true" />
           <span>Legend</span>
         </button>
 
@@ -505,7 +378,7 @@ export default memo(function Header({
                       {linkingToLinear ? (
                         <span className="inline-block w-3.5 h-3.5 border-2 border-text-muted border-t-accent rounded-full animate-spin shrink-0" />
                       ) : (
-                        <LinkPlusIcon />
+                        <Link size={14} strokeWidth={1.5} aria-hidden="true" />
                       )}
                       <span>{linkingToLinear ? 'Linking…' : 'Add to Linear'}</span>
                     </button>
@@ -532,7 +405,7 @@ export default memo(function Header({
                         {...tipProps}
                       >
                         <span className="flex items-center gap-2">
-                          <CalendarOffIcon />
+                          <CalendarX size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                           <span>Days Off</span>
                         </span>
                         {daysOffCount > 0 && (

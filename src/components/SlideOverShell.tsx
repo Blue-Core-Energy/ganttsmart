@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode, type RefObject } from 'react';
+import { X } from 'lucide-react';
 
 interface SlideOverShellProps {
   open: boolean;
@@ -90,19 +91,7 @@ export function PanelCloseButton({ onClose }: { onClose: () => void }) {
       aria-label="Close"
       className="p-1.5 rounded-md hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer"
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        aria-hidden="true"
-      >
-        <line x1="18" y1="6" x2="6" y2="18" />
-        <line x1="6" y1="6" x2="18" y2="18" />
-      </svg>
+      <X size={16} strokeWidth={1.5} aria-hidden="true" />
     </button>
   );
 }

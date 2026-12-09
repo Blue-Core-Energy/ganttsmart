@@ -35,6 +35,7 @@ export default class ErrorBoundary extends Component<Props, State> {
         <div className="bg-bg-card rounded-lg border border-border-primary overflow-hidden">
           <div className="text-center py-20 px-6">
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-urgent/10 flex items-center justify-center">
+              {/* Kept inline rather than lucide-react because ErrorBoundary is in the eager entry chunk (main.tsx). */}
               <svg
                 width="24"
                 height="24"
@@ -44,6 +45,7 @@ export default class ErrorBoundary extends Component<Props, State> {
                 strokeWidth="1.5"
                 strokeLinecap="round"
                 className="text-urgent"
+                aria-hidden="true"
               >
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />

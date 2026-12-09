@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import AnchoredPopover from '@/components/AnchoredPopover';
 import { filterDropdownOptions, getInitialHighlightIndex, getNextHighlightIndex } from '@/utils/dropdown';
 
@@ -203,21 +204,7 @@ export default function CellMenu({
                   </span>
                 )}
                 <span className="truncate flex-1">{opt.label}</span>
-                {selected && (
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                )}
+                {selected && <Check size={12} strokeWidth={1.5} aria-hidden="true" />}
               </button>
             );
           })
