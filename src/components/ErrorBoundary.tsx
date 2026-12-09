@@ -63,7 +63,7 @@ export default class ErrorBoundary extends Component<Props, State> {
               }}
               className="px-4 py-2 rounded-md bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors cursor-pointer"
             >
-              Try Again
+              Retry
             </button>
           </div>
         </div>

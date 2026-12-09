@@ -1819,6 +1819,27 @@ const GanttRow = memo(function GanttRow({
           e.preventDefault();
           toggleMenu('status');
         }
+        // Shift+ArrowLeft/Right: nudge bar dates by ±1 workday (calendar day for projects/initiatives)
+        if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          if (
+            isInteractiveChild ||
+            targetEl?.closest('input, select, textarea, [data-inline-edit]') ||
+            (targetEl instanceof HTMLElement && targetEl.isContentEditable) ||
+            !dueDate ||
+            (!canDragDue && !canDragStart)
+          ) {
+            return;
+          }
+          e.preventDefault();
+          const delta = e.key === 'ArrowRight' ? 1 : -1;
+          const moved = isIssueRow
+            ? moveTaskDatesPreservingWorkdays(barStartBaseDate, dueDate, delta, calendar)
+            : { start: addDays(barStartBaseDate, delta), due: addDays(dueDate, delta) };
+          const nextDue = formatIsoDate(moved.due);
+          const nextStart = formatIsoDate(moved.start);
+          void triggerRescheduleRange(nextDue, nextStart);
+          return;
+        }
         // Alt+Arrow: move row up/down in the custom order
         if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
           e.preventDefault();
