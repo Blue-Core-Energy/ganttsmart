@@ -126,7 +126,7 @@ export default function DependencyCellPopover({
       ? `${listboxId}-opt-0`
       : undefined
     : activeIndex >= 0
-      ? `${listboxId}-opt-${String(activeIndex)}`
+      ? `${listboxId}-opt-${activeIndex}`
       : undefined;
 
   const close = useCallback(
@@ -322,7 +322,7 @@ export default function DependencyCellPopover({
             onClick={() => void submitIdentifiers(parsed.tokens)}
             className="w-full flex flex-col gap-0.5 px-2.5 py-2 text-xs text-left cursor-pointer bg-bg-hover text-text-primary transition-colors"
           >
-            <span>{`Add ${String(parsed.tokens.length)} ${parsed.tokens.length === 1 ? 'issue' : 'issues'}: ${parsed.tokens.join(', ')}`}</span>
+            <span>{`Add ${parsed.tokens.length} ${parsed.tokens.length === 1 ? 'issue' : 'issues'}: ${parsed.tokens.join(', ')}`}</span>
             {parsed.truncated && <span className="text-[11px] text-text-muted">Truncated to first 20 issue IDs</span>}
           </button>
         ) : options.length === 0 ? (
@@ -341,7 +341,7 @@ export default function DependencyCellPopover({
                   ref={(el) => {
                     optionRefs.current[idx] = el;
                   }}
-                  id={`${listboxId}-opt-${String(idx)}`}
+                  id={`${listboxId}-opt-${idx}`}
                   type="button"
                   role="option"
                   tabIndex={-1}
@@ -367,7 +367,7 @@ export default function DependencyCellPopover({
                 ref={(el) => {
                   optionRefs.current[idx] = el;
                 }}
-                id={`${listboxId}-opt-${String(idx)}`}
+                id={`${listboxId}-opt-${idx}`}
                 type="button"
                 role="option"
                 tabIndex={-1}

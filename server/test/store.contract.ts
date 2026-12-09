@@ -21,7 +21,7 @@ export function runStoreContract(name: string, makeStore: () => Store, enabled =
       store = makeStore();
       // Unique subs per test so a shared backend (the Firestore emulator) never leaks state between tests.
       counter += 1;
-      const run = `${String(Date.now())}-${Math.random().toString(36).slice(2)}-${String(counter)}`;
+      const run = `${Date.now()}-${Math.random().toString(36).slice(2)}-${counter}`;
       alice = `alice-${run}`;
       bob = `bob-${run}`;
     });
@@ -283,7 +283,7 @@ export function runStoreContract(name: string, makeStore: () => Store, enabled =
             store.addDayOff(
               alice,
               {
-                label: `${tag} cap-race-${String(i)}`,
+                label: `${tag} cap-race-${i}`,
                 startDate: '2026-11-27',
                 endDate: '2026-11-27',
                 assigneeName: null,

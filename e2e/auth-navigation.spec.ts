@@ -359,12 +359,12 @@ test.describe('GanttSmart GCP app', () => {
           const input = (variables['input'] as Record<string, unknown> | undefined) ?? {};
           createdInputs.push(input);
           const index = createdInputs.length;
-          const identifier = `IT-${String(120 + index - 1)}`;
+          const identifier = `IT-${120 + index - 1}`;
           return {
             issueCreate: {
               success: true,
               issue: {
-                id: `issue-uuid-${String(index)}`,
+                id: `issue-uuid-${index}`,
                 identifier,
                 title: typeof input['title'] === 'string' ? input['title'] : '',
                 url: `https://linear.app/bluecoreenergy/issue/${identifier}`,
@@ -618,7 +618,7 @@ test.describe('GanttSmart GCP app', () => {
           if (!input) return replyError('Missing input');
           createdLinks.push(input);
           const created = {
-            id: `link-${String(createdLinks.length)}`,
+            id: `link-${createdLinks.length}`,
             label: input.label,
             url: input.url,
             archivedAt: null,

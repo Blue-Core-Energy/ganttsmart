@@ -9,6 +9,7 @@ const sharedTsRules = {
   'no-console': ['warn', { allow: ['warn', 'error'] }],
   '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
   '@typescript-eslint/switch-exhaustiveness-check': 'error',
+  '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
 };
 
 export default tseslint.config(

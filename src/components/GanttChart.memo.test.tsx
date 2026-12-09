@@ -45,9 +45,9 @@ const STABLE_ROW_INLINE_EDIT: RowInlineEditHandlers = {
 
 const makeTask = (index: number, overrides: Partial<Task> = {}): Task =>
   buildTask({
-    id: `ENG-${String(index)}`,
-    uuid: `uuid-${String(index)}`,
-    title: `Task ${String(index)}`,
+    id: `ENG-${index}`,
+    uuid: `uuid-${index}`,
+    title: `Task ${index}`,
     status: 'In Progress',
     statusType: 'started',
     projectId: 'proj-1',

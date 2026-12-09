@@ -1537,7 +1537,7 @@ describe('useLinearData unified mutations and undo', () => {
     const { result } = await renderHook(() => useLinearData());
 
     // 25 identifiers: only first 20 processed; ENG-1 is a cycle when ENG-2 blocks ENG-1
-    const manyIds = ['ENG-1', 'EXT-1', ...Array.from({ length: 23 }, (_, i) => `EXTRA-${String(i + 1)}`)];
+    const manyIds = ['ENG-1', 'EXT-1', ...Array.from({ length: 23 }, (_, i) => `EXTRA-${i + 1}`)];
     let res!: { added: string[]; failed: Array<{ id: string; reason: string }> };
     await act(async () => {
       res = await result.current.createRelationsByIdentifiers('ENG-2', 'blocks', manyIds);
@@ -1865,8 +1865,8 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
 
   it('batches loadAllScopeProjects, short-circuits on auth expiry, and stops on scope switch', async () => {
     const manyProjects = Array.from({ length: 6 }, (_, i) => ({
-      id: `proj-${String(i + 1)}`,
-      name: `Project ${String(i + 1)}`,
+      id: `proj-${i + 1}`,
+      name: `Project ${i + 1}`,
       description: '',
       url: '',
       startDate: '2026-03-01',
@@ -2532,8 +2532,8 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
 
   it('cancels multi-chunk loadAllScopeProjects across scope switch', async () => {
     const nineProjects = Array.from({ length: 9 }, (_, i) => ({
-      id: `p-${String(i + 1)}`,
-      name: `Proj ${String(i + 1)}`,
+      id: `p-${i + 1}`,
+      name: `Proj ${i + 1}`,
       description: '',
       url: '',
       startDate: '2026-03-01',

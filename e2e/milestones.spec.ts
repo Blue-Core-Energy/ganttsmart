@@ -71,9 +71,9 @@ test.describe('GanttSmart GCP app', () => {
               }),
               ...Array.from({ length: 24 }, (_, idx) =>
                 gqlIssue({
-                  id: `uuid-extra-${String(idx + 1)}`,
-                  identifier: `ENG-${String(102 + idx)}`,
-                  title: `Extra task ${String(idx + 1)}`,
+                  id: `uuid-extra-${idx + 1}`,
+                  identifier: `ENG-${102 + idx}`,
+                  title: `Extra task ${idx + 1}`,
                   description: `${startTagOffsetDays(-2)}\nDetails`,
                   dueDate: isoOffsetDays(32 + idx),
                 }),

@@ -352,7 +352,7 @@ test.describe('GanttSmart GCP app', () => {
   test('shares the days off calendar through the server API', async ({ request, baseURL }) => {
     const origin = baseURL ?? 'http://127.0.0.1:4173';
     const headers = { origin, 'content-type': 'application/json' };
-    const label = `e2e-${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
+    const label = `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     const created = await request.post('/api/days-off', {
       headers,

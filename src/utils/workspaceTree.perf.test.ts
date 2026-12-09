@@ -31,13 +31,13 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
 
   const subInitCount = Math.max(1, Math.floor(projectCount / 4));
   for (let s = 0; s < subInitCount; s++) {
-    const subId = `sub-${String(s)}`;
+    const subId = `sub-${s}`;
     initiativesById.set(
       subId,
       makeInitiative({
         id: subId,
-        name: `Sub-Initiative ${String(s)}`,
-        slugId: `SUB-${String(s)}`,
+        name: `Sub-Initiative ${s}`,
+        slugId: `SUB-${s}`,
         health: null,
         startDate: '2026-04-01',
         ownerId: 'u-1',
@@ -48,14 +48,14 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
   }
 
   for (let p = 0; p < projectCount; p++) {
-    const pid = `proj-${String(p)}`;
-    const parentSubId = `sub-${String(p % subInitCount)}`;
+    const pid = `proj-${p}`;
+    const parentSubId = `sub-${p % subInitCount}`;
     projectsById.set(
       pid,
       makeProject({
         id: pid,
-        name: `Project ${String(p)}`,
-        slugId: `P-${String(p)}`,
+        name: `Project ${p}`,
+        slugId: `P-${p}`,
         startDate: '2026-04-01',
         targetDate: '2026-08-31',
         leadId: 'u-1',
@@ -63,8 +63,8 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
         initiativeIds: [parentSubId],
         milestones: [
           makeMilestone({
-            id: `ms-${String(p)}`,
-            name: `Milestone ${String(p)}`,
+            id: `ms-${p}`,
+            name: `Milestone ${p}`,
             targetDate: '2026-06-15',
             sortOrder: p,
             createdAt: '2026-01-01T00:00:00Z',
@@ -78,13 +78,13 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
     const tasks: Task[] = [];
     for (let t = 0; t < tasksPerProject; t++) {
       const idx = p * tasksPerProject + t;
-      const id = `ENG-${String(idx)}`;
-      const nextId = t + 1 < tasksPerProject ? `ENG-${String(idx + 1)}` : null;
-      const prevId = t > 0 ? `ENG-${String(idx - 1)}` : null;
+      const id = `ENG-${idx}`;
+      const nextId = t + 1 < tasksPerProject ? `ENG-${idx + 1}` : null;
+      const prevId = t > 0 ? `ENG-${idx - 1}` : null;
       const task = makeTask({
         id,
-        uuid: `uuid-${String(idx)}`,
-        title: `Task ${String(idx)}`,
+        uuid: `uuid-${idx}`,
+        title: `Task ${idx}`,
         startDate: '2026-05-01',
         due: '2026-05-20',
         priorityVal: (idx % 4) + 1,
@@ -92,8 +92,8 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
         statusType: 'started',
         assignee: idx % 2 === 0 ? 'Alice' : 'Bob',
         projectId: pid,
-        projectName: `Project ${String(p)}`,
-        milestoneId: `ms-${String(p)}`,
+        projectName: `Project ${p}`,
+        milestoneId: `ms-${p}`,
         blocks: nextId ? [nextId] : [],
         blockedBy: prevId ? [prevId] : [],
       });

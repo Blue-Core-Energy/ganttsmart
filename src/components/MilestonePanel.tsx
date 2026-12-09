@@ -230,11 +230,7 @@ export default function MilestonePanel() {
                         : 'var(--color-text-secondary)',
                   }}
                 >
-                  {overdue
-                    ? `${String(Math.abs(daysLeft))}d overdue`
-                    : daysLeft === 0
-                      ? 'Due today'
-                      : `${String(daysLeft)}d remaining`}
+                  {overdue ? `${Math.abs(daysLeft)}d overdue` : daysLeft === 0 ? 'Due today' : `${daysLeft}d remaining`}
                 </span>
               </MetadataRow>
             )}

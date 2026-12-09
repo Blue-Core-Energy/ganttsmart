@@ -468,7 +468,7 @@ export async function removeIssueRelation(issueId: string, relatedIssueId: strin
     const data: { issue?: { relations?: RelationConn | null } | null } = await gql(
       `query($id: String!, $after: String) {
         issue(id: $id) {
-          relations(first: ${String(REMOVE_RELATION_PAGE_SIZE)}, after: $after) {
+          relations(first: ${REMOVE_RELATION_PAGE_SIZE}, after: $after) {
             nodes {
               id
               type

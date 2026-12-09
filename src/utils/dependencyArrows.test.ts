@@ -35,7 +35,7 @@ const ARROW_HEAD = 10;
 function at<T>(arr: readonly T[], idx: number): T {
   const item = arr.at(idx);
   if (item === undefined) {
-    throw new Error(`Expected element at index ${String(idx)} (length ${String(arr.length)})`);
+    throw new Error(`Expected element at index ${idx} (length ${arr.length})`);
   }
   return item;
 }
@@ -118,7 +118,7 @@ function expectNoUnrelatedVerticalOverlap(routed: ReturnType<typeof route>) {
           if (overlap > 2) {
             expect(
               Math.abs(va.x - vb.x),
-              `${a.sourceId}->${a.targetId} (x=${String(va.x)}) vs ${b.sourceId}->${b.targetId} (x=${String(vb.x)})`,
+              `${a.sourceId}->${a.targetId} (x=${va.x}) vs ${b.sourceId}->${b.targetId} (x=${vb.x})`,
             ).toBeGreaterThanOrEqual(ARROW_STAGGER_STEP - 1);
           }
         }
@@ -165,7 +165,7 @@ describe('buildArrowPath', () => {
     expect(path.match(/Q/g)?.length).toBe(4);
 
     const sharp = buildArrowPath({ fromX: 300, fromY: 50, toX: 100, toY: 94 }, { cornerRadius: 0 });
-    expect(sharp).toBe(`M 300 50 H 310 V ${String(50 + ARROW_LANE_OFFSET)} H 88 V 94 H 100`);
+    expect(sharp).toBe(`M 300 50 H 310 V ${50 + ARROW_LANE_OFFSET} H 88 V 94 H 100`);
   });
 
   it('puts the lane on the side the target is on, so it never runs along another row', () => {
@@ -202,19 +202,19 @@ describe('buildArrowPath', () => {
     for (let gap = 0; gap < ARROW_DIRECT_MIN_GAP; gap++) {
       const path = buildArrowPath({ fromX: 100, fromY: 50, toX: 100 + gap, toY: 90 }, { cornerRadius: 0 });
       const pts = points(path);
-      expect(pts, `gap=${String(gap)}`).toHaveLength(6);
+      expect(pts, `gap=${gap}`).toHaveLength(6);
       // Exits >= EXIT_STUB right of source bar
-      expect(at(pts, 1).x - 100, `gap=${String(gap)}`).toBe(EXIT_STUB);
+      expect(at(pts, 1).x - 100, `gap=${gap}`).toBe(EXIT_STUB);
       // Travels in row-divider gutter
-      expect(at(pts, 2).y, `gap=${String(gap)}`).toBe(50 + ROW_HEIGHT / 2);
+      expect(at(pts, 2).y, `gap=${gap}`).toBe(50 + ROW_HEIGHT / 2);
       // Enters >= ENTRY_STUB left of target bar
-      expect(100 + gap - at(pts, 4).x, `gap=${String(gap)}`).toBe(ENTRY_STUB);
+      expect(100 + gap - at(pts, 4).x, `gap=${gap}`).toBe(ENTRY_STUB);
     }
 
     // For dx >= 22: Z-shape never travels left of source and always enters with >= ENTRY_STUB
     for (let gap = ARROW_DIRECT_MIN_GAP; gap <= 40; gap++) {
       const pts = points(buildArrowPath({ fromX: 100, fromY: 50, toX: 100 + gap, toY: 90 }, { cornerRadius: 0 }));
-      expect(pts, `gap=${String(gap)}`).toHaveLength(4);
+      expect(pts, `gap=${gap}`).toHaveLength(4);
       expect(Math.min(...pts.map((p) => p.x))).toBe(100);
       expect(100 + gap - at(pts, -2).x).toBeGreaterThanOrEqual(ENTRY_STUB);
     }
@@ -252,8 +252,8 @@ describe('buildArrowPath', () => {
 
   it('never staggers lanes beyond the row gap, even with more overlapping lanes than tracks', () => {
     const arrows = Array.from({ length: ARROW_LANE_MAX_STEPS * 2 + 5 }, (_, i) => ({
-      sourceId: `S${String(i)}`,
-      targetId: `T${String(i)}`,
+      sourceId: `S${i}`,
+      targetId: `T${i}`,
       fromX: 400 - i * 20,
       fromY: 50,
       toX: 100 - i * 10,
@@ -269,7 +269,7 @@ describe('buildArrowPath', () => {
       const pts = points(buildArrowPath(endpoints));
       expect(pts[0]).toEqual({ x: endpoints.fromX, y: endpoints.fromY });
       expect(pts[pts.length - 1]).toEqual({ x: endpoints.toX, y: endpoints.toY });
-      expect(buildArrowPath(endpoints).endsWith(`H ${String(endpoints.toX)}`)).toBe(true);
+      expect(buildArrowPath(endpoints).endsWith(`H ${endpoints.toX}`)).toBe(true);
     }
   });
 });
@@ -683,8 +683,8 @@ describe('routeDependencyArrows', () => {
         const fromX = 200 + (i % 12) * 36;
         const toX = fromX + 120 + Math.floor(nextRand() * 4) * 30;
         return {
-          sourceId: `S-${String(i)}`,
-          targetId: `T-${String(i)}`,
+          sourceId: `S-${i}`,
+          targetId: `T-${i}`,
           fromX,
           fromY: y1,
           toX,
@@ -705,8 +705,8 @@ describe('routeDependencyArrows', () => {
         const isBack = i % 3 === 0;
         const base = 100 + (i % 100) * 14;
         return {
-          sourceId: `S-${String(i)}`,
-          targetId: `T-${String(i)}`,
+          sourceId: `S-${i}`,
+          targetId: `T-${i}`,
           fromX: isBack ? base + 250 : base,
           fromY: y1,
           toX: isBack ? base : base + 280,

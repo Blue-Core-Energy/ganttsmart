@@ -81,7 +81,7 @@ export function createScheduleMock(
       const body = typeof variables['body'] === 'string' ? variables['body'] : '';
       state.creates.push(body);
       state.comments.push({
-        id: `comment-${String(state.comments.length + 1)}`,
+        id: `comment-${state.comments.length + 1}`,
         body,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

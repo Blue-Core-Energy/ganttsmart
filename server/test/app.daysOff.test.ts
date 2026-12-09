@@ -170,7 +170,7 @@ describe('days off: validation', () => {
     const store = createMemoryStore();
     for (let i = 0; i < 1000; i++) {
       await store.addDayOff('s', {
-        label: `d${String(i)}`,
+        label: `d${i}`,
         startDate: '2026-11-26',
         endDate: '2026-11-26',
         assigneeName: null,
@@ -186,7 +186,7 @@ describe('days off: validation', () => {
     const store = createMemoryStore();
     for (let i = 0; i < 999; i++) {
       await store.addDayOff('s', {
-        label: `d${String(i)}`,
+        label: `d${i}`,
         startDate: '2026-11-26',
         endDate: '2026-11-26',
         assigneeName: null,
@@ -195,9 +195,7 @@ describe('days off: validation', () => {
     const { app } = setup(store);
     const responses = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
-        Promise.resolve(
-          app.request('/api/days-off', send('POST', { label: `Race ${String(i)}`, startDate: '2026-11-27' })),
-        ),
+        Promise.resolve(app.request('/api/days-off', send('POST', { label: `Race ${i}`, startDate: '2026-11-27' }))),
       ),
     );
     const statuses = responses.map((r) => r.status).sort();

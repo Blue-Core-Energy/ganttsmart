@@ -15,27 +15,23 @@ export function computeExportPixelRatio(width: number, height: number): number {
     const tooWide = byWidth < 0.5;
     const tooTall = byHeight < 0.5;
     if (tooTall && !tooWide) {
-      throw new Error(
-        `Chart is too tall (${String(Math.round(height))}px) to export. Collapse some rows and try again.`,
-      );
+      throw new Error(`Chart is too tall (${Math.round(height)}px) to export. Collapse some rows and try again.`);
     }
     if (tooWide && !tooTall) {
       throw new Error(
-        `Chart is too wide (${String(Math.round(width))}px) to export at current zoom. Zoom out to Month or Quarter and try again.`,
+        `Chart is too wide (${Math.round(width)}px) to export at current zoom. Zoom out to Month or Quarter and try again.`,
       );
     }
     if (tooWide && tooTall) {
       throw new Error(
-        `Chart is too large (${String(Math.round(width))}×${String(Math.round(height))}px) to export. Zoom out or collapse rows and try again.`,
+        `Chart is too large (${Math.round(width)}×${Math.round(height)}px) to export. Zoom out or collapse rows and try again.`,
       );
     }
     if (height > width) {
-      throw new Error(
-        `Chart is too tall (${String(Math.round(height))}px) to export. Collapse some rows and try again.`,
-      );
+      throw new Error(`Chart is too tall (${Math.round(height)}px) to export. Collapse some rows and try again.`);
     }
     throw new Error(
-      `Chart is too wide (${String(Math.round(width))}px) to export at current zoom. Zoom out to Month or Quarter and try again.`,
+      `Chart is too wide (${Math.round(width)}px) to export at current zoom. Zoom out to Month or Quarter and try again.`,
     );
   }
   return rawRatio;
@@ -85,7 +81,7 @@ async function captureAsDataUrl(element: HTMLElement): Promise<{ dataUrl: string
     el.style.display = 'none';
   });
 
-  element.style.width = `${String(element.scrollWidth)}px`;
+  element.style.width = `${element.scrollWidth}px`;
 
   const scaledStrokes: Array<{ el: Element; orig: string | null }> = [];
   try {

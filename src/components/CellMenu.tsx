@@ -64,7 +64,7 @@ export default function CellMenu({
     [searchable, options, query],
   );
   const activeIndex = highlightedIndex >= filtered.length ? (filtered.length > 0 ? 0 : -1) : highlightedIndex;
-  const activeDescendantId = activeIndex >= 0 ? `${listboxId}-opt-${String(activeIndex)}` : undefined;
+  const activeDescendantId = activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined;
 
   const close = useCallback(
     (returnFocus?: boolean) => {
@@ -123,7 +123,7 @@ export default function CellMenu({
       className="z-[300] flex flex-col bg-bg-card border border-border-secondary rounded-lg shadow-xl outline-none print:hidden"
       style={{
         width: MENU_WIDTH,
-        maxWidth: `calc(100vw - ${String(VIEWPORT_MARGIN * 2)}px)`,
+        maxWidth: `calc(100vw - ${VIEWPORT_MARGIN * 2}px)`,
         maxHeight: MENU_MAX_HEIGHT,
       }}
     >
@@ -175,7 +175,7 @@ export default function CellMenu({
                 ref={(el) => {
                   optionRefs.current[idx] = el;
                 }}
-                id={`${listboxId}-opt-${String(idx)}`}
+                id={`${listboxId}-opt-${idx}`}
                 type="button"
                 role="option"
                 tabIndex={-1}

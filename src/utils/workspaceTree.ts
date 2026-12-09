@@ -274,7 +274,7 @@ export function taskToRow(
     startDate: task.startDate,
     due: isUnscheduled ? '' : task.due,
     isDueImplicit: task.isDueImplicit,
-    ...(isUnscheduled ? { isUnscheduled: true } : {}),
+    isUnscheduled: isUnscheduled ? true : undefined,
     status: task.status,
     statusType: task.statusType,
     priorityVal: task.priorityVal,

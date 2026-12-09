@@ -348,7 +348,7 @@ const AnchoredPopover = forwardRef<HTMLDivElement, AnchoredPopoverProps>(functio
       data-placement={position?.actualPlacement ?? placement}
       className={combinedClassName}
       style={{
-        maxWidth: defensiveMaxWidth ? `${String(defensiveMaxWidth)}px` : undefined,
+        maxWidth: defensiveMaxWidth ? `${defensiveMaxWidth}px` : undefined,
         ...style,
         position: 'fixed',
         top: position?.top ?? 0,

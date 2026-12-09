@@ -221,7 +221,7 @@ interface MutateTaskFieldParams {
 let undoIdCounter = 0;
 function nextUndoId(): string {
   undoIdCounter = (undoIdCounter + 1) % 1_000_000;
-  return `undo-${String(Date.now())}-${String(undoIdCounter)}`;
+  return `undo-${Date.now()}-${undoIdCounter}`;
 }
 
 function projectIdFromRowKey(rowKey: string): string | null {
@@ -2343,7 +2343,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
             externalTasks: revertFailed(loaded.externalTasks),
           }));
           toastError(
-            `Could not fully move ${String(failed.length)} ${failed.length === 1 ? 'task' : 'tasks'} off ${added.label}`,
+            `Could not fully move ${failed.length} ${failed.length === 1 ? 'task' : 'tasks'} off ${added.label}`,
           );
         }
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return [];
@@ -2371,7 +2371,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           });
         pushUndoableToast({
           targetKey: `snap:${added.label}`,
-          label: `${String(saved.length)} ${saved.length === 1 ? 'task' : 'tasks'} moved off ${added.label}`,
+          label: `${saved.length} ${saved.length === 1 ? 'task' : 'tasks'} moved off ${added.label}`,
           revertLocal: () => {
             updateAllCachedTasks((loaded) => ({
               ...loaded,
@@ -2400,7 +2400,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
               externalTasks: applySaved(loaded.externalTasks),
             }));
           },
-          successMessage: `${added.label} added: moved ${String(saved.length)} ${saved.length === 1 ? 'task' : 'tasks'} to the next workday`,
+          successMessage: `${added.label} added: moved ${saved.length} ${saved.length === 1 ? 'task' : 'tasks'} to the next workday`,
         });
         return saved;
       } finally {
@@ -3358,7 +3358,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           const label =
             succeededPairs.length === 1
               ? `${firstSucceeded.sourceTask.id} blocks ${firstSucceeded.targetTask.id}`
-              : `${String(succeededPairs.length)} dependencies on ${anchorTask.id}`;
+              : `${succeededPairs.length} dependencies on ${anchorTask.id}`;
 
           const revertLocal = () => {
             updateAllCachedTasks((loaded) => {
@@ -3436,7 +3436,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           const toastMsg =
             succeededPairs.length === 1
               ? `${firstSucceeded.sourceTask.id} now blocks ${firstSucceeded.targetTask.id}${hiddenSuffix}`
-              : `Added ${String(succeededPairs.length)} dependencies to ${anchorTask.id}${hiddenSuffix}`;
+              : `Added ${succeededPairs.length} dependencies to ${anchorTask.id}${hiddenSuffix}`;
 
           pushUndoableToast({
             id: undoId,

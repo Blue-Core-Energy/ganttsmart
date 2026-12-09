@@ -122,7 +122,7 @@ export async function gql<T = Record<string, unknown>>(
           options: { retries: retries - 1, networkRetries, retryable },
         };
       } else {
-        throw new Error(`Linear API error (${String(res.status)}): ${text || res.statusText}`);
+        throw new Error(`Linear API error (${res.status}): ${text || res.statusText}`);
       }
     } else {
       const data: unknown = await res.json();

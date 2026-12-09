@@ -28,7 +28,7 @@ export function formatDateCompact(dateStr: string, includeYear: boolean): string
 }
 
 export function formatIsoDate(date: Date): string {
-  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export function addDays(date: Date, days: number): Date {

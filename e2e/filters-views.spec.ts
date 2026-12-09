@@ -562,9 +562,9 @@ test.describe('GanttSmart GCP app', () => {
     const unscheduledIssues = Array.from({ length: 25 }, (_, idx) => {
       const num = idx + 1;
       return gqlIssue({
-        id: `uuid-unscheduled-${String(num)}`,
+        id: `uuid-unscheduled-${num}`,
         identifier: `ENG-2${String(num).padStart(2, '0')}`,
-        title: `Unscheduled backlog item ${String(num)}`,
+        title: `Unscheduled backlog item ${num}`,
         priority: 4,
         state: { name: 'Backlog', type: 'backlog' },
         canceledAt: null,
