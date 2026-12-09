@@ -995,7 +995,9 @@ const GanttRow = memo(function GanttRow({
         {item.id}
       </a>
     ) : (
-      <span className={`font-mono text-[10px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>
+      <span
+        className={`font-mono text-[10px] tracking-[0.03em] shrink-0 ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
+      >
         {item.id}
       </span>
     );
@@ -1263,7 +1265,9 @@ const GanttRow = memo(function GanttRow({
                   <StatusIcon type={item.statusType} color={statusDotColor} size={14} />
                 </span>
               </span>
-              <span className={`text-[11.5px] truncate group-hover/status:text-text-primary ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}>
+              <span
+                className={`text-[11.5px] truncate group-hover/status:text-text-primary ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
+              >
                 {item.status}
               </span>
             </button>

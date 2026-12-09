@@ -568,7 +568,7 @@ export default function FolderBreadcrumb({
                     setHighlightedIndex(0);
                   }}
                   placeholder={dropdownMode.kind === 'root' ? 'Search initiatives…' : 'Search initiatives & projects…'}
-                  className="w-full pl-2.5 pr-7 py-1.5 text-xs bg-bg-primary border border-border-secondary rounded-md text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
+                  className="w-full pl-2.5 pr-7 py-1.5 text-xs bg-bg-primary border border-border-secondary rounded-md text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
                 />
                 {query && (
                   <button
@@ -580,7 +580,7 @@ export default function FolderBreadcrumb({
                       setHighlightedIndex(0);
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                   >
                     <X size={12} strokeWidth={1.5} aria-hidden="true" />
                   </button>

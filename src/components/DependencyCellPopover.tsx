@@ -270,7 +270,7 @@ export default function DependencyCellPopover({
                   data-remove-dep={id}
                   aria-label={`Remove ${id}`}
                   onClick={() => void handleRemove(id)}
-                  className="shrink-0 w-6 h-6 -my-1 -mr-1 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="shrink-0 w-6 h-6 -m-1 inline-flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <X size={10} strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -299,7 +299,7 @@ export default function DependencyCellPopover({
             setHighlightedIndex(0);
           }}
           placeholder="Search or enter ID (e.g. ENG-42)…"
-          className="w-full h-7 px-2 bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs outline-none transition-colors hover:border-border-secondary focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted"
+          className="w-full h-7 px-2 bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted"
         />
       </div>
 

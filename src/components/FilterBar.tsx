@@ -223,7 +223,7 @@ export default function FilterBar({
           <button
             type="button"
             onClick={clearAll}
-            className="ml-1 inline-flex items-center min-h-6 px-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
+            className="ml-1 inline-flex items-center h-6 px-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
           >
             Clear all
           </button>

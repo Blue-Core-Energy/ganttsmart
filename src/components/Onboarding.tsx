@@ -59,7 +59,7 @@ export default function Onboarding({ onComplete }: Props) {
         {steps.map((_, i) => (
           <div
             key={i}
-            className={`w-2 h-2 rounded-full transition-[width,background-color] ${
+            className={`w-2 h-2 rounded-full transition-colors ${
               i === step ? 'bg-accent w-6' : i < step ? 'bg-accent/50' : 'bg-border-secondary'
             }`}
           />

@@ -22,7 +22,7 @@ interface Props {
 }
 
 const inputCls =
-  'w-full px-3 py-2 bg-bg-primary border border-border-secondary rounded-md text-text-primary text-xs outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted';
+  'w-full px-3 py-2 bg-bg-primary border border-border-secondary rounded-md text-text-primary text-xs outline-none focus:border-accent placeholder:text-text-muted';
 
 const textareaCls = `${inputCls} resize-y leading-relaxed`;
 

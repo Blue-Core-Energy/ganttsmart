@@ -510,10 +510,7 @@ export default function GanttView({
 
   return (
     <div className="h-screen flex flex-col bg-bg-primary overflow-hidden print:h-auto print:block print:overflow-visible">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[400] focus:px-3 focus:py-1.5 focus:rounded-md focus:bg-accent focus:text-white focus:text-xs focus:font-medium focus:shadow-lg"
-      >
+      <a href="#main-content" className="skip-link">
         Skip to schedule
       </a>
       {showOnboarding && <Onboarding onComplete={completeOnboarding} />}
@@ -555,7 +552,11 @@ export default function GanttView({
         onLoadAllProjects={loadAllScopeProjects}
       />
 
-      <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden print:overflow-visible outline-none">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 min-h-0 overflow-hidden print:overflow-visible outline-none"
+      >
         <h1 className="sr-only">{projectName || 'GanttSmart Schedule'}</h1>
         <GanttChart
           tasks={ganttTasks}

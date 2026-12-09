@@ -16,7 +16,7 @@ interface Props {
 }
 
 const inputCls =
-  'w-full h-8 px-2.5 bg-bg-primary border border-border-secondary rounded-md text-text-primary text-xs outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted';
+  'w-full h-8 px-2.5 bg-bg-primary border border-border-secondary rounded-md text-text-primary text-xs outline-none focus:border-accent placeholder:text-text-muted';
 
 type Scope = 'company' | 'person';
 

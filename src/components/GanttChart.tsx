@@ -1995,7 +1995,7 @@ export default function GanttChart({
                       onMouseDown={(e) => {
                         e.stopPropagation();
                       }}
-                      className="inline-flex items-center justify-center w-6 h-6 -ml-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="inline-flex items-center justify-center w-6 h-6 -ml-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <ChevronRight
                         size={12}
@@ -2269,7 +2269,7 @@ export default function GanttChart({
                             }}
                             className={`h-7 w-full min-w-0 pl-6 ${
                               filters.search ? 'pr-7' : 'pr-2'
-                            } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
+                            } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
                           />
                           {filters.search && (
                             <button
@@ -2281,7 +2281,7 @@ export default function GanttChart({
                                 onFiltersChange({ ...filters, search: '' });
                                 searchInputRef.current?.focus();
                               }}
-                              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
                             >
                               <X size={10} strokeWidth={1.5} aria-hidden="true" />
                             </button>
@@ -2308,7 +2308,7 @@ export default function GanttChart({
                             e.stopPropagation();
                             setOpenFilterKey((prev) => (prev === key ? null : key));
                           }}
-                          className={`inline-flex items-center justify-center w-6 h-6 -my-0.5 rounded transition-[color,background-color,opacity] cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                          className={`inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                             isFilterActive
                               ? 'text-accent bg-accent/15 hover:bg-accent/25 opacity-100'
                               : isFilterOpen
@@ -2363,7 +2363,7 @@ export default function GanttChart({
                           data-header-current={d.isCurrent ? 'true' : undefined}
                           className={`text-[10px] text-center py-1.5 shrink-0 border-r border-border-primary/60 overflow-hidden whitespace-nowrap ${
                             d.isCurrent
-                              ? 'text-accent-text font-bold bg-accent/[0.08]'
+                              ? 'font-bold bg-accent/[0.08]'
                               : d.isWeekend
                                 ? 'bg-bg-hover/40 text-text-muted'
                                 : 'text-text-muted'
@@ -2372,13 +2372,12 @@ export default function GanttChart({
                           title={d.dayOff}
                           style={{
                             width: d.days * dayWidth,
+                            ...(d.isCurrent ? { color: 'var(--color-accent-text)' } : undefined),
                           }}
                         >
                           <div className="leading-none">{d.label}</div>
                           {d.sub !== undefined && (
-                            <div
-                              className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? 'text-accent-text' : 'text-text-muted'}`}
-                            >
+                            <div className={`text-[8px] leading-none mt-0.5 ${d.isCurrent ? '' : 'text-text-muted'}`}>
                               {d.sub}
                             </div>
                           )}
