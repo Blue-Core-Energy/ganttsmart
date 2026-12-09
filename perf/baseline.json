@@ -111,10 +111,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "11c0b77",
+    "commit": "6c9278f",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 308897,
-    "initialLoadGzip": 88779,
+    "initialLoadRaw": 309188,
+    "initialLoadGzip": 88826,
     "chunks": {
       "App.js": {
         "raw": 14445,
@@ -165,8 +165,8 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 72408,
-        "gzip": 12224
+        "raw": 72703,
+        "gzip": 12276
       },
       "index.js": {
         "raw": 6732,
