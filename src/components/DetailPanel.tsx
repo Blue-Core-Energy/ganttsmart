@@ -104,7 +104,7 @@ function ProgressBar({
         </span>
       </div>
       <div className="w-full h-1.5 rounded-full bg-bg-hover overflow-hidden">
-        <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${percent}%` }} />
+        <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${percent}%` }} />
       </div>
     </div>
   );

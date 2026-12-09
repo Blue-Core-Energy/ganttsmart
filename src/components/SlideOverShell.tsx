@@ -202,7 +202,7 @@ export function ProgressCard({
         </div>
         <div className="h-2 rounded-full bg-border-primary overflow-hidden">
           <div
-            className="h-full rounded-full transition-all"
+            className="h-full rounded-full transition-[width]"
             style={{
               width: `${percent}%`,
               background: percent === 100 ? 'var(--color-success)' : 'var(--color-accent)',

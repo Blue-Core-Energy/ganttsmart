@@ -2306,7 +2306,7 @@ export default function GanttChart({
                             e.stopPropagation();
                             setOpenFilterKey((prev) => (prev === key ? null : key));
                           }}
-                          className={`inline-flex items-center justify-center w-6 h-6 -my-0.5 rounded transition-all cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                          className={`inline-flex items-center justify-center w-6 h-6 -my-0.5 rounded transition-[color,background-color,opacity] cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                             isFilterActive
                               ? 'text-accent bg-accent/15 hover:bg-accent/25 opacity-100'
                               : isFilterOpen
