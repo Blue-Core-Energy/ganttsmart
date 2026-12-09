@@ -174,7 +174,7 @@ export default function FilterBar({
             hasMainRow ? 'border-t border-border-primary/50' : ''
           }`}
         >
-          <span className="text-[10.5px] uppercase tracking-wider text-text-muted font-semibold mr-1">Filters</span>
+          <span className="text-[11px] uppercase tracking-wider text-text-muted font-semibold mr-1">Filters</span>
           {hasSearch && (
             <ActiveChip
               label={`"${filters.search}"`}

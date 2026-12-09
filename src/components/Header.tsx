@@ -514,7 +514,7 @@ export default memo(function Header({
 
               {/* Theme */}
               <div className="px-2.5 py-1.5 flex flex-col gap-1.5">
-                <span className="text-[10.5px] font-medium text-text-muted">Theme</span>
+                <span className="text-[11px] font-medium text-text-muted">Theme</span>
                 <ThemeToggle theme={theme} onThemeChange={onThemeChange} />
               </div>
 
