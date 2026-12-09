@@ -566,7 +566,7 @@ export default function FolderBreadcrumb({
                     setHighlightedIndex(0);
                   }}
                   placeholder={dropdownMode.kind === 'root' ? 'Search initiatives…' : 'Search initiatives & projects…'}
-                  className="w-full pl-2.5 pr-7 py-1.5 text-xs bg-bg-primary border border-border-secondary rounded-md text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
+                  className="w-full pl-2.5 pr-7 py-1.5 text-xs bg-bg-primary border border-border-secondary rounded-md text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
                 />
                 {query && (
                   <button

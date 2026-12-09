@@ -2259,7 +2259,7 @@ export default function GanttChart({
                             }}
                             className={`h-7 w-full min-w-0 pl-6 ${
                               filters.search ? 'pr-6' : 'pr-2'
-                            } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
+                            } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
                           />
                           {filters.search && (
                             <button

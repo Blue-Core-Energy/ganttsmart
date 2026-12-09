@@ -113,7 +113,7 @@ function ArrowPathItem({
         tabIndex={0}
         aria-pressed={isSelected}
         aria-label={`Dependency: ${tooltip}`}
-        className="dep-arrow-hit pointer-events-auto cursor-pointer outline-none"
+        className="dep-arrow-hit pointer-events-auto cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
         onClick={(e) => {
           e.stopPropagation();
           onSelectArrow?.(a.sourceId, a.targetId);

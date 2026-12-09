@@ -297,7 +297,7 @@ export default function DependencyCellPopover({
             setHighlightedIndex(0);
           }}
           placeholder="Search or enter ID (e.g. ENG-42)…"
-          className="w-full h-7 px-2 bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted"
+          className="w-full h-7 px-2 bg-bg-primary border border-border-primary rounded-md text-text-primary text-xs outline-none transition-colors hover:border-border-secondary focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted"
         />
       </div>
 

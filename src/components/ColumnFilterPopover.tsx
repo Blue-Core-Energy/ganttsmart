@@ -248,7 +248,7 @@ function AssigneeFilterPopover({
               }
             }}
             placeholder="Search assignees…"
-            className="h-7 w-full pl-6 pr-2 bg-bg-hover/60 border border-border-primary rounded text-xs text-text-primary outline-none focus:border-accent placeholder:text-text-muted"
+            className="h-7 w-full pl-6 pr-2 bg-bg-hover/60 border border-border-primary rounded text-xs text-text-primary outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 placeholder:text-text-muted"
           />
         </div>
       )}
