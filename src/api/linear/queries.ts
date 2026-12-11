@@ -26,7 +26,9 @@ import {
   type InitiativeStatus,
   type Milestone,
   type Project,
+  type ProjectAnchor,
   type ProjectNode,
+  type ProjectRelationNode,
   type ProjectStatus,
   type ProjectSummary,
   type Task,
@@ -232,6 +234,64 @@ export async function fetchProjectStatuses(): Promise<ProjectStatus[]> {
   );
   const nodes = data.projectStatuses?.nodes ?? [];
   return [...nodes].sort((a, b) => a.position - b.position);
+}
+
+const PROJECT_RELATIONS_PAGE_SIZE = 250;
+
+export const PROJECT_RELATIONS_QUERY = `query ProjectRelations($after: String) { projectRelations(first: ${PROJECT_RELATIONS_PAGE_SIZE}, after: $after) { nodes { id type archivedAt anchorType relatedAnchorType project { id } relatedProject { id } projectMilestone { id } relatedProjectMilestone { id } } pageInfo { hasNextPage endCursor } } }`;
+
+interface RawProjectRelationNode {
+  id?: string | null;
+  type?: string | null;
+  archivedAt?: string | null;
+  anchorType?: string | null;
+  relatedAnchorType?: string | null;
+  project?: { id?: string | null } | null;
+  relatedProject?: { id?: string | null } | null;
+  projectMilestone?: { id?: string | null } | null;
+  relatedProjectMilestone?: { id?: string | null } | null;
+}
+
+function normalizeProjectAnchor(raw: unknown): ProjectAnchor | null {
+  if (raw === 'start' || raw === 'end' || raw === 'milestone') return raw;
+  return null;
+}
+
+/**
+ * Fetch workspace ProjectRelations using flat scalar/reference pagination so queries stay
+ * far below Linear's 10,000 complexity limit.
+ */
+export async function fetchProjectRelations(): Promise<ProjectRelationNode[]> {
+  const byId = new Map<string, ProjectRelationNode>();
+  await paginateCursor<RawProjectRelationNode>(
+    PROJECTS_MAX_PAGES,
+    async (after) => {
+      const data = await gql<{ projectRelations?: PageConnection<RawProjectRelationNode> }>(PROJECT_RELATIONS_QUERY, {
+        after,
+      });
+      return data.projectRelations;
+    },
+    (node) => {
+      if (!node.id || node.archivedAt || byId.has(node.id)) return;
+      if (node.type && node.type.toLowerCase() !== 'dependency') return;
+      const projectId = node.project?.id;
+      const relatedProjectId = node.relatedProject?.id;
+      if (!projectId || !relatedProjectId) return;
+      const anchorType = normalizeProjectAnchor(node.anchorType);
+      const relatedAnchorType = normalizeProjectAnchor(node.relatedAnchorType);
+      if (!anchorType || !relatedAnchorType) return;
+      byId.set(node.id, {
+        id: node.id,
+        projectId,
+        relatedProjectId,
+        anchorType,
+        relatedAnchorType,
+        projectMilestoneId: node.projectMilestone?.id || null,
+        relatedProjectMilestoneId: node.relatedProjectMilestone?.id || null,
+      });
+    },
+  );
+  return [...byId.values()];
 }
 
 export const SCHEDULE_COMMENTS_QUERY = `query ScheduleComments($ids: [ID!]!) { issues(first: ${SCHEDULE_COMMENT_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id updatedAt ${SCHEDULE_COMMENTS_FIELDS} } } }`;

@@ -23,6 +23,7 @@ import {
   fetchIssues,
   fetchProjectDirectory,
   fetchProjectMilestonesBatch,
+  fetchProjectRelations,
   fetchProjectStatuses,
   fetchProjects,
   fetchWorkflowStates,
@@ -61,6 +62,7 @@ import {
   type Milestone,
   type Project,
   type ProjectNode,
+  type ProjectRelationNode,
   type ProjectStatus,
   type ProjectSummary,
   type ScopeKind,
@@ -339,6 +341,7 @@ export function useLinearData(
 
   const [initiativesById, setInitiativesById] = useState<Map<string, InitiativeNode>>(() => new Map());
   const [projectsById, setProjectsById] = useState<Map<string, ProjectNode>>(() => new Map());
+  const [projectRelations, setProjectRelations] = useState<ProjectRelationNode[]>([]);
   const [projectStatuses, setProjectStatuses] = useState<ProjectStatus[]>([]);
   const [tasksByProjectId, setTasksByProjectId] = useState<Map<string, LoadedProjectTasks>>(() => new Map());
   const [loadingProjectIds, setLoadingProjectIds] = useState<Set<string>>(() => new Set());
@@ -1069,14 +1072,15 @@ export function useLinearData(
       const startEpoch = mutationEpochRef.current;
       const seq = ++directoryLoadSeqRef.current;
 
-      const [initRes, projDirRes, statusRes] = await Promise.allSettled([
+      const [initRes, projDirRes, statusRes, relRes] = await Promise.allSettled([
         fetchInitiatives(),
         fetchProjectDirectory(),
         fetchProjectStatuses(),
+        fetchProjectRelations(),
       ]);
 
       // Check auth expiration errors
-      for (const r of [initRes, projDirRes, statusRes]) {
+      for (const r of [initRes, projDirRes, statusRes, relRes]) {
         if (r.status === 'rejected' && handleAuthExpired(r.reason, options.silent)) {
           throw r.reason;
         }
@@ -1171,6 +1175,31 @@ export function useLinearData(
           }
           return next;
         });
+      }
+
+      const knownProjectIds = new Set<string>(
+        loadedProjs !== null ? loadedProjs.map((p) => p.id) : projectsByIdRef.current.keys(),
+      );
+      if (relRes.status === 'fulfilled') {
+        const pruned = relRes.value.filter(
+          (rel) => knownProjectIds.has(rel.projectId) && knownProjectIds.has(rel.relatedProjectId),
+        );
+        setProjectRelations((prev) => (pruned.length === 0 && prev.length === 0 ? prev : pruned));
+      } else {
+        console.warn(
+          'Failed to fetch project relations — continuing without them:',
+          relRes.reason instanceof Error ? relRes.reason.message : relRes.reason,
+        );
+        if (!options.silent) {
+          setProjectRelations((prev) => (prev.length === 0 ? prev : []));
+        } else if (loadedProjs !== null) {
+          setProjectRelations((prev) => {
+            const next = prev.filter(
+              (rel) => knownProjectIds.has(rel.projectId) && knownProjectIds.has(rel.relatedProjectId),
+            );
+            return next.length === prev.length ? prev : next;
+          });
+        }
       }
 
       if (loadedInits !== null || loadedProjs !== null) {
@@ -3866,6 +3895,7 @@ export function useLinearData(
     initiativesById,
     projectNodes,
     projectsById,
+    projectRelations,
     projectStatuses,
     activeScope,
     preferredInitiativePath,
