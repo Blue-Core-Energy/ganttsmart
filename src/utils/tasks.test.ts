@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { makeFilters, makeTask as buildTask } from '@/test/factories';
-import type { Task } from '@/types';
+import type { DayOff, Task } from '@/types';
 import {
   applyCustomOrder,
   buildTaskHierarchy,
+  compareRowByColumn,
   computeDepViolations,
   filterTasks,
   hasActiveRowFilters,
   isTaskDone,
   matchesFilters,
+  precomputeSortContext,
   reorderWithinHierarchy,
+  sortItemsByRules,
   sortTasks,
+  type SortContext,
+  type SortDirection,
+  type SortRule,
 } from './tasks';
 
 const makeTask = (overrides: Partial<Task> = {}): Task =>
@@ -390,5 +396,213 @@ describe('reorderWithinHierarchy', () => {
         'u-c2',
       ]);
     });
+  });
+});
+
+describe('column sorting (IT-288): precomputeSortContext, compareRowByColumn, sortItemsByRules', () => {
+  const sortIds = (items: Task[], key: SortRule['key'], direction: SortDirection, daysOff?: DayOff[]) =>
+    sortItemsByRules(items, [{ key, direction }], undefined, daysOff).map((t) => t.id);
+
+  it('sorts natural/numeric IDs (ENG-2 before ENG-10, I-7 before I-13) and keeps empty IDs last in both directions', () => {
+    const t10 = makeTask({ id: 'ENG-10', uuid: 'u-10' });
+    const t2 = makeTask({ id: 'ENG-2', uuid: 'u-2' });
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1' });
+    const tCtrl = makeTask({ id: 'CTRL-3', uuid: 'u-c3' });
+    const tEmpty = makeTask({ id: '', uuid: 'u-empty' });
+
+    expect(sortIds([t10, tEmpty, t2, tCtrl, t1], 'id', 'asc')).toEqual(['CTRL-3', 'ENG-1', 'ENG-2', 'ENG-10', '']);
+    expect(sortIds([t10, tEmpty, t2, tCtrl, t1], 'id', 'desc')).toEqual(['ENG-10', 'ENG-2', 'ENG-1', 'CTRL-3', '']);
+  });
+
+  it('sorts task titles via localeCompare with empty titles always last', () => {
+    const a = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Alpha' });
+    const b = makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Beta' });
+    const c = makeTask({ id: 'ENG-3', uuid: 'u-3', title: 'Gamma' });
+    const empty = makeTask({ id: 'ENG-4', uuid: 'u-4', title: '  ' });
+
+    expect(sortIds([c, empty, a, b], 'task', 'asc')).toEqual(['ENG-1', 'ENG-2', 'ENG-3', 'ENG-4']);
+    expect(sortIds([c, empty, a, b], 'task', 'desc')).toEqual(['ENG-3', 'ENG-2', 'ENG-1', 'ENG-4']);
+  });
+
+  it('sorts assignee alphabetically and keeps Unassigned/empty last in both asc and desc', () => {
+    const alice = makeTask({ id: 'ENG-1', uuid: 'u-1', assignee: 'Alice' });
+    const bob = makeTask({ id: 'ENG-2', uuid: 'u-2', assignee: 'Bob' });
+    const unassigned = makeTask({ id: 'ENG-3', uuid: 'u-3', assignee: 'Unassigned' });
+    const blank = makeTask({ id: 'ENG-4', uuid: 'u-4', assignee: '' });
+
+    expect(sortIds([bob, unassigned, alice, blank], 'assignee', 'asc')).toEqual(['ENG-1', 'ENG-2', 'ENG-3', 'ENG-4']);
+    expect(sortIds([bob, unassigned, alice, blank], 'assignee', 'desc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3', 'ENG-4']);
+  });
+
+  it('sorts status by workflow progression then label, with empty status always last', () => {
+    const backlog = makeTask({ id: 'ENG-1', uuid: 'u-1', status: 'Backlog', statusType: 'backlog' });
+    const todo = makeTask({ id: 'ENG-2', uuid: 'u-2', status: 'Todo', statusType: 'unstarted' });
+    const prog = makeTask({ id: 'ENG-3', uuid: 'u-3', status: 'In Progress', statusType: 'started' });
+    const done = makeTask({ id: 'ENG-4', uuid: 'u-4', status: 'Done', statusType: 'completed' });
+    const empty = makeTask({ id: 'ENG-5', uuid: 'u-5', status: '', statusType: '' });
+
+    expect(sortIds([done, empty, prog, backlog, todo], 'status', 'asc')).toEqual([
+      'ENG-1',
+      'ENG-2',
+      'ENG-3',
+      'ENG-4',
+      'ENG-5',
+    ]);
+    expect(sortIds([done, empty, prog, backlog, todo], 'status', 'desc')).toEqual([
+      'ENG-4',
+      'ENG-3',
+      'ENG-2',
+      'ENG-1',
+      'ENG-5',
+    ]);
+  });
+
+  it('sorts start dates chronologically with null/empty always last', () => {
+    const early = makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-05-01' });
+    const mid = makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-05-10' });
+    const none = makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: null });
+
+    expect(sortIds([mid, none, early], 'start', 'asc')).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+    expect(sortIds([mid, none, early], 'start', 'desc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3']);
+  });
+
+  it('sorts due dates chronologically and treats unscheduled/placeholder due dates as empty (always last)', () => {
+    const early = makeTask({ id: 'ENG-1', uuid: 'u-1', due: '2026-05-05' });
+    const late = makeTask({ id: 'ENG-2', uuid: 'u-2', due: '2026-05-20' });
+    const unsched = makeTask({ id: 'ENG-3', uuid: 'u-3', due: '', isUnscheduled: true });
+    const extUnsched = makeTask({
+      id: 'ENG-4',
+      uuid: 'u-4',
+      due: '2026-05-01',
+      isExternal: true,
+      isUnscheduledExternal: true,
+    });
+
+    expect(sortIds([late, unsched, early, extUnsched], 'due', 'asc')).toEqual(['ENG-1', 'ENG-2', 'ENG-3', 'ENG-4']);
+    expect(sortIds([late, unsched, early, extUnsched], 'due', 'desc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3', 'ENG-4']);
+
+    const placeholderRow = {
+      rowKey: 'proj:1',
+      kind: 'project' as const,
+      id: 'P-1',
+      uuid: 'p-1',
+      title: 'Placeholder Project',
+      assignee: 'Alice',
+      status: 'Planned',
+      startDate: '2026-05-01',
+      due: '2026-05-01',
+      isDuePlaceholder: true,
+      priorityVal: 0,
+      progress: 0,
+      totalChildren: 0,
+      completedChildren: 0,
+      blockedBy: [] as string[],
+      blocks: [] as string[],
+    };
+    const realRow = { ...placeholderRow, rowKey: 'proj:2', id: 'P-2', uuid: 'p-2', isDuePlaceholder: false };
+    expect(compareRowByColumn(placeholderRow, realRow, 'due', 'asc')).toBe(1);
+    expect(compareRowByColumn(placeholderRow, realRow, 'due', 'desc')).toBe(1);
+  });
+
+  it('precomputes workday duration respecting daysOff (company and per-assignee) and keeps missing-date rows last', () => {
+    // 2026-05-04 (Mon) .. 2026-05-08 (Fri) = 5 workdays
+    const tFiveDays = makeTask({
+      id: 'ENG-1',
+      uuid: 'u-1',
+      assignee: 'Alice',
+      startDate: '2026-05-04',
+      due: '2026-05-08',
+    });
+    // 2026-05-04 (Mon) .. 2026-05-06 (Wed) = 3 workdays
+    const tThreeDays = makeTask({
+      id: 'ENG-2',
+      uuid: 'u-2',
+      assignee: 'Bob',
+      startDate: '2026-05-04',
+      due: '2026-05-06',
+    });
+    const tNoStart = makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: null, due: '2026-05-10' });
+
+    const daysOff: DayOff[] = [
+      // Alice takes 3 days off (Tue-Thu), reducing her 5-day span to 2 workdays (< Bob's 3 workdays)
+      { id: 'd-1', label: 'Alice PTO', startDate: '2026-05-05', endDate: '2026-05-07', assigneeName: 'Alice' },
+    ];
+
+    // Without daysOff: ENG-2 (3d) < ENG-1 (5d)
+    expect(sortIds([tFiveDays, tNoStart, tThreeDays], 'duration', 'asc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3']);
+    // With Alice PTO: ENG-1 (2d) < ENG-2 (3d), ENG-3 still last in both asc & desc
+    const ctx: SortContext = precomputeSortContext([tFiveDays, tNoStart, tThreeDays], daysOff);
+    expect(ctx.durationByRowKey.get('u-1')).toBe(2);
+    expect(ctx.durationByRowKey.get('u-2')).toBe(3);
+    expect(ctx.durationByRowKey.get('u-3')).toBeNull();
+    expect(sortIds([tFiveDays, tNoStart, tThreeDays], 'duration', 'asc', daysOff)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+    expect(sortIds([tFiveDays, tNoStart, tThreeDays], 'duration', 'desc', daysOff)).toEqual([
+      'ENG-2',
+      'ENG-1',
+      'ENG-3',
+    ]);
+  });
+
+  it('sorts priority Urgent(1)->High(2)->Medium(3)->Low(4) in asc and keeps 0 (None) last in both directions', () => {
+    const none = makeTask({ id: 'ENG-0', uuid: 'u-0', priorityVal: 0, priority: 'None' });
+    const urgent = makeTask({ id: 'ENG-1', uuid: 'u-1', priorityVal: 1, priority: 'Urgent' });
+    const high = makeTask({ id: 'ENG-2', uuid: 'u-2', priorityVal: 2, priority: 'High' });
+    const med = makeTask({ id: 'ENG-3', uuid: 'u-3', priorityVal: 3, priority: 'Medium' });
+    const low = makeTask({ id: 'ENG-4', uuid: 'u-4', priorityVal: 4, priority: 'Low' });
+
+    expect(sortIds([low, none, med, urgent, high], 'priority', 'asc')).toEqual([
+      'ENG-1',
+      'ENG-2',
+      'ENG-3',
+      'ENG-4',
+      'ENG-0',
+    ]);
+    expect(sortIds([low, none, med, urgent, high], 'priority', 'desc')).toEqual([
+      'ENG-4',
+      'ENG-3',
+      'ENG-2',
+      'ENG-1',
+      'ENG-0',
+    ]);
+  });
+
+  it('sorts progress by completion ratio and keeps totalChildren === 0 last in both directions', () => {
+    const p25 = makeTask({ id: 'ENG-1', uuid: 'u-1', totalChildren: 4, completedChildren: 1, progress: 25 });
+    const p100 = makeTask({ id: 'ENG-2', uuid: 'u-2', totalChildren: 2, completedChildren: 2, progress: 100 });
+    const p50 = makeTask({ id: 'ENG-3', uuid: 'u-3', totalChildren: 2, completedChildren: 1, progress: 50 });
+    const pEmpty = makeTask({ id: 'ENG-4', uuid: 'u-4', totalChildren: 0, completedChildren: 0, progress: 0 });
+
+    expect(sortIds([p100, pEmpty, p25, p50], 'progress', 'asc')).toEqual(['ENG-1', 'ENG-3', 'ENG-2', 'ENG-4']);
+    expect(sortIds([p100, pEmpty, p25, p50], 'progress', 'desc')).toEqual(['ENG-2', 'ENG-3', 'ENG-1', 'ENG-4']);
+  });
+
+  it('sorts blockedBy and blocks by count then natural ID, keeping empty arrays last in both directions', () => {
+    const oneLate = makeTask({ id: 'ENG-1', uuid: 'u-1', blockedBy: ['ENG-10'], blocks: ['ENG-12'] });
+    const oneEarly = makeTask({ id: 'ENG-2', uuid: 'u-2', blockedBy: ['ENG-2'], blocks: ['ENG-3'] });
+    const two = makeTask({ id: 'ENG-3', uuid: 'u-3', blockedBy: ['ENG-1', 'ENG-4'], blocks: ['ENG-1', 'ENG-2'] });
+    const empty = makeTask({ id: 'ENG-4', uuid: 'u-4', blockedBy: [], blocks: [] });
+
+    expect(sortIds([two, empty, oneLate, oneEarly], 'blockedBy', 'asc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3', 'ENG-4']);
+    expect(sortIds([two, empty, oneLate, oneEarly], 'blockedBy', 'desc')).toEqual(['ENG-3', 'ENG-1', 'ENG-2', 'ENG-4']);
+
+    expect(sortIds([two, empty, oneLate, oneEarly], 'blocks', 'asc')).toEqual(['ENG-2', 'ENG-1', 'ENG-3', 'ENG-4']);
+    expect(sortIds([two, empty, oneLate, oneEarly], 'blocks', 'desc')).toEqual(['ENG-3', 'ENG-1', 'ENG-2', 'ENG-4']);
+  });
+
+  it('supports multi-rule tie-breaking and preserves order when sortRules is empty', () => {
+    const a = makeTask({ id: 'ENG-1', uuid: 'u-1', priorityVal: 2, due: '2026-05-20' });
+    const b = makeTask({ id: 'ENG-2', uuid: 'u-2', priorityVal: 2, due: '2026-05-05' });
+    const c = makeTask({ id: 'ENG-3', uuid: 'u-3', priorityVal: 1, due: '2026-05-30' });
+
+    expect(sortItemsByRules([a, b, c], []).map((t) => t.id)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+    expect(
+      sortItemsByRules(
+        [a, b, c],
+        [
+          { key: 'priority', direction: 'asc' },
+          { key: 'due', direction: 'asc' },
+        ],
+      ).map((t) => t.id),
+    ).toEqual(['ENG-3', 'ENG-2', 'ENG-1']);
   });
 });

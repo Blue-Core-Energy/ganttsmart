@@ -135,6 +135,10 @@ function buildHookReturn(filters: Filters, deferredFilters: Filters) {
     createRelationsByIdentifiers: vi.fn().mockResolvedValue({ added: [], failed: [] }),
     removeRelation: noopAsync,
     reorderTask: noop,
+    sortRules: [],
+    toggleSort: noop,
+    clearSort: noop,
+    reconcileSortColumns: noop,
     undo: vi.fn().mockResolvedValue(false),
     workflowStates: [],
   };

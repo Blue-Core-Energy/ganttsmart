@@ -1,4 +1,5 @@
 import type { Filters } from '@/types';
+import type { SortRule } from '@/utils/tasks';
 
 export type ColumnKey =
   | 'task'
@@ -81,6 +82,10 @@ const WIDTH_MIGRATIONS: readonly WidthMigration[] = [
 ];
 
 const defByKey = new Map(COLUMN_DEFS.map((c) => [c.key, c]));
+
+export function isValidColumnKey(key: unknown): key is ColumnKey {
+  return typeof key === 'string' && defByKey.has(key as ColumnKey);
+}
 
 export function getColumnDef(key: ColumnKey): ColumnDef {
   const def = defByKey.get(key);
@@ -221,6 +226,22 @@ export function reconcileFiltersWithVisibleColumns(
   }
 
   return { nextFilters: next, changed };
+}
+
+/**
+ * Prunes any sort rules whose column is no longer in `visibleColumns`.
+ */
+export function reconcileSortWithVisibleColumns(
+  sortRules: readonly SortRule[],
+  visibleColumns: readonly ColumnKey[],
+): { nextSortRules: SortRule[]; changed: boolean } {
+  if (sortRules.length === 0) return { nextSortRules: [], changed: false };
+  const visibleSet = new Set(visibleColumns);
+  const nextSortRules = sortRules.filter((r) => visibleSet.has(r.key));
+  return {
+    nextSortRules,
+    changed: nextSortRules.length !== sortRules.length,
+  };
 }
 
 /**

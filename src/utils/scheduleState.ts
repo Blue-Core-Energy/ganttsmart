@@ -1,6 +1,10 @@
 import type { InitiativeStatus, Task } from '@/types';
 import { daysBetween, parseIsoLocal } from '@/utils/date';
-import { isTaskDone } from '@/utils/tasks';
+
+/** Whether a task is considered completed (statusType 'completed' or has completedAt, excluding canceled). */
+export function isTaskDone(task: Pick<Task, 'statusType' | 'completedAt'>): boolean {
+  return task.statusType !== 'canceled' && (task.statusType === 'completed' || Boolean(task.completedAt));
+}
 
 const INITIATIVE_STATUS_TYPE_MAP: Record<InitiativeStatus, string> = {
   Proposed: 'backlog',

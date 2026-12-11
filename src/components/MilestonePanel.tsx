@@ -3,7 +3,7 @@ import type { Milestone, Task } from '@/types';
 import { compact } from '@/utils/compact';
 import { formatDateShort, parseIsoLocal } from '@/utils/date';
 import { stripMarkdown } from '@/utils/markdown';
-import { isTaskDone } from '@/utils/tasks';
+import { isTaskDone } from '@/utils/scheduleState';
 import SingleDatePicker from './SingleDatePicker';
 import InfoTooltip from './InfoTooltip';
 import { DescriptionSection, MetadataRow, PanelCloseButton, ProgressCard, SlideOverShell } from './SlideOverShell';

@@ -119,6 +119,7 @@ export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps):
     prev.isConnecting !== next.isConnecting ||
     !sameStringArray(prev.depViolation, next.depViolation) ||
     prev.onReorder !== next.onReorder ||
+    Boolean(prev.isSorted) !== Boolean(next.isSorted) ||
     prev.isExternalReadOnly !== next.isExternalReadOnly ||
     prev.isHighlighted !== next.isHighlighted ||
     prev.connectHighlight !== next.connectHighlight ||

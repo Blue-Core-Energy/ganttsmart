@@ -58,7 +58,7 @@ import PriorityIcon from './PriorityIcon';
 import SingleDatePicker from './SingleDatePicker';
 import StatusIcon from './StatusIcon';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
-import { toastError } from './toastStore';
+import { toast, toastError } from './toastStore';
 
 const INITIATIVE_STATUSES: InitiativeStatus[] = ['Proposed', 'Planned', 'Active', 'Completed', 'Canceled'];
 const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
@@ -101,6 +101,7 @@ export interface GanttRowProps {
   isConnecting?: boolean;
   depViolation?: string[] | undefined; // list of blocker IDs whose schedule is violated
   onReorder: (draggedUuid: string, targetUuid: string, placeAfter: boolean) => void;
+  isSorted?: boolean;
   isExternalReadOnly?: boolean;
   isHighlighted?: boolean;
   connectHighlight?: 'valid' | 'cycle' | undefined;
@@ -157,6 +158,7 @@ const GanttRow = memo(function GanttRow({
   isConnecting,
   depViolation,
   onReorder,
+  isSorted = false,
   isExternalReadOnly = false,
   isHighlighted = false,
   connectHighlight,
@@ -1020,14 +1022,38 @@ const GanttRow = memo(function GanttRow({
         return (
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className={`shrink-0 -ml-2 text-text-muted opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-              onMouseDown={() => {
-                setRowDragEnabled(true);
-              }}
-              onMouseUp={() => {
-                setRowDragEnabled(false);
-              }}
-              title="Drag to reorder (Alt+↑/↓)"
+              data-reorder-grip={cellAttrId}
+              data-disabled={isSorted ? 'true' : undefined}
+              className={`shrink-0 -ml-2 text-text-muted transition-opacity ${
+                isSorted
+                  ? 'opacity-30 cursor-not-allowed'
+                  : `opacity-0 group-hover:opacity-60 hover:!opacity-100 ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`
+              }`}
+              onMouseDown={
+                isSorted
+                  ? (e) => {
+                      e.stopPropagation();
+                    }
+                  : () => {
+                      setRowDragEnabled(true);
+                    }
+              }
+              onMouseUp={
+                isSorted
+                  ? undefined
+                  : () => {
+                      setRowDragEnabled(false);
+                    }
+              }
+              onClick={
+                isSorted
+                  ? (e) => {
+                      e.stopPropagation();
+                      toast('Clear active sort to reorder rows manually', 'info');
+                    }
+                  : undefined
+              }
+              title={isSorted ? 'Clear active sort to reorder rows manually' : 'Drag to reorder (Alt+↑/↓)'}
               aria-hidden="true"
             >
               <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
@@ -1722,9 +1748,9 @@ const GanttRow = memo(function GanttRow({
       tabIndex={0}
       role="row"
       aria-label={`${item.id}: ${item.title}${item.isExternal ? `, from ${item.projectName || 'External project'}` : ''}, ${item.priority} priority, ${dueDate ? `due ${formatCompactIso(item.due)}` : 'unscheduled'}, ${item.status}`}
-      draggable={rowDragEnabled}
+      draggable={rowDragEnabled && !isSorted}
       onDragStart={(e) => {
-        if (!rowDragEnabled) {
+        if (!rowDragEnabled || isSorted) {
           e.preventDefault();
           return;
         }

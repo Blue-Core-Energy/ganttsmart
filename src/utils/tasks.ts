@@ -1,10 +1,16 @@
 import type { Filters, Task } from '@/types';
 import { parseIsoLocal } from '@/utils/date';
+import { isTaskDone } from '@/utils/scheduleState';
 
-/** Whether a task is considered completed (statusType 'completed' or has completedAt, excluding canceled). */
-export function isTaskDone(task: Pick<Task, 'statusType' | 'completedAt'>): boolean {
-  return task.statusType !== 'canceled' && (task.statusType === 'completed' || Boolean(task.completedAt));
-}
+export {
+  compareRowByColumn,
+  precomputeSortContext,
+  sortItemsByRules,
+  type SortContext,
+  type SortDirection,
+  type SortRule,
+} from '@/utils/scheduleSort';
+export { isTaskDone };
 
 /** Default schedule sort: priority ascending, then due date ascending, then identifier. */
 export function sortTasks(tasks: Task[]): Task[] {

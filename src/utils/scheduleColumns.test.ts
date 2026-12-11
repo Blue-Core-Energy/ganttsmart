@@ -3,6 +3,7 @@ import {
   COLUMN_DEFS,
   DEFAULT_COLUMN_WIDTHS,
   DEFAULT_VISIBLE_COLUMNS,
+  isValidColumnKey,
   loadColumnWidths,
   loadVisibleColumns,
   MAX_COLUMN_WIDTH,
@@ -14,6 +15,7 @@ import {
   computeStickyColumnOffsets,
   MAX_FROZEN_WIDTH_RATIO,
   reconcileFiltersWithVisibleColumns,
+  reconcileSortWithVisibleColumns,
   type ColumnKey,
 } from './scheduleColumns';
 import { makeFilters } from '@/test/factories';
@@ -691,5 +693,26 @@ describe('reconcileFiltersWithVisibleColumns', () => {
     expect(nextFilters.dateFrom).toBe('');
     expect(nextFilters.dateTo).toBe('');
     expect(nextFilters.showCompleted).toBe(false);
+  });
+});
+
+describe('reconcileSortWithVisibleColumns & isValidColumnKey', () => {
+  it('validates column keys strictly', () => {
+    expect(isValidColumnKey('due')).toBe(true);
+    expect(isValidColumnKey('duration')).toBe(true);
+    expect(isValidColumnKey('bogus')).toBe(false);
+    expect(isValidColumnKey(123)).toBe(false);
+  });
+
+  it('prunes sort rules whose column is hidden and keeps visible ones unchanged', () => {
+    const visible: ColumnKey[] = ['id', 'task', 'due'];
+    expect(reconcileSortWithVisibleColumns([{ key: 'due', direction: 'asc' }], visible)).toEqual({
+      nextSortRules: [{ key: 'due', direction: 'asc' }],
+      changed: false,
+    });
+    expect(reconcileSortWithVisibleColumns([{ key: 'assignee', direction: 'desc' }], visible)).toEqual({
+      nextSortRules: [],
+      changed: true,
+    });
   });
 });

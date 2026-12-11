@@ -922,4 +922,171 @@ describe('workspaceTree', () => {
       ]);
     });
   });
+
+  describe('sibling-level sorting (IT-288)', () => {
+    it('sorts top-level issues and sub-issues at each sibling level while preserving parent-child hierarchy in Project scope', () => {
+      const p1 = makeTask({
+        id: 'ENG-10',
+        uuid: 'u-10',
+        title: 'Parent Late',
+        due: '2026-06-20',
+        projectId: 'proj-ops',
+      });
+      const c1 = makeTask({
+        id: 'ENG-11',
+        uuid: 'u-11',
+        title: 'Child B',
+        parentId: 'ENG-10',
+        due: '2026-06-08',
+        projectId: 'proj-ops',
+      });
+      const c2 = makeTask({
+        id: 'ENG-12',
+        uuid: 'u-12',
+        title: 'Child A',
+        parentId: 'ENG-10',
+        due: '2026-06-02',
+        projectId: 'proj-ops',
+      });
+      const p2 = makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Top Early', due: '2026-06-05', projectId: 'proj-ops' });
+      const unsched = makeTask({
+        id: 'ENG-3',
+        uuid: 'u-3',
+        title: 'Unscheduled',
+        due: '',
+        startDate: null,
+        isUnscheduled: true,
+        projectId: 'proj-ops',
+      });
+
+      const tasksByProjectId = new Map([['proj-ops', makeLoaded([p1, c1, c2, p2], [unsched])]]);
+
+      const asc = buildWorkspaceTreeRows({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        expandedRowKeys: new Set(['ENG-10']),
+        customOrder: [],
+        filters: defaultFilters,
+        sortRules: [{ key: 'due', direction: 'asc' }],
+      });
+      // Top-level siblings: ENG-2 (Jun 5) -> ENG-10 (Jun 20, with children sorted C2 Jun 2 -> C1 Jun 8) -> ENG-3 (unscheduled last)
+      expect(asc.rows.map((r) => [r.id, r.depth])).toEqual([
+        ['ENG-2', 0],
+        ['ENG-10', 0],
+        ['ENG-12', 1],
+        ['ENG-11', 1],
+        ['ENG-3', 0],
+      ]);
+
+      const desc = buildWorkspaceTreeRows({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        expandedRowKeys: new Set(['ENG-10']),
+        customOrder: [],
+        filters: defaultFilters,
+        sortRules: [{ key: 'due', direction: 'desc' }],
+      });
+      // Top-level desc: ENG-10 (Jun 20, children C1 Jun 8 -> C2 Jun 2) -> ENG-2 (Jun 5) -> ENG-3 (unscheduled STILL last)
+      expect(desc.rows.map((r) => [r.id, r.depth])).toEqual([
+        ['ENG-10', 0],
+        ['ENG-11', 1],
+        ['ENG-12', 1],
+        ['ENG-2', 0],
+        ['ENG-3', 0],
+      ]);
+    });
+
+    it('sorts initiatives, projects, and expanded project issues independently at each sibling level in Initiative scope', () => {
+      const subEarly = makeInit({
+        id: 'sub-early',
+        slugId: 'S-1',
+        name: 'Sub Early',
+        parentInitiativeId: 'init-root',
+        targetDate: '2026-07-01',
+      });
+      const subLate = makeInit({
+        id: 'sub-late',
+        slugId: 'S-2',
+        name: 'Sub Late',
+        parentInitiativeId: 'init-root',
+        targetDate: '2026-10-01',
+      });
+      const projMid = makeProject({
+        id: 'proj-mid',
+        slugId: 'P-1',
+        name: 'Proj Mid',
+        initiativeIds: ['init-root'],
+        startDate: '2026-05-01',
+        targetDate: '2026-08-15',
+      });
+      const tLate = makeTask({ id: 'P1-2', uuid: 'u-p2', title: 'Second', due: '2026-08-10', projectId: 'proj-mid' });
+      const tEarly = makeTask({ id: 'P1-1', uuid: 'u-p1', title: 'First', due: '2026-08-01', projectId: 'proj-mid' });
+
+      const inits = new Map([
+        [initRoot.id, initRoot],
+        [subEarly.id, subEarly],
+        [subLate.id, subLate],
+      ]);
+      const projs = new Map([[projMid.id, projMid]]);
+      const tasksMap = new Map([['proj-mid', makeLoaded([tLate, tEarly])]]);
+
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById: inits,
+        projectsById: projs,
+        tasksByProjectId: tasksMap,
+        expandedRowKeys: new Set(['proj:proj-mid']),
+        customOrder: [],
+        filters: defaultFilters,
+        sortRules: [{ key: 'due', direction: 'asc' }],
+      });
+
+      expect(res.rows.map((r) => [r.id, r.depth])).toEqual([
+        ['S-1', 0],
+        ['P-1', 0],
+        ['P1-1', 1],
+        ['P1-2', 1],
+        ['S-2', 0],
+      ]);
+    });
+
+    it('uses daysOff when sorting by duration', () => {
+      const tA = makeTask({
+        id: 'ENG-1',
+        uuid: 'u-1',
+        title: 'Alice task',
+        assignee: 'Alice',
+        startDate: '2026-05-04',
+        due: '2026-05-08', // 5 workdays normally, 2 with Alice PTO
+        projectId: 'proj-ops',
+      });
+      const tB = makeTask({
+        id: 'ENG-2',
+        uuid: 'u-2',
+        title: 'Bob task',
+        assignee: 'Bob',
+        startDate: '2026-05-04',
+        due: '2026-05-06', // 3 workdays
+        projectId: 'proj-ops',
+      });
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map([['proj-ops', makeLoaded([tA, tB])]]),
+        expandedRowKeys: new Set(),
+        customOrder: [],
+        filters: defaultFilters,
+        sortRules: [{ key: 'duration', direction: 'asc' }],
+        daysOff: [
+          { id: 'd1', label: 'Alice PTO', startDate: '2026-05-05', endDate: '2026-05-07', assigneeName: 'Alice' },
+        ],
+      });
+      expect(res.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-2']);
+    });
+  });
 });

@@ -97,6 +97,11 @@ export default function GanttView({
     };
   }, []);
 
+  // Shared days off calendar. Adding an entry snaps affected tasks off the new days.
+  const daysOff = useDaysOff();
+  const daysOffEntriesRef = useLatestRef(daysOff.entries);
+  const daysOffAddRef = useLatestRef(daysOff.add);
+
   const {
     initiatives,
     initiativesById,
@@ -178,7 +183,10 @@ export default function GanttView({
     createRelationsByIdentifiers,
     removeRelation,
     reorderTask,
-  } = useLinearData(onLinearAuthError, initialRequestedScope);
+    sortRules,
+    toggleSort,
+    reconcileSortColumns,
+  } = useLinearData(onLinearAuthError, initialRequestedScope, daysOff.entries);
 
   // Keep ?project= / ?initiative= / ?scope=workspace|none synchronized in the URL
   const searchParamsRef = useLatestRef(searchParams);
@@ -191,10 +199,9 @@ export default function GanttView({
 
   const [selectedColumns, setSelectedColumns] = useState<ColumnKey[]>(loadVisibleColumns);
 
-  // Shared days off calendar. Adding an entry snaps affected tasks off the new days.
-  const daysOff = useDaysOff();
-  const daysOffEntriesRef = useLatestRef(daysOff.entries);
-  const daysOffAddRef = useLatestRef(daysOff.add);
+  useEffect(() => {
+    reconcileSortColumns(selectedColumns);
+  }, [selectedColumns, sortRules, reconcileSortColumns]);
 
   const [showDaysOff, setShowDaysOff] = useState(false);
   const openDaysOff = useCallback(() => {
@@ -614,6 +621,8 @@ export default function GanttView({
           statusTypeByStatus={statusTypeByStatus}
           selectedColumns={selectedColumns}
           onVisibleColumnsChange={setSelectedColumns}
+          sortRules={sortRules}
+          onToggleSort={toggleSort}
           activeScope={activeScope}
           rows={rows}
           expandedRowKeys={expandedRowKeys}

@@ -16,6 +16,10 @@
         "raw": 15480,
         "gzip": 5330
       },
+      "panel-shared.js": {
+        "raw": 54031,
+        "gzip": 17484
+      },
       "DaysOffDialog.js": {
         "raw": 7553,
         "gzip": 2498
@@ -111,54 +115,30 @@
     }
   },
   "currentBaseline": {
-    "commit": "db6b125",
+    "commit": "andrew/it-288-add-single-column-sorting-on-column-header",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 308670,
-    "initialLoadGzip": 88723,
+    "initialLoadRaw": 306285,
+    "initialLoadGzip": 88636,
     "chunks": {
       "App.js": {
-        "raw": 14653,
-        "gzip": 5119
-      },
-      "DaysOffDialog.js": {
-        "raw": 6688,
-        "gzip": 2263
+        "raw": 14566,
+        "gzip": 5067
       },
       "DetailPanel.js": {
-        "raw": 16120,
-        "gzip": 4111
+        "raw": 16015,
+        "gzip": 4073
       },
       "FeedbackDialog.js": {
-        "raw": 12856,
-        "gzip": 3686
+        "raw": 12783,
+        "gzip": 3657
       },
       "GanttView.js": {
-        "raw": 347452,
-        "gzip": 93759
+        "raw": 343383,
+        "gzip": 93402
       },
       "MilestonePanel.js": {
-        "raw": 5901,
-        "gzip": 2306
-      },
-      "ModalDialog.js": {
-        "raw": 2617,
-        "gzip": 1275
-      },
-      "NotFound.js": {
-        "raw": 1063,
-        "gzip": 490
-      },
-      "Onboarding.js": {
-        "raw": 3826,
-        "gzip": 1735
-      },
-      "compact.js": {
-        "raw": 117,
-        "gzip": 121
-      },
-      "detailPanelStore.js": {
-        "raw": 6053,
-        "gzip": 2637
+        "raw": 5789,
+        "gzip": 2257
       },
       "es.js": {
         "raw": 12503,
@@ -173,24 +153,24 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 72185,
-        "gzip": 12174
+        "raw": 69805,
+        "gzip": 12098
       },
       "index.js": {
-        "raw": 6728,
-        "gzip": 2813
+        "raw": 6723,
+        "gzip": 2802
       },
       "index.es.js": {
         "raw": 151287,
-        "gzip": 48430
+        "gzip": 48429
       },
       "jspdf.es.min.js": {
         "raw": 398785,
         "gzip": 127767
       },
-      "lucide.js": {
-        "raw": 10776,
-        "gzip": 4135
+      "panel-shared.js": {
+        "raw": 54031,
+        "gzip": 17484
       },
       "purify.es.js": {
         "raw": 30470,
@@ -207,14 +187,6 @@
       "router.js": {
         "raw": 38811,
         "gzip": 13869
-      },
-      "tasks.js": {
-        "raw": 6689,
-        "gzip": 2538
-      },
-      "useSlideOverPanel.js": {
-        "raw": 5586,
-        "gzip": 2271
       },
       "theme-init.js": {
         "raw": 695,

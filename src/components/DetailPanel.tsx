@@ -8,7 +8,7 @@ import { priorityBadgeStyle, statusDotColorFor } from '@/utils/colors';
 import { countWorkdaysInclusive, formatDateShort, parseIsoLocal } from '@/utils/date';
 import { stripMarkdown } from '@/utils/markdown';
 import { calendarFor } from '@/utils/daysOff';
-import { isTaskDone } from '@/utils/tasks';
+import { isTaskDone } from '@/utils/scheduleState';
 import PriorityIcon from './PriorityIcon';
 import InfoTooltip from './InfoTooltip';
 import StatusIcon from './StatusIcon';
