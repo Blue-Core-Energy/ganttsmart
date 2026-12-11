@@ -48,6 +48,7 @@ import {
   updateProjectSchedule,
   updateProjectStatus,
   updateProjectTitle,
+  writeIssueScheduleImmediate,
 } from '@/api/linear';
 import { toast, toastError, toastSuccess } from '@/components/toastStore';
 import {
@@ -234,6 +235,7 @@ function buildInitialSearchString(requested?: RequestedScopeInput): string {
 interface UndoCommand {
   id: string;
   targetKey: string;
+  targetKeys?: readonly string[];
   label: string;
   revertLocal: () => void;
   revertPersist?: (() => Promise<void>) | null;
@@ -320,6 +322,70 @@ function patchLoadedSchedule(
     }
   }
   return next ?? loaded;
+}
+
+function taskSchedulePatch(task: Task): { startDate: string | null; dueDate: string | null } {
+  return {
+    startDate: task.startDate,
+    dueDate: task.isDueImplicit ? null : task.due || null,
+  };
+}
+
+async function runInBatches<T>(
+  items: readonly T[],
+  fn: (item: T) => Promise<void>,
+  stopOnError = true,
+): Promise<{ succeeded: T[]; firstError: unknown; authExpired: LinearAuthExpired | null }> {
+  const succeeded: T[] = [];
+  let firstError: unknown = null;
+  let authExpired: LinearAuthExpired | null = null;
+  for (let i = 0; i < items.length; i += BATCH_LOAD_CONCURRENCY) {
+    const chunk = items.slice(i, i + BATCH_LOAD_CONCURRENCY);
+    const settled = await Promise.allSettled(chunk.map((item) => fn(item)));
+    for (let j = 0; j < settled.length; j++) {
+      const res = settled[j];
+      const item = chunk[j];
+      if (!res || !item) continue;
+      if (res.status === 'fulfilled') {
+        succeeded.push(item);
+      } else {
+        if (firstError === null) firstError = res.reason;
+        if (authExpired === null && res.reason instanceof LinearAuthExpired) authExpired = res.reason;
+      }
+    }
+    if (authExpired || (stopOnError && firstError !== null)) break;
+  }
+  return { succeeded, firstError, authExpired };
+}
+
+async function syncCascadeBatch(
+  updates: readonly TaskScheduleUpdate[],
+  mode: 'apply' | 'revert',
+  compensateExtra?: () => Promise<void>,
+): Promise<void> {
+  if (updates.length === 0) return;
+  const writePatch = (u: TaskScheduleUpdate, forward: boolean) =>
+    writeIssueScheduleImmediate(
+      u.task.uuid,
+      forward ? { startDate: u.nextStartDate, dueDate: u.nextDue } : taskSchedulePatch(u.task),
+    );
+  const forward = mode === 'apply';
+  const { succeeded, firstError, authExpired } = await runInBatches(updates, (u) => writePatch(u, forward));
+  if (firstError === null) return;
+  if (authExpired) throw authExpired;
+
+  let compAuth: LinearAuthExpired | null = null;
+  if (compensateExtra) {
+    try {
+      await compensateExtra();
+    } catch (e) {
+      if (e instanceof LinearAuthExpired) compAuth = e;
+    }
+  }
+  if (compAuth) throw compAuth;
+  const comp = await runInBatches(succeeded, (u) => writePatch(u, !forward), false);
+  if (comp.authExpired) throw comp.authExpired;
+  throw firstError instanceof Error ? firstError : new Error('Schedule update failed');
 }
 
 interface MutateTaskFieldParams {
@@ -1085,7 +1151,9 @@ export function useLinearData(
         const idx = undoStackRef.current.findIndex((c) => c.id === targetId);
         const cmd = idx === -1 ? undefined : undoStackRef.current[idx];
         if (!cmd) return false;
-        const isSuperseded = undoStackRef.current.some((c, i) => i > idx && c.targetKey === cmd.targetKey);
+        const keysOf = (c: UndoCommand) => c.targetKeys ?? [c.targetKey];
+        const cmdKeys = new Set(keysOf(cmd));
+        const isSuperseded = undoStackRef.current.some((c, i) => i > idx && keysOf(c).some((k) => cmdKeys.has(k)));
         undoStackRef.current.splice(idx, 1);
         if (isSuperseded) return false;
         command = cmd;
@@ -1937,6 +2005,7 @@ export function useLinearData(
     ({
       id,
       targetKey,
+      targetKeys,
       label,
       revertLocal,
       revertPersist,
@@ -1948,6 +2017,7 @@ export function useLinearData(
         compact({
           id: undoId,
           targetKey,
+          targetKeys,
           label,
           revertLocal,
           revertPersist,
@@ -1972,6 +2042,7 @@ export function useLinearData(
       persist,
       clearBase,
       targetKey,
+      targetKeys,
       undoLabel,
       revertPersist,
       successMessage,
@@ -1984,6 +2055,7 @@ export function useLinearData(
       persist: () => Promise<void>;
       clearBase?: () => void;
       targetKey: string;
+      targetKeys?: readonly string[];
       undoLabel: string;
       revertPersist: (() => Promise<void>) | null;
       successMessage: string;
@@ -2001,6 +2073,7 @@ export function useLinearData(
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) return false;
         pushUndoableToast({
           targetKey,
+          ...(targetKeys ? { targetKeys } : {}),
           label: undoLabel,
           revertLocal,
           revertPersist,
@@ -2272,6 +2345,27 @@ export function useLinearData(
         });
       };
 
+      const hasCascade = downstreamUpdates.length > 0;
+      const persistAll = hasCascade
+        ? async () => {
+            await persist();
+            await syncCascadeBatch(downstreamUpdates, 'apply', () =>
+              writeIssueScheduleImmediate(taskUuid, taskSchedulePatch(baseTask)),
+            );
+          }
+        : persist;
+      const effectiveUndoPersist =
+        undoPersist || hasCascade
+          ? async () => {
+              await undoPersist?.(baseTask);
+              await syncCascadeBatch(
+                downstreamUpdates,
+                'revert',
+                undoPersist ? () => writeIssueScheduleImmediate(taskUuid, taskSchedulePatch(appliedTask)) : undefined,
+              );
+            }
+          : null;
+
       return runOptimisticMutation({
         applyLocal: () => {
           applyCollection(true);
@@ -2280,7 +2374,7 @@ export function useLinearData(
         rollbackRevert: () => {
           applyCollection(false);
         },
-        persist,
+        persist: persistAll,
         ...(debounceGroupKey
           ? {
               clearBase: () => {
@@ -2291,9 +2385,12 @@ export function useLinearData(
             }
           : {}),
         targetKey: `task:${taskUuid}`,
+        ...(hasCascade
+          ? { targetKeys: [`task:${taskUuid}`, ...downstreamUpdates.map((u) => `task:${u.task.uuid}`)] }
+          : {}),
         undoLabel: `${foundTask.id} ${undoLabel}`,
-        revertPersist: undoPersist ? () => undoPersist(baseTask) : null,
-        successMessage,
+        revertPersist: effectiveUndoPersist,
+        successMessage: hasCascade ? `Updated ${foundTask.id} (+${downstreamUpdates.length} cascaded)` : successMessage,
         failureMessage,
         ...(onRetry ? { onRetry } : {}),
       });
@@ -3418,10 +3515,28 @@ export function useLinearData(
         rollbackRevert: () => {
           applyAddLocal(cascadeUpdateByUuid);
         },
-        persist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
+        persist: async () => {
+          await createIssueRelation(sourceTask.uuid, targetTask.uuid);
+          await syncCascadeBatch(cascadePlan.updates, 'apply', () =>
+            removeIssueRelation(sourceTask.uuid, targetTask.uuid),
+          );
+        },
         targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
+        ...(cascadePlan.updates.length > 0
+          ? {
+              targetKeys: [
+                `relation:${sourceTaskId}:${targetTaskId}`,
+                ...cascadePlan.updates.map((u) => `task:${u.task.uuid}`),
+              ],
+            }
+          : {}),
         undoLabel: `${sourceTaskId} blocks ${targetTaskId}`,
-        revertPersist: () => removeIssueRelation(sourceTask.uuid, targetTask.uuid),
+        revertPersist: async () => {
+          await removeIssueRelation(sourceTask.uuid, targetTask.uuid);
+          await syncCascadeBatch(cascadePlan.updates, 'revert', () =>
+            createIssueRelation(sourceTask.uuid, targetTask.uuid),
+          );
+        },
         successMessage: `${sourceTaskId} now blocks ${targetTaskId}${hiddenSuffix}`,
         failureMessage: 'Failed to create relation',
       });
@@ -3778,8 +3893,9 @@ export function useLinearData(
           handleAuthExpired(authExpiredDuringPersist);
         }
 
-        const finalUpdates =
-          failedPairs.length === 0
+        const finalUpdates = authExpiredDuringPersist
+          ? []
+          : failedPairs.length === 0
             ? initialCascadePlan.updates
             : succeededPairs.length > 0
               ? planRelationCascade({
@@ -3791,7 +3907,7 @@ export function useLinearData(
               : [];
         const [finalCascadeByUuid, finalRestoreByUuid] = indexCascadeUpdates(finalUpdates);
 
-        if (failedPairs.length > 0) {
+        if (failedPairs.length > 0 || authExpiredDuringPersist) {
           const staleCascadeRestoreByUuid = new Map<string, Task>();
           for (const [uuid, orig] of initialRestoreByUuid.entries()) {
             if (!finalCascadeByUuid.has(uuid)) {
@@ -3801,6 +3917,36 @@ export function useLinearData(
           updateAllCachedTasks((loaded) =>
             patchEdgesLoaded(loaded, failedPairs, 'remove', finalCascadeByUuid, staleCascadeRestoreByUuid),
           );
+        }
+
+        if (authExpiredDuringPersist) {
+          return { added: succeededPairs.map((p) => p.counterpartyId), failed };
+        }
+
+        if (succeededPairs.length > 0 && finalUpdates.length > 0) {
+          try {
+            await syncCascadeBatch(finalUpdates, 'apply', async () => {
+              const relComp = await runInBatches(
+                succeededPairs,
+                (p) => removeIssueRelation(p.sourceTask.uuid, p.targetTask.uuid),
+                false,
+              );
+              if (relComp.authExpired) throw relComp.authExpired;
+            });
+          } catch (e) {
+            updateAllCachedTasks((loaded) =>
+              patchEdgesLoaded(loaded, succeededPairs, 'remove', EMPTY_SCHEDULE_UPDATES, finalRestoreByUuid),
+            );
+            const msg =
+              e instanceof Error ? e.message : typeof e === 'string' && e ? e : 'Failed to persist schedule updates';
+            if (!handleAuthExpired(e)) {
+              toastError(`Failed to update cascaded schedules: ${msg}`);
+            }
+            for (const p of succeededPairs) {
+              failed.push({ id: p.counterpartyId, reason: msg });
+            }
+            return { added: [], failed };
+          }
         }
 
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) {
@@ -3826,11 +3972,27 @@ export function useLinearData(
           };
 
           const revertPersist = async () => {
-            const results = await Promise.allSettled(
-              succeededPairs.map((p) => removeIssueRelation(p.sourceTask.uuid, p.targetTask.uuid)),
+            const relRem = await runInBatches(succeededPairs, (p) =>
+              removeIssueRelation(p.sourceTask.uuid, p.targetTask.uuid),
             );
-            const firstRejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-            if (firstRejected) throw firstRejected.reason;
+            if (relRem.firstError !== null) {
+              if (relRem.authExpired) throw relRem.authExpired;
+              const relReapply = await runInBatches(
+                relRem.succeeded,
+                (p) => createIssueRelation(p.sourceTask.uuid, p.targetTask.uuid),
+                false,
+              );
+              if (relReapply.authExpired) throw relReapply.authExpired;
+              throw relRem.firstError instanceof Error ? relRem.firstError : new Error('Failed to remove relation');
+            }
+            await syncCascadeBatch(finalUpdates, 'revert', async () => {
+              const relReapply = await runInBatches(
+                succeededPairs,
+                (p) => createIssueRelation(p.sourceTask.uuid, p.targetTask.uuid),
+                false,
+              );
+              if (relReapply.authExpired) throw relReapply.authExpired;
+            });
           };
 
           const rollbackRevert = () => {
@@ -3881,6 +4043,11 @@ export function useLinearData(
           pushUndoableToast({
             id: undoId,
             targetKey,
+            targetKeys: [
+              targetKey,
+              ...succeededPairs.map((p) => `relation:${p.sourceTask.id}:${p.targetTask.id}`),
+              ...finalUpdates.map((u) => `task:${u.task.uuid}`),
+            ],
             label,
             revertLocal,
             revertPersist,

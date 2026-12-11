@@ -142,6 +142,13 @@ function writeIssueSchedule(
   });
 }
 
+export function writeIssueScheduleImmediate(
+  issueId: string,
+  patch: { startDate?: string | null; dueDate?: string | null },
+): Promise<void> {
+  return writeIssueSchedule(issueId, patch);
+}
+
 export async function updateIssueDueDate(issueId: string, dueDate: string | null): Promise<void> {
   await debouncedApiCall(`due-${issueId}`, () => writeIssueSchedule(issueId, { dueDate }));
 }

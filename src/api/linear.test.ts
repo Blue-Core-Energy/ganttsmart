@@ -37,6 +37,7 @@ import {
   updateIssueStartDate,
   updateMilestoneTargetDate,
   updateProjectSchedule,
+  writeIssueScheduleImmediate,
   createEntityExternalLink,
   createFeedbackIssue,
   createIssueRelation,
@@ -3644,6 +3645,104 @@ describe('IT-196 Linear GraphQL hardening', () => {
       expect(parseStartDate('start: 2024-02-29')).toBe('2024-02-29');
       expect(parseStartDate('start: 2026-04-31')).toBeNull();
       expect(parseStartDate('start: 30-02-26')).toBeNull();
+    });
+  });
+
+  describe('writeIssueScheduleImmediate (IT-295)', () => {
+    it('executes immediately without 300ms debounce, allows parallel cross-issue writes without DebounceCancelled, and serializes same-issue writes', async () => {
+      vi.useFakeTimers();
+      const issuesById = new Map<
+        string,
+        {
+          description: string | null;
+          dueDate: string | null;
+          updatedAt: string;
+          comments: Array<{ id: string; body: string; createdAt: string; updatedAt: string }>;
+        }
+      >([
+        ['u-1', { description: null, dueDate: '2026-12-01', updatedAt: '2026-11-01T00:00:00Z', comments: [] }],
+        ['u-2', { description: null, dueDate: '2026-12-05', updatedAt: '2026-11-01T00:00:00Z', comments: [] }],
+      ]);
+      const ops: string[] = [];
+
+      routeByQuery({
+        IssueSchedule: (body) => {
+          const id = typeof body.variables?.['id'] === 'string' ? body.variables['id'] : '';
+          ops.push(`read:${id}`);
+          const cur = issuesById.get(id);
+          return { issue: cur ? { ...cur, comments: { nodes: cur.comments } } : null };
+        },
+        issueUpdate: (body) => {
+          const id = typeof body.variables?.['id'] === 'string' ? body.variables['id'] : '';
+          const rawDue = body.variables?.['dueDate'];
+          const due = typeof rawDue === 'string' ? rawDue : body.query.includes('dueDate: null') ? 'null' : 'undefined';
+          ops.push(`issueUpdate:${id}:${due}`);
+          const cur = issuesById.get(id);
+          if (cur) {
+            if ('dueDate' in (body.variables ?? {})) {
+              cur.dueDate = (body.variables?.['dueDate'] as string | null) ?? null;
+            } else if (body.query.includes('dueDate: null')) {
+              cur.dueDate = null;
+            }
+          }
+          return { issueUpdate: { success: true } };
+        },
+        commentCreate: (body) => {
+          const id = typeof body.variables?.['issueId'] === 'string' ? body.variables['issueId'] : '';
+          const text = typeof body.variables?.['body'] === 'string' ? body.variables['body'] : '';
+          ops.push(`commentCreate:${id}`);
+          const cur = issuesById.get(id);
+          cur?.comments.push({
+            id: `c-${id}-${cur.comments.length + 1}`,
+            body: text,
+            createdAt: '2026-11-02T00:00:00Z',
+            updatedAt: '2026-11-02T00:00:00Z',
+          });
+          return { commentCreate: { success: true } };
+        },
+        commentUpdate: (body) => {
+          const commentId = typeof body.variables?.['commentId'] === 'string' ? body.variables['commentId'] : '';
+          const text = typeof body.variables?.['body'] === 'string' ? body.variables['body'] : '';
+          ops.push(`commentUpdate:${commentId}`);
+          for (const cur of issuesById.values()) {
+            const found = cur.comments.find((c) => c.id === commentId);
+            if (found) found.body = text;
+          }
+          return { commentUpdate: { success: true } };
+        },
+        commentDelete: (body) => {
+          const commentId = typeof body.variables?.['id'] === 'string' ? body.variables['id'] : '';
+          ops.push(`commentDelete:${commentId}`);
+          for (const cur of issuesById.values()) {
+            cur.comments = cur.comments.filter((c) => c.id !== commentId);
+          }
+          return { commentDelete: { success: true } };
+        },
+      });
+
+      // Concurrent writes across two different issues complete immediately without advancing 300ms timers
+      await Promise.all([
+        writeIssueScheduleImmediate('u-1', { startDate: '2026-12-02', dueDate: '2026-12-04' }),
+        writeIssueScheduleImmediate('u-2', { startDate: '2026-12-06', dueDate: '2026-12-09' }),
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(issuesById.get('u-1')?.dueDate).toBe('2026-12-04');
+      expect(issuesById.get('u-1')?.comments[0]?.body).toBe(
+        '**GanttSmart Schedule**\nstart: 2026-12-02\nend: 2026-12-04',
+      );
+      expect(issuesById.get('u-2')?.dueDate).toBe('2026-12-09');
+      expect(issuesById.get('u-2')?.comments[0]?.body).toBe(
+        '**GanttSmart Schedule**\nstart: 2026-12-06\nend: 2026-12-09',
+      );
+
+      // Concurrent writes to the same issue serialize via enqueueScheduleWrite without duplicating comments
+      await Promise.all([
+        writeIssueScheduleImmediate('u-1', { startDate: '2026-12-03', dueDate: '2026-12-05' }),
+        writeIssueScheduleImmediate('u-1', { startDate: null, dueDate: null }),
+      ]);
+      expect(issuesById.get('u-1')?.dueDate).toBeNull();
+      expect(issuesById.get('u-1')?.comments).toHaveLength(0);
+      expect(ops).toContain('commentDelete:c-u-1-1');
     });
   });
 });

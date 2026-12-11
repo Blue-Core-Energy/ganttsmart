@@ -711,6 +711,7 @@ test.describe('GanttSmart GCP app', () => {
           });
           return { issueRelationCreate: { success: true } };
         },
+        issueUpdate: () => ({ issueUpdate: { success: true } }),
       },
     });
 
@@ -1044,6 +1045,269 @@ test.describe('GanttSmart GCP app', () => {
     await expect(expandAllBtn).toHaveAttribute('aria-label', 'Expand all rows');
     await expect(page.locator('tr[data-milestone-subrow]')).toHaveCount(0);
     await expect(page.locator('tr[data-task-id]')).toHaveCount(1);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('persists cascading schedules when creating a dependency and atomically undoes relation + dates on Ctrl+Z', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    const relationCreates: Array<{ issueId: string; relatedIssueId: string }> = [];
+    const relationDeletes: Array<{ id: string }> = [];
+    const dueUpdates: Array<{ id: string; dueDate: string | null }> = [];
+    const scheduleUpdates: Array<{ issueId: string; body: string }> = [];
+
+    const today = new Date();
+    const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    const firstMondayOffset = (8 - nextMonth.getDay()) % 7;
+    const mondayDay = 1 + firstMondayOffset;
+    const targetYear = nextMonth.getFullYear();
+    const targetMonth = nextMonth.getMonth();
+    const fmt = (day: number) => {
+      const mm = String(targetMonth + 1).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      return `${targetYear}-${mm}-${dd}`;
+    };
+
+    const d1Start = fmt(mondayDay);
+    const d1Due = fmt(mondayDay + 4); // Week 1 Fri
+    const d2StartOrig = fmt(mondayDay + 2); // Week 1 Wed (overlaps d1)
+    const d2DueOrig = fmt(mondayDay + 3); // Week 1 Thu (2d)
+    const d2StartNew = fmt(mondayDay + 7); // Week 2 Mon
+    const d2DueNew = fmt(mondayDay + 8); // Week 2 Tue
+    const d3StartOrig = fmt(mondayDay + 4); // Week 1 Fri (1d)
+    const d3DueOrig = fmt(mondayDay + 4);
+    const d3StartNew = fmt(mondayDay + 9); // Week 2 Wed
+    const d3DueNew = fmt(mondayDay + 9);
+
+    const activeRelations: Array<{ id: string; issueId: string; relatedIssueId: string }> = [
+      { id: 'rel-2-3', issueId: 'uuid-dot-2', relatedIssueId: 'uuid-dot-3' },
+    ];
+    const issueState: Record<
+      string,
+      { dueDate: string | null; comments: Array<{ id: string; body: string; createdAt: string; updatedAt: string }> }
+    > = {
+      'uuid-dot-1': {
+        dueDate: d1Due,
+        comments: [
+          {
+            id: 'c-1',
+            body: `**GanttSmart Schedule**\nstart: ${d1Start}\nend: ${d1Due}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+      'uuid-dot-2': {
+        dueDate: d2DueOrig,
+        comments: [
+          {
+            id: 'c-2',
+            body: `**GanttSmart Schedule**\nstart: ${d2StartOrig}\nend: ${d2DueOrig}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+      'uuid-dot-3': {
+        dueDate: d3DueOrig,
+        comments: [
+          {
+            id: 'c-3',
+            body: `**GanttSmart Schedule**\nstart: ${d3StartOrig}\nend: ${d3DueOrig}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+    };
+
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({ projectStatuses: { nodes: [] } }),
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Dot Cascade' }] } }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/dot-cascade', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Dot Cascade',
+            startDate: d1Start,
+            targetDate: fmt(mondayDay + 20),
+            issues: [
+              gqlIssue({
+                id: 'uuid-dot-1',
+                identifier: 'DOT-1',
+                title: 'Dot task 1',
+                description: `start: ${d1Start}`,
+                dueDate: d1Due,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+              gqlIssue({
+                id: 'uuid-dot-2',
+                identifier: 'DOT-2',
+                title: 'Dot task 2',
+                description: `start: ${d2StartOrig}`,
+                dueDate: d2DueOrig,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+              gqlIssue({
+                id: 'uuid-dot-3',
+                identifier: 'DOT-3',
+                title: 'Dot task 3',
+                description: `start: ${d3StartOrig}`,
+                dueDate: d3DueOrig,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              { id: 'uuid-dot-1', identifier: 'DOT-1', relations: { nodes: [] }, children: { nodes: [] } },
+              {
+                id: 'uuid-dot-2',
+                identifier: 'DOT-2',
+                relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'DOT-3' } }] },
+                children: { nodes: [] },
+              },
+              {
+                id: 'uuid-dot-3',
+                identifier: 'DOT-3',
+                relations: { nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'DOT-2' } }] },
+                children: { nodes: [] },
+              },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: Object.entries(issueState).map(([id, s]) => ({ id, comments: { nodes: s.comments } })),
+          },
+        }),
+        issueRelations: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          return {
+            issue: {
+              relations: {
+                nodes: activeRelations
+                  .filter((r) => r.issueId === id)
+                  .map((r) => ({ id: r.id, type: 'blocks', relatedIssue: { id: r.relatedIssueId } })),
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          };
+        },
+        issueSchedule: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const s = issueState[id];
+          return {
+            issue: {
+              description: '',
+              dueDate: s?.dueDate ?? null,
+              updatedAt: '2026-01-01T00:00:00Z',
+              comments: { nodes: s?.comments ?? [] },
+            },
+          };
+        },
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const dueDate = typeof variables['dueDate'] === 'string' ? variables['dueDate'] : null;
+          dueUpdates.push({ id, dueDate });
+          const s = issueState[id];
+          if (s && dueDate !== null) s.dueDate = dueDate;
+          return { issueUpdate: { success: true } };
+        },
+        commentUpdate: ({ variables }) => {
+          const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          for (const [issueId, s] of Object.entries(issueState)) {
+            const c = s.comments.find((item) => item.id === commentId);
+            if (c) {
+              c.body = body;
+              c.updatedAt = new Date().toISOString();
+              scheduleUpdates.push({ issueId, body });
+            }
+          }
+          return { commentUpdate: { success: true } };
+        },
+        issueRelationCreate: ({ variables }) => {
+          const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+          const relatedIssueId = typeof variables['relatedIssueId'] === 'string' ? variables['relatedIssueId'] : '';
+          relationCreates.push({ issueId, relatedIssueId });
+          activeRelations.push({ id: `rel-created-${relationCreates.length}`, issueId, relatedIssueId });
+          return { issueRelationCreate: { success: true } };
+        },
+        issueRelationDelete: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          relationDeletes.push({ id });
+          const idx = activeRelations.findIndex((r) => r.id === id);
+          if (idx >= 0) activeRelations.splice(idx, 1);
+          return { issueRelationDelete: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      },
+    });
+
+    await page.goto('/app');
+    await expect(page.locator('tr[data-task-id="DOT-1"]')).toBeVisible();
+
+    const dot1Blocks = page.locator('[data-task-id="DOT-1"] [data-connect-dot="blocks"]');
+    const dot2Bar = page.locator('[data-task-bar="DOT-2"]');
+    await dot1Blocks.scrollIntoViewIfNeeded();
+    const dotBox = await dot1Blocks.boundingBox();
+    const barBox = await dot2Bar.boundingBox();
+    if (!dotBox || !barBox) throw new Error('Missing dot/bar box');
+    await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expect.poll(() => relationCreates.length).toBe(1);
+    expect(relationCreates[0]).toEqual({ issueId: 'uuid-dot-1', relatedIssueId: 'uuid-dot-2' });
+    await expect.poll(() => dueUpdates.length).toBe(2);
+    expect(dueUpdates).toEqual(
+      expect.arrayContaining([
+        { id: 'uuid-dot-2', dueDate: d2DueNew },
+        { id: 'uuid-dot-3', dueDate: d3DueNew },
+      ]),
+    );
+    expect(scheduleUpdates).toEqual(
+      expect.arrayContaining([
+        { issueId: 'uuid-dot-2', body: `**GanttSmart Schedule**\nstart: ${d2StartNew}\nend: ${d2DueNew}` },
+        { issueId: 'uuid-dot-3', body: `**GanttSmart Schedule**\nstart: ${d3StartNew}\nend: ${d3DueNew}` },
+      ]),
+    );
+
+    // Single Ctrl+Z deletes relation AND restores both cascaded tasks in Linear
+    dueUpdates.length = 0;
+    scheduleUpdates.length = 0;
+    await page.keyboard.press('ControlOrMeta+z');
+
+    await expect(page.getByText('Undone: DOT-1 blocks DOT-2')).toBeVisible();
+    await expect.poll(() => relationDeletes.length).toBe(1);
+    await expect.poll(() => dueUpdates.length).toBe(2);
+    expect(dueUpdates).toEqual(
+      expect.arrayContaining([
+        { id: 'uuid-dot-2', dueDate: d2DueOrig },
+        { id: 'uuid-dot-3', dueDate: d3DueOrig },
+      ]),
+    );
+    expect(scheduleUpdates).toEqual(
+      expect.arrayContaining([
+        { issueId: 'uuid-dot-2', body: `**GanttSmart Schedule**\nstart: ${d2StartOrig}\nend: ${d2DueOrig}` },
+        { issueId: 'uuid-dot-3', body: `**GanttSmart Schedule**\nstart: ${d3StartOrig}\nend: ${d3DueOrig}` },
+      ]),
+    );
 
     expect(errors).toEqual([]);
   });
