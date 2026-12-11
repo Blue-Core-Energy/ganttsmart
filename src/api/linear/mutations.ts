@@ -194,6 +194,10 @@ export async function updateIssuePriority(issueId: string, priority: number): Pr
   await scalarUpdate('issueUpdate', issueId, 'priority', 'Int!', requirePriority(priority), 'issue priority update');
 }
 
+export async function updateIssueMilestone(issueId: string, milestoneId: string | null): Promise<void> {
+  await scalarUpdate('issueUpdate', issueId, 'projectMilestoneId', 'String', milestoneId, 'issue milestone update');
+}
+
 // ---- Project & Initiative Mutations ----
 
 export interface ProjectSchedulePatch {

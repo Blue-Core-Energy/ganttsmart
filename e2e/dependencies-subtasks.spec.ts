@@ -418,7 +418,7 @@ test.describe('GanttSmart GCP app', () => {
     expect(x202).toBeCloseTo(x201, 0);
     expect(x210).toBeCloseTo(x200, 0);
 
-    await expect(page.locator('[data-collapse-toggle]')).toHaveCount(2);
+    await expect(page.locator('tr[data-task-id] [data-collapse-toggle]')).toHaveCount(2);
     await expect(page.locator('[data-collapse-toggle="ENG-200"]')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('[data-collapse-toggle="ENG-201"]')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('[data-collapse-toggle="ENG-200"]')).toHaveAccessibleName(

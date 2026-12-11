@@ -57,6 +57,9 @@ function sameRowContent(a?: GanttRowItem, b?: GanttRowItem): boolean {
     a.isDueImplicit === b.isDueImplicit &&
     a.isDuePlaceholder === b.isDuePlaceholder &&
     a.isUnscheduled === b.isUnscheduled &&
+    a.milestoneId === b.milestoneId &&
+    a.isMilestoneDerived === b.isMilestoneDerived &&
+    a.derivedIssueCount === b.derivedIssueCount &&
     a.status === b.status &&
     a.statusType === b.statusType &&
     a.statusId === b.statusId &&

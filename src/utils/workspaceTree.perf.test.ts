@@ -81,12 +81,14 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
       const id = `ENG-${idx}`;
       const nextId = t + 1 < tasksPerProject ? `ENG-${idx + 1}` : null;
       const prevId = t > 0 ? `ENG-${idx - 1}` : null;
+      const isUnsched = t === tasksPerProject - 1;
       const task = makeTask({
         id,
         uuid: `uuid-${idx}`,
         title: `Task ${idx}`,
-        startDate: '2026-05-01',
-        due: '2026-05-20',
+        startDate: isUnsched ? null : '2026-05-01',
+        due: isUnsched ? '' : '2026-05-20',
+        ...(isUnsched ? { isUnscheduled: true } : {}),
         priorityVal: (idx % 4) + 1,
         status: 'In Progress',
         statusType: 'started',
@@ -102,8 +104,8 @@ function buildWorkspaceFixture(projectCount: number, tasksPerProject: number) {
     }
 
     tasksByProjectId.set(pid, {
-      tasks,
-      unscheduledTasks: [],
+      tasks: tasks.filter((t) => !t.isUnscheduled),
+      unscheduledTasks: tasks.filter((t) => t.isUnscheduled),
       externalTasks: [],
       externalUnscheduledTasks: [],
       externalProjects: [],

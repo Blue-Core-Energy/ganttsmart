@@ -152,6 +152,7 @@ export function makeIssueRow(task: Task, overrides: Partial<GanttRowItem> = {}):
     totalChildren: task.totalChildren,
     completedChildren: task.completedChildren,
     ...(task.completedAt !== undefined ? { completedAt: task.completedAt } : {}),
+    ...(task.milestoneId !== undefined ? { milestoneId: task.milestoneId } : {}),
     ...(task.isExternal !== undefined ? { isExternal: task.isExternal } : {}),
     ...(task.isUnscheduledExternal !== undefined ? { isUnscheduledExternal: task.isUnscheduledExternal } : {}),
     ...overrides,

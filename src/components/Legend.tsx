@@ -60,6 +60,28 @@ export default memo(function Legend() {
           <ArrowSwatch color="var(--color-cross-project)" dasharray="4 3" />
           <span>Cross-project</span>
         </div>
+        <div className="flex items-center gap-2 text-[12px] text-text-secondary font-medium">
+          <svg width="22" height="10" viewBox="0 0 22 10" fill="none" className="shrink-0" aria-hidden="true">
+            <line
+              x1="1"
+              y1="5"
+              x2="15"
+              y2="5"
+              stroke="var(--color-milestone)"
+              strokeWidth="1.25"
+              strokeDasharray="3 3"
+            />
+            <circle
+              cx="17.5"
+              cy="5"
+              r="2.5"
+              fill="var(--color-bg-primary)"
+              stroke="var(--color-milestone)"
+              strokeWidth="1.25"
+            />
+          </svg>
+          <span>Milestone link</span>
+        </div>
       </div>
 
       <div className="border-t border-border-primary pt-2 text-[11px] uppercase tracking-wider text-text-muted font-semibold">

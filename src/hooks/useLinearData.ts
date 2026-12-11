@@ -34,6 +34,7 @@ import {
   updateInitiativeTitle,
   updateIssueAssignee,
   updateIssueDueDate,
+  updateIssueMilestone,
   updateIssuePriority,
   updateIssueSchedule,
   updateIssueStartDate,
@@ -542,8 +543,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     return orderedAllTasks.filter((t) => (t.isExternal ? visibleExtIds.has(t.uuid) : visibleLocalIds.has(t.uuid)));
   }, [orderedAllTasks, filteredTasks, visibleExternalTasks]);
 
-  const visibleUuids = useMemo(() => new Set(displayTasks.map((t) => t.uuid)), [displayTasks]);
-
   const allKnownTasks = useMemo(() => {
     const seen = new Set<string>();
     const list: Task[] = [];
@@ -589,6 +588,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   }, [unfilteredTreeResult.rows, tasks, filters.showCompleted]);
 
   const tasksRef = useLatestRef(tasks);
+  const unscheduledTasksRef = useLatestRef(unscheduledTasks);
+  const externalTasksRef = useLatestRef(externalTasks);
+  const externalUnscheduledTasksRef = useLatestRef(externalUnscheduledTasks);
   const allKnownTasksRef = useLatestRef(allKnownTasks);
   const showExternalRef = useLatestRef(showExternal);
 
@@ -621,8 +623,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     [],
   );
 
-  const orderedAllTasksRef = useLatestRef(orderedAllTasks);
-  const visibleUuidsRef = useLatestRef(visibleUuids);
   const treeRowsRef = useLatestRef(treeResult.rows);
   const customOrderRef = useLatestRef(customOrder);
 
@@ -632,11 +632,20 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       if (draggedIdOrRowKey === targetIdOrRowKey) return;
 
       const visibleRows = treeRowsRef.current;
-      const currentOrderedAll = orderedAllTasksRef.current;
-      const currentVisibleUuids = visibleUuidsRef.current;
       const currentCustomOrder = customOrderRef.current;
 
       if (activeScopeRef.current.kind === 'project') {
+        const allLocalForOrder =
+          unscheduledTasksRef.current.length > 0
+            ? [...tasksRef.current, ...unscheduledTasksRef.current]
+            : tasksRef.current;
+        const allExtForOrder =
+          externalUnscheduledTasksRef.current.length > 0
+            ? [...externalTasksRef.current, ...externalUnscheduledTasksRef.current]
+            : externalTasksRef.current;
+        const currentOrderedAll = mergeTasksWithExternalOrder(allLocalForOrder, allExtForOrder, currentCustomOrder);
+        const currentVisibleUuids = new Set(visibleRows.filter((r) => r.kind === 'issue').map((r) => r.uuid));
+
         const draggedRow = visibleRows.find((r) => r.rowKey === draggedIdOrRowKey || r.uuid === draggedIdOrRowKey);
         const targetRow = visibleRows.find((r) => r.rowKey === targetIdOrRowKey || r.uuid === targetIdOrRowKey);
         const draggedUuid = draggedRow?.uuid ?? draggedIdOrRowKey;
@@ -734,7 +743,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         const loaded = pid ? tasksByProjectIdRef.current.get(pid) : undefined;
         if (!loaded) return;
 
-        const orderedProjTasks = applyCustomOrder(loaded.tasks, currentCustomOrder);
+        const allProjTasks =
+          loaded.unscheduledTasks.length > 0 ? [...loaded.tasks, ...loaded.unscheduledTasks] : loaded.tasks;
+        const orderedProjTasks = applyCustomOrder(allProjTasks, currentCustomOrder);
         const visibleProjIssueUuids = new Set(
           visibleRows
             .filter((r) => r.kind === 'issue' && parentRowPrefix(r.rowKey) === draggedProjPrefix)
@@ -752,7 +763,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
           return;
         }
 
-        const projUuidSet = new Set(loaded.tasks.map((t) => t.uuid));
+        const projUuidSet = new Set(allProjTasks.map((t) => t.uuid));
         const finalOrder = spliceSiblingsIntoCustomOrder(currentCustomOrder, projOrder, projUuidSet);
         setCustomOrder(finalOrder);
         const key = scopeOrderKey(activeScopeRef.current);
@@ -803,7 +814,16 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         }
       }
     },
-    [activeScopeRef, customOrderRef, orderedAllTasksRef, tasksByProjectIdRef, treeRowsRef, visibleUuidsRef],
+    [
+      activeScopeRef,
+      customOrderRef,
+      tasksRef,
+      unscheduledTasksRef,
+      externalTasksRef,
+      externalUnscheduledTasksRef,
+      tasksByProjectIdRef,
+      treeRowsRef,
+    ],
   );
 
   const handleAuthExpired = useCallback(
@@ -2062,7 +2082,10 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         taskUuid,
         debounceGroupKey: `task-start:${taskUuid}`,
         promoteUnscheduled: false,
-        validate: (t) => (newStartDate && t.due && newStartDate > t.due ? 'Start date cannot be after due date' : null),
+        validate: (t) =>
+          !t.isUnscheduled && !t.isUnscheduledExternal && newStartDate && t.due && newStartDate > t.due
+            ? 'Start date cannot be after due date'
+            : null,
         apply: (t) => ({ ...t, startDate: newStartDate }),
         fields: (t) => ({ startDate: t.startDate }),
         persist: () => updateIssueStartDate(taskUuid, newStartDate),
@@ -2633,6 +2656,46 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       });
     },
     [allKnownTasksRef, editTaskField],
+  );
+
+  const setTaskMilestone = useCallback(
+    async (taskUuid: string, milestoneId: string | null): Promise<boolean> => {
+      const task = allKnownTasksRef.current.find((t) => t.uuid === taskUuid);
+      if (!task) return false;
+      const nextId = milestoneId ?? null;
+      const prevId = task.milestoneId ?? null;
+      if (prevId === nextId) return false;
+
+      let targetMilestoneName: string | null = null;
+      if (nextId !== null) {
+        const ownerProj = task.projectId ? projectsByIdRef.current.get(task.projectId) : undefined;
+        let foundMs = ownerProj?.milestones.find((m) => m.id === nextId);
+        if (!foundMs && task.projectId) {
+          for (const loaded of tasksByProjectIdRef.current.values()) {
+            const ep = loaded.externalProjects?.find((p) => p.id === task.projectId);
+            foundMs = ep?.milestones.find((m) => m.id === nextId);
+            if (foundMs) break;
+          }
+        }
+        if (!foundMs) {
+          toastError('Milestone does not belong to this issue’s project');
+          return false;
+        }
+        targetMilestoneName = foundMs.name;
+      }
+
+      return editTaskField({
+        taskUuid,
+        apply: (t) => ({ ...t, milestoneId: nextId }),
+        fields: (t) => ({ milestoneId: t.milestoneId }),
+        persist: () => updateIssueMilestone(taskUuid, nextId),
+        undoPersist: () => updateIssueMilestone(taskUuid, prevId),
+        successMessage: targetMilestoneName ? `Milestone → ${targetMilestoneName}` : 'Removed from milestone',
+        undoLabel: 'milestone',
+        failureMessage: 'Failed to update issue milestone',
+      });
+    },
+    [allKnownTasksRef, projectsByIdRef, tasksByProjectIdRef, editTaskField],
   );
 
   const setNodePriority = useCallback(
@@ -3578,7 +3641,6 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     expandedRowKeys,
     toggleExpanded,
     rows: treeResult.rows,
-    unscheduledRows: treeResult.unscheduledRows,
     hiddenInto: treeResult.hiddenInto,
     memberProjectIds: treeResult.memberProjectIds,
     unloadedProjectIds: treeResult.unloadedProjectIds,
@@ -3636,6 +3698,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     setTaskStatus,
     setTaskAssignee,
     setTaskPriority,
+    setTaskMilestone,
     renameTask,
     // Unified & Project/Initiative mutations
     rescheduleNode,

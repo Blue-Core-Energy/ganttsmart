@@ -76,7 +76,6 @@ function buildProps(
     selectedColumns: SELECTED_COLUMNS,
     filters: BASE_FILTERS,
     activeScope: PROJECT_SCOPE,
-    unscheduledRows: [],
     onDayWidthChange: noopSync,
     onReschedule: noopAsync,
     onRescheduleRow: noopAsync,

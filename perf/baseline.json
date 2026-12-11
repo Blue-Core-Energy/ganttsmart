@@ -111,10 +111,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "163b403",
+    "commit": "db6b125",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 309188,
-    "initialLoadGzip": 88826,
+    "initialLoadRaw": 308670,
+    "initialLoadGzip": 88723,
     "chunks": {
       "App.js": {
         "raw": 14653,
@@ -133,8 +133,8 @@
         "gzip": 3671
       },
       "GanttView.js": {
-        "raw": 339169,
-        "gzip": 92297
+        "raw": 348350,
+        "gzip": 94592
       },
       "MilestonePanel.js": {
         "raw": 5901,
@@ -165,12 +165,12 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 72703,
-        "gzip": 12276
+        "raw": 72185,
+        "gzip": 12174
       },
       "index.js": {
-        "raw": 6732,
-        "gzip": 2819
+        "raw": 6728,
+        "gzip": 2813
       },
       "index.es.js": {
         "raw": 151287,

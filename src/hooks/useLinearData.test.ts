@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DebounceCancelled, LinearAuthExpired } from '@/api/linear';
-import { cleanupHooks, makeTask as buildTask, renderHook } from '@/test/factories';
+import { cleanupHooks, makeInitiative, makeProject, makeTask as buildTask, renderHook } from '@/test/factories';
 import type { Task, WorkflowState } from '@/types';
 
 const { buildWorkspaceTreeRowsSpy } = vi.hoisted(() => ({
@@ -39,6 +39,8 @@ const mockLinear = vi.hoisted(() => ({
   updateMilestoneTargetDate: vi.fn(),
   updateIssueState: vi.fn(),
   updateIssueAssignee: vi.fn(),
+  updateIssuePriority: vi.fn(),
+  updateIssueMilestone: vi.fn(),
   updateIssueTitle: vi.fn(),
   updateProjectSchedule: vi.fn(),
   updateProjectTitle: vi.fn(),
@@ -1665,10 +1667,10 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
 
     expect(result.current.activeScope).toEqual({ kind: 'initiative', id: 'init-root' });
     expect(mockLinear.fetchIssues).not.toHaveBeenCalled();
-    expect(result.current.rows.map((r) => [r.kind, r.rowKey, r.isExpanded])).toEqual([
-      ['project', 'proj:proj-ops', false],
+    expect(result.current.rows.map((r) => [r.kind, r.rowKey, r.isExpanded, Boolean(r.isUnscheduled)])).toEqual([
+      ['initiative', 'init:init-sub', false, true],
+      ['project', 'proj:proj-ops', false, false],
     ]);
-    expect(result.current.unscheduledRows.map((r) => [r.kind, r.rowKey])).toEqual([['initiative', 'init:init-sub']]);
 
     await act(async () => {
       await Promise.resolve();
@@ -1676,7 +1678,7 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     });
 
     expect(mockLinear.fetchIssues).toHaveBeenCalledWith('proj-ops');
-    expect(result.current.rows.map((r) => r.rowKey)).toEqual(['proj:proj-ops', 'proj:proj-ops/OPS-1']);
+    expect(result.current.rows.map((r) => r.rowKey)).toEqual(['init:init-sub', 'proj:proj-ops', 'proj:proj-ops/OPS-1']);
   });
 
   it('edits project and initiative schedules, clears date resolution, and restores prior resolution on Undo', async () => {
@@ -3428,6 +3430,90 @@ describe('useLinearData initiatives, lazy loading, and project/initiative mutati
     expect(ok).toBe(false);
     expect(result.current.milestones.find((m) => m.id === 'ms-local')?.targetDate).toBe('2026-05-01');
   });
+
+  it('setTaskMilestone updates issue milestoneId optimistically with project validation, undo, and unscheduled startDate edits (IT-286)', async () => {
+    mockLinear.fetchInitiatives.mockResolvedValue([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([
+      {
+        id: 'proj-local',
+        name: 'Local Project',
+        description: '',
+        url: '',
+        startDate: '2026-03-01',
+        startDateResolution: null,
+        targetDate: '2026-06-30',
+        targetDateResolution: null,
+        status: 'Planned',
+        statusId: 'ps-1',
+        statusType: 'unstarted',
+        priorityVal: 0,
+        priority: 'None',
+        leadName: 'Bob',
+        leadId: 'user-2',
+        initiativeIds: [],
+        milestones: [{ id: 'ms-local', name: 'Local MS', targetDate: null }],
+      },
+    ]);
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'LOC-1', uuid: 'u-loc-1', projectId: 'proj-local', due: '2026-05-10', milestoneId: null }),
+      ],
+      unscheduledTasks: [
+        makeTask({
+          id: 'LOC-U1',
+          uuid: 'u-loc-u1',
+          projectId: 'proj-local',
+          due: '2026-01-01',
+          startDate: null,
+          isUnscheduled: true,
+          milestoneId: null,
+        }),
+      ],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Local Project',
+      milestones: [{ id: 'ms-local', name: 'Local MS', targetDate: null }],
+    });
+    mockLinear.updateIssueMilestone.mockResolvedValue(undefined);
+    mockLinear.updateIssueStartDate.mockResolvedValue(undefined);
+
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-local'));
+
+    // Rejects milestone belonging to another project
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.setTaskMilestone('u-loc-1', 'ms-wrong-proj');
+    });
+    expect(ok).toBe(false);
+    expect(mockLinear.updateIssueMilestone).not.toHaveBeenCalled();
+
+    // Assigns valid milestone optimistically and updates row.milestoneId
+    await act(async () => {
+      ok = await result.current.setTaskMilestone('u-loc-1', 'ms-local');
+    });
+    expect(ok).toBe(true);
+    expect(mockLinear.updateIssueMilestone).toHaveBeenCalledWith('u-loc-1', 'ms-local');
+    expect(result.current.tasks.find((t) => t.uuid === 'u-loc-1')?.milestoneId).toBe('ms-local');
+    expect(result.current.rows.find((r) => r.uuid === 'u-loc-1')?.milestoneId).toBe('ms-local');
+
+    // Undo reverts milestoneId to null locally and in Linear
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(mockLinear.updateIssueMilestone).toHaveBeenCalledWith('u-loc-1', null);
+    expect(result.current.tasks.find((t) => t.uuid === 'u-loc-1')?.milestoneId).toBeNull();
+
+    // Setting startDate on an unscheduled task with a legacy placeholder due date succeeds even if start > placeholder due
+    await act(async () => {
+      ok = await result.current.rescheduleStart('u-loc-u1', '2026-07-01');
+    });
+    expect(ok).toBe(true);
+    expect(mockLinear.updateIssueStartDate).toHaveBeenCalledWith('u-loc-u1', '2026-07-01');
+    const unschedRow = result.current.rows.find((r) => r.uuid === 'u-loc-u1');
+    expect(unschedRow?.startDate).toBe('2026-07-01');
+    expect(unschedRow?.due).toBe('');
+    expect(unschedRow?.isUnscheduled).toBe(true);
+  });
 });
 
 describe('IT-196 useLinearData hardening', () => {
@@ -4121,5 +4207,52 @@ describe('IT-196 useLinearData hardening', () => {
 
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(toastMocks.toastError).toHaveBeenCalledWith('Linear session expired. Reconnecting...');
+  });
+
+  it('reorders inline unscheduled issues inside an expanded project in initiative scope (IT-286)', async () => {
+    const init = makeInitiative({ id: 'init-1', name: 'Program' });
+    const proj = makeProject({ id: 'proj-1', name: 'Core', initiativeIds: ['init-1'], targetDate: null });
+    mockLinear.fetchInitiatives.mockResolvedValue([init]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([proj]);
+
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Scheduled', projectId: 'proj-1', due: '2026-06-10' });
+    const tU = makeTask({
+      id: 'ENG-2',
+      uuid: 'u-2',
+      title: 'Unscheduled',
+      projectId: 'proj-1',
+      due: '',
+      startDate: null,
+      isUnscheduled: true,
+    });
+    mockLinear.fetchIssues.mockResolvedValue({
+      projectName: 'Core',
+      projectStartDate: null,
+      projectTargetDate: null,
+      tasks: [t1],
+      unscheduledTasks: [tU],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      milestones: [],
+      externalProjects: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-1' }));
+
+    await act(async () => {
+      result.current.toggleExpanded('proj:proj-1');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.rows.map((r) => r.id)).toEqual([proj.slugId?.toUpperCase() || 'PROJ', 'ENG-1', 'ENG-2']);
+
+    await act(async () => {
+      result.current.reorderTask('proj:proj-1/ENG-2', 'proj:proj-1/ENG-1', false);
+      await Promise.resolve();
+    });
+
+    expect(result.current.rows.map((r) => r.id)).toEqual([proj.slugId?.toUpperCase() || 'PROJ', 'ENG-2', 'ENG-1']);
+    expect(toastMocks.toast).not.toHaveBeenCalled();
   });
 });

@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeMilestone as buildMilestone, makeTask } from '@/test/factories';
 import type { Milestone, ProjectSummary } from '@/types';
 import type { ClassifiedMilestone } from './milestones';
-import {
-  buildCollapsedProjectHiddenInto,
-  buildProjectGroups,
-  buildUnscheduledProjectGroups,
-  projectBarId,
-} from './projectGroups';
+import { buildCollapsedProjectHiddenInto, buildProjectGroups, projectBarId } from './projectGroups';
 
 const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
   buildMilestone({ name: 'Beta Cut', targetDate: '2026-05-20', ...overrides });
@@ -248,6 +243,35 @@ describe('projectGroups', () => {
       expect(extGroup?.unscheduledMilestones.map((m) => m.id)).toEqual(['ms-empty']);
       expect(extGroup?.unscheduledTasks).toEqual([extUnscheduled]);
     });
+
+    it('creates an external group for external projects that have only unscheduled tasks', () => {
+      const primaryTask = makeTask({ id: 'ENG-1', uuid: 'u-1', due: '2026-06-10' });
+      const extUnscheduledOnly = makeTask({
+        id: 'EXT-U1',
+        uuid: 'u-ext-u1',
+        isExternal: true,
+        isUnscheduledExternal: true,
+        projectId: 'proj-ext-unsched',
+        projectName: 'Backlog Ops',
+        due: '',
+        startDate: null,
+      });
+
+      const groups = buildProjectGroups({
+        primaryProject,
+        tasks: [primaryTask],
+        unscheduledTasks: [extUnscheduledOnly],
+        scheduledMilestones: [],
+        unscheduledMilestones: [],
+      });
+
+      expect(groups).toHaveLength(2);
+      expect(groups[0]?.id).toBe('proj-primary');
+      expect(groups[1]?.id).toBe('proj-ext-unsched');
+      expect(groups[1]?.name).toBe('Backlog Ops');
+      expect(groups[1]?.tasks).toEqual([]);
+      expect(groups[1]?.unscheduledTasks).toEqual([extUnscheduledOnly]);
+    });
   });
 
   describe('buildCollapsedProjectHiddenInto', () => {
@@ -277,67 +301,6 @@ describe('projectGroups', () => {
       expect(bothCollapsed.get('ENG-1')).toBe('project-group:proj-primary');
       expect(bothCollapsed.get('ENG-2')).toBe('project-group:proj-primary');
       expect(bothCollapsed.get('EXT-1')).toBe('project-group:proj-ext');
-    });
-  });
-
-  describe('buildUnscheduledProjectGroups', () => {
-    it('includes projects with unscheduled tasks or unscheduled milestones, primary first then external alphabetical', () => {
-      const localUnscheduled = makeTask({ id: 'ENG-U1', uuid: 'uu1', due: '', startDate: null });
-      const betaUnscheduled = makeTask({
-        id: 'BET-U1',
-        uuid: 'ub1',
-        isExternal: true,
-        projectId: 'proj-beta',
-        projectName: 'Beta',
-        due: '',
-        startDate: null,
-      });
-
-      const externalProjects: ProjectSummary[] = [
-        {
-          id: 'proj-alpha',
-          name: 'Alpha',
-          startDate: null,
-          targetDate: null,
-          milestones: [makeMilestone({ id: 'ms-alpha-u', name: 'Undated', targetDate: null })],
-        },
-        {
-          id: 'proj-gamma',
-          name: 'Gamma',
-          startDate: null,
-          targetDate: null,
-          milestones: [makeMilestone({ id: 'ms-gamma-s', name: 'Dated', targetDate: '2026-07-01' })],
-        },
-      ];
-
-      const groups = buildUnscheduledProjectGroups({
-        primaryProject,
-        unscheduledTasks: [betaUnscheduled, localUnscheduled],
-        unscheduledMilestones: [],
-        externalProjects,
-        tasks: [],
-      });
-
-      expect(groups.map((g) => [g.id, g.name, g.isPrimary])).toEqual([
-        ['proj-primary', 'Core Platform', true],
-        ['proj-alpha', 'Alpha', false],
-        ['proj-beta', 'Beta', false],
-      ]);
-      expect(groups[0]?.unscheduledTasks).toEqual([localUnscheduled]);
-      expect(groups[1]?.unscheduledMilestones.map((m) => m.id)).toEqual(['ms-alpha-u']);
-      expect(groups[2]?.unscheduledTasks).toEqual([betaUnscheduled]);
-    });
-
-    it('includes primary when it only has unscheduled milestones', () => {
-      const groups = buildUnscheduledProjectGroups({
-        primaryProject,
-        unscheduledTasks: [],
-        unscheduledMilestones: [makeMilestone({ id: 'ms-p-u', targetDate: null })],
-      });
-
-      expect(groups).toHaveLength(1);
-      expect(groups[0]?.id).toBe('proj-primary');
-      expect(groups[0]?.unscheduledMilestones).toHaveLength(1);
     });
   });
 });

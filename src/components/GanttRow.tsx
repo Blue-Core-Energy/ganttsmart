@@ -192,8 +192,11 @@ const GanttRow = memo(function GanttRow({
 
   const isDone = isTaskDone(item);
   const pCls = priorityClass(item.priorityVal);
-  const hasDueDate = Boolean(item.due);
-  const dueDate = useMemo(() => (item.due ? parseIsoLocal(item.due) : null), [item.due]);
+  const hasDueDate = Boolean(item.due) && !item.isUnscheduled;
+  const dueDate = useMemo(
+    () => (item.due && !item.isUnscheduled ? parseIsoLocal(item.due) : null),
+    [item.due, item.isUnscheduled],
+  );
   const daysLeft = dueDate ? daysBetween(today, dueDate) : 0;
   const overdue = dueDate && !item.isDuePlaceholder ? daysLeft < 0 : false;
 
@@ -462,7 +465,7 @@ const GanttRow = memo(function GanttRow({
     if (!canEditDuration) return;
     setMenu(null);
     durationDoneRef.current = false;
-    setDurationDraft(String(workdays ?? ''));
+    setDurationDraft(hasDueDate && !item.isDuePlaceholder && workdays !== null ? String(workdays) : '');
     setEditingDuration(true);
   };
 
@@ -484,10 +487,10 @@ const GanttRow = memo(function GanttRow({
       toastError(`Duration cannot exceed ${MAX_DURATION_WORKDAYS} ${durationUnit}s`);
       return;
     }
-    if (n === workdays && !item.isDueImplicit) return;
+    if (hasDueDate && n === workdays && !item.isDueImplicit) return;
     const nextDueDate = isIssueRow ? addWorkdaysInclusive(itemStartDate, n, calendar) : addDays(itemStartDate, n - 1);
     const nextDue = formatIsoDate(nextDueDate);
-    if (nextDue !== item.due || item.isDueImplicit) {
+    if (!hasDueDate || nextDue !== item.due || item.isDueImplicit) {
       void triggerReschedule(nextDue);
     }
   };
@@ -1216,7 +1219,7 @@ const GanttRow = memo(function GanttRow({
               title={startTitle}
               tooltip={implicitStartTooltip}
               color={isDone ? 'var(--color-text-primary)' : undefined}
-              maxDate={item.due || undefined}
+              maxDate={hasDueDate ? item.due : undefined}
               onClear={
                 hasStartDate && !item.isStartImplicit
                   ? () => {
@@ -1226,7 +1229,7 @@ const GanttRow = memo(function GanttRow({
               }
               onChange={(iso) => {
                 if (iso === item.startDate && !item.isStartImplicit) return;
-                if (item.due && iso > item.due) return;
+                if (hasDueDate && iso > item.due) return;
                 void triggerRescheduleStart(iso);
               }}
             >
@@ -1311,7 +1314,7 @@ const GanttRow = memo(function GanttRow({
       }
 
       case 'duration': {
-        if (item.isUnscheduledExternal || !hasDueDate || item.isDuePlaceholder) {
+        if (item.isUnscheduledExternal) {
           return (
             <span
               data-duration-cell={cellAttrId}
@@ -1321,8 +1324,13 @@ const GanttRow = memo(function GanttRow({
             </span>
           );
         }
-        if (hasStartDate) {
-          const durationTitle = workdays === 1 ? `1 ${durationUnit}` : `${workdays ?? 0} ${durationUnit}s`;
+        const hasRealDuration = hasDueDate && !item.isDuePlaceholder;
+        if (hasStartDate && (hasRealDuration || canEditDuration)) {
+          const durationTitle = hasRealDuration
+            ? workdays === 1
+              ? `1 ${durationUnit}`
+              : `${workdays ?? 0} ${durationUnit}s`
+            : `No due date — click to set duration in ${durationUnit}s`;
           if (isEditingDuration) {
             return (
               <input
@@ -1372,7 +1380,11 @@ const GanttRow = memo(function GanttRow({
                     }}
                     type="button"
                     data-duration-cell={cellAttrId}
-                    aria-label={`Edit duration for ${item.id}, currently ${durationTitle}`}
+                    aria-label={
+                      hasRealDuration
+                        ? `Edit duration for ${item.id}, currently ${durationTitle}`
+                        : `Set duration for ${item.id}`
+                    }
                     {...tipProps}
                     onMouseDown={(e) => {
                       tipMouseDown();
@@ -1388,9 +1400,17 @@ const GanttRow = memo(function GanttRow({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
                     }}
-                    className={`-mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
+                    className={`-mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      hasRealDuration
+                        ? isDone
+                          ? 'text-text-primary'
+                          : 'text-text-secondary'
+                        : isDone
+                          ? 'text-text-primary'
+                          : 'text-text-muted'
+                    }`}
                   >
-                    {workdays ?? 0}d
+                    {hasRealDuration ? `${workdays ?? 0}d` : '—'}
                   </button>
                 )}
               </InfoTooltip>
@@ -1410,7 +1430,7 @@ const GanttRow = memo(function GanttRow({
             </InfoTooltip>
           );
         }
-        if (canDragStart) {
+        if (canDragStart && (!hasDueDate || !item.isDuePlaceholder)) {
           return (
             <SingleDatePicker
               taskId={cellAttrId}
@@ -1419,9 +1439,9 @@ const GanttRow = memo(function GanttRow({
               value={null}
               color={isDone ? 'var(--color-text-primary)' : undefined}
               title="No start date — click to set start date and calculate duration"
-              maxDate={item.due}
+              maxDate={hasDueDate ? item.due : undefined}
               onChange={(iso) => {
-                if (item.due && iso > item.due) return;
+                if (hasDueDate && iso > item.due) return;
                 pendingDurationFocusRef.current = true;
                 void triggerRescheduleStart(iso);
               }}
@@ -1434,7 +1454,7 @@ const GanttRow = memo(function GanttRow({
           <span
             data-duration-cell={cellAttrId}
             className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
-            title="No start date"
+            title={!hasDueDate ? 'No due date' : 'No start date'}
           >
             —
           </span>
@@ -1861,7 +1881,7 @@ const GanttRow = memo(function GanttRow({
           )}
 
           {/* Bar wrapper — sized to the bar height so the vertical margin pans (no transform, avoiding a z-auto stacking context under DependencyArrows z-[1]) */}
-          {dueDate && (
+          {dueDate && !item.isUnscheduled && (
             <div
               className="group/bar absolute pointer-events-none"
               style={{
@@ -2034,7 +2054,7 @@ const GanttRow = memo(function GanttRow({
           )}
 
           {/* Floating label for narrow bars — positioned to the right of the visual bar (min 20px) */}
-          {dueDate && barIsNarrow && !isAnyDrag && (
+          {dueDate && !item.isUnscheduled && barIsNarrow && !isAnyDrag && (
             <span
               className={`absolute top-1/2 -translate-y-1/2 z-[3] text-[10px] font-semibold whitespace-nowrap pointer-events-none bg-bg-card/95 border border-border-primary/70 rounded px-1.5${
                 canConnect && !isDone ? ' transition-transform duration-150 group-hover/row:translate-x-[14px]' : ''

@@ -1,4 +1,4 @@
-import type { Task } from '@/types';
+import type { GanttRowItem, Task } from '@/types';
 import { BAR_HEIGHT, ROW_HEIGHT } from './ganttLayout';
 
 /** Horizontal run leaving a source bar */
@@ -161,6 +161,22 @@ export function buildArrowGeometry(path: string, toX: number, toY: number): { st
     return { stemPath: prefix, headPath };
   }
   return { stemPath: `${prefix} H ${stemEndX}`, headPath };
+}
+
+/**
+ * Trim the final horizontal entry segment of a milestone-assignment arrow so it terminates
+ * cleanly at the edge of the open amber ring (`toX - 2.5`) without poking inside.
+ */
+export function buildMilestoneArrowStem(path: string, toX: number): string {
+  const match = path.match(/^(.*\S)\s+H\s+(-?[\d.]+)$/);
+  const prefix = match?.[1];
+  if (!prefix) return path;
+  const prevX = getLastXBeforeFinalH(prefix);
+  const stemEndX = round(toX - 2.5);
+  if (prevX !== null && stemEndX <= prevX + 0.1) {
+    return prefix;
+  }
+  return `${prefix} H ${stemEndX}`;
 }
 
 export function formatArrowTooltip(arrow: {
@@ -1171,7 +1187,11 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   });
 }
 
+export type DependencyEdgeKind = 'issue' | 'project' | 'milestone';
+
 export interface DependencyEdge {
+  /** Discriminant distinguishing issue blocking, project links, and milestone assignments (defaults to `'issue'`). */
+  kind?: DependencyEdgeKind;
   /** Id of the task whose bar the arrow leaves — a collapsed ancestor when the real source is hidden */
   sourceId: string;
   /** Id of the task whose bar the arrow enters — a collapsed ancestor when the real target is hidden */
@@ -1180,6 +1200,28 @@ export interface DependencyEdge {
   members: Array<{ sourceId: string; targetId: string }>;
   /** True when any member involves a cross-project task */
   crossProject: boolean;
+}
+
+/**
+ * Emit subtle non-deletable assignment edges from every visible scheduled issue bar (`t.milestoneId`)
+ * to its expanded milestone sub-row diamond (`ms:<milestoneId>`).
+ */
+export function resolveMilestoneDependencyEdges(
+  rows: readonly Pick<GanttRowItem, 'kind' | 'id' | 'due' | 'isUnscheduled' | 'milestoneId'>[],
+): DependencyEdge[] {
+  const edges: DependencyEdge[] = [];
+  for (const r of rows) {
+    if (r.kind !== 'issue' || !r.due || r.isUnscheduled || !r.milestoneId) continue;
+    const targetId = `ms:${r.milestoneId}`;
+    edges.push({
+      kind: 'milestone',
+      sourceId: r.id,
+      targetId,
+      members: [{ sourceId: r.id, targetId }],
+      crossProject: false,
+    });
+  }
+  return edges;
 }
 
 /**
