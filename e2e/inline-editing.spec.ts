@@ -1084,7 +1084,7 @@ test.describe('GanttSmart GCP app', () => {
     expect(errors).toEqual([]);
   });
 
-  test('edits duration inline, sets missing start date from duration — with focus handoff, uses d in bar drag, and respects days off', async ({
+  test('edits duration inline as positive integer without opening a date picker, backward-computes start date when missing, uses d in bar drag, and respects days off', async ({
     page,
   }) => {
     const errors = trackErrors(page);
@@ -1324,13 +1324,28 @@ test.describe('GanttSmart GCP app', () => {
     expect(scheduleUpdates[0]?.body).toContain(`end: ${comm101NewDue}`);
     await expect(durCell101).toHaveText('5d');
 
-    // 5. Missing startDate shows "—" in duration cell; picking start date closes popover, shows 5d, and focuses button
+    // 5. Missing startDate shows "—" in duration cell; clicking opens numeric input (never a date picker), rejects 0/negative, and backward-computes startDate
     await expect(durCell102).toHaveText('—');
     await durCell102.click();
-    const startPopover = page.locator('[data-popover="start-date"][data-popover-task="COMM-102"]');
-    await expect(startPopover).toBeVisible();
-    await startPopover.locator(`[data-day="${comm102NewStart}"] button`).click();
-    await expect(startPopover).toHaveCount(0);
+    await expect(page.locator('[data-popover="start-date"]')).toHaveCount(0);
+    await expect(durInput).toBeVisible();
+    await durInput.fill('0');
+    await durInput.press('Enter');
+    await expect(durInput).toHaveCount(0);
+    await expect(durCell102).toHaveText('—');
+    expect(scheduleCreates).toHaveLength(0);
+
+    await durCell102.click();
+    await expect(durInput).toBeVisible();
+    await durInput.fill('-3');
+    await durInput.press('Enter');
+    await expect(durCell102).toHaveText('—');
+    expect(scheduleCreates).toHaveLength(0);
+
+    await durCell102.click();
+    await expect(durInput).toBeVisible();
+    await durInput.fill('5');
+    await durInput.press('Enter');
     await expect(durInput).toHaveCount(0);
     await expect(durCell102).toHaveText('5d');
     await expect(durCell102).toBeFocused();

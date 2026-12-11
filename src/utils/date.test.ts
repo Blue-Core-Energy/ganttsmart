@@ -12,6 +12,7 @@ import {
   moveTaskDatesPreservingWorkdays,
   parseIsoLocal,
   snapToWorkday,
+  subtractWorkdaysInclusive,
   type WorkCalendar,
 } from './date';
 
@@ -81,6 +82,21 @@ describe('workday duration helpers', () => {
     expect(formatIsoDate(addWorkdaysInclusive(d('2026-11-11'), 10))).toBe('2026-11-24'); // Wed -> Tue (+2 wks)
     expect(formatIsoDate(addWorkdaysInclusive(d('2026-11-13'), 2))).toBe('2026-11-16'); // Fri -> Mon
     expect(formatIsoDate(addWorkdaysInclusive(d('2026-11-09'), 1))).toBe('2026-11-09'); // 1 workday = same day
+  });
+
+  it('subtractWorkdaysInclusive mirrors addWorkdaysInclusive backward and snaps weekend dues to Friday', () => {
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-13'), 5))).toBe('2026-11-09'); // Fri -> Mon
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-17'), 5))).toBe('2026-11-11'); // Tue -> Wed
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-24'), 10))).toBe('2026-11-11'); // Tue -> Wed (-2 wks)
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-16'), 2))).toBe('2026-11-13'); // Mon -> Fri
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-13'), 1))).toBe('2026-11-13'); // 1 workday = same day
+    // Weekend due snaps backward to Friday before counting
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-14'), 1))).toBe('2026-11-13'); // Sat -> Fri
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-15'), 5))).toBe('2026-11-09'); // Sun -> Mon
+    // Does not mutate the input Date
+    const due = d('2026-11-13');
+    subtractWorkdaysInclusive(due, 5);
+    expect(formatIsoDate(due)).toBe('2026-11-13');
   });
 
   it('snapToWorkday snaps weekend dates in the movement direction', () => {
@@ -215,6 +231,18 @@ describe('custom non-work days (days off)', () => {
     expect(formatIsoDate(addWorkdaysInclusive(d('2026-11-16'), 2, alex))).toBe('2026-11-19');
   });
 
+  it('subtractWorkdaysInclusive skips company-wide and per-assignee days off when walking backward', () => {
+    // 3 workdays ending Fri Nov 27: Fri, (Thu off) Wed, Tue
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-27'), 3))).toBe('2026-11-25');
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-27'), 3, calendar))).toBe('2026-11-24');
+    // A due on the holiday snaps backward to Wednesday
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-26'), 1, calendar))).toBe('2026-11-25');
+    // Alex's days off (Mon 16, Tue 17) skip back across the weekend to Fri 13
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-19'), 3, alex))).toBe('2026-11-13');
+    // Sam is not affected by Alex's days off
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-19'), 3, calendar))).toBe('2026-11-17');
+  });
+
   it('moveTaskDatesPreservingWorkdays keeps the workday count around days off', () => {
     // Mon Nov 16 -> Wed Nov 18 (3 workdays for Sam) moved +7d lands Mon Nov 23 -> Wed Nov 25
     const plain = moveTaskDatesPreservingWorkdays(d('2026-11-16'), d('2026-11-18'), 7, calendar);
@@ -252,6 +280,7 @@ describe('custom non-work days (days off)', () => {
     expect(formatIsoDate(snapToWorkday(d('2026-11-14'), 1, forever))).toBe('2026-11-16');
     expect(formatIsoDate(snapToWorkday(d('2026-11-14'), -1, forever))).toBe('2026-11-13');
     expect(formatIsoDate(addWorkdaysInclusive(d('2026-11-09'), 5, forever))).toBe('2026-11-13');
+    expect(formatIsoDate(subtractWorkdaysInclusive(d('2026-11-13'), 5, forever))).toBe('2026-11-09');
 
     // A long block still under the limit is honoured
     const start = d('2026-11-16');

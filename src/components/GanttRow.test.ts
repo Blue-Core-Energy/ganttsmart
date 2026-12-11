@@ -185,7 +185,7 @@ describe('GanttRow - Duration cell', () => {
     expect(html).not.toContain('<button type="button" data-duration-cell');
   });
 
-  it('renders SingleDatePicker trigger with data-duration-cell when startDate is missing and onRescheduleStartRow is present', () => {
+  it('renders numeric duration button (not SingleDatePicker) when startDate is missing on an editable row', () => {
     const row = makeIssueRow({ startDate: null, due: '2026-05-15' });
     const html = renderToStaticMarkup(
       createElement(GanttRow, {
@@ -196,10 +196,29 @@ describe('GanttRow - Duration cell', () => {
       }),
     );
 
+    expect(html).toContain('<button');
     expect(html).toContain('data-duration-cell="ENG-1"');
-    expect(html).toContain('aria-label="Set start date to calculate duration for ENG-1"');
-    expect(html).toContain('>—</span></button>');
+    expect(html).toContain('aria-label="Set duration for ENG-1"');
+    expect(html).toContain('>—</button>');
+    expect(html).not.toContain('aria-haspopup="dialog"');
     expect(html).not.toContain('data-start-cell="ENG-1"');
+  });
+
+  it('renders numeric duration button for unscheduled local rows', () => {
+    const row = makeIssueRow({ startDate: null, due: '', isUnscheduled: true });
+    const html = renderToStaticMarkup(
+      createElement(GanttRow, {
+        ...defaultProps,
+        row,
+        visibleColumns: ['id', 'task', 'duration'],
+      }),
+    );
+
+    expect(html).toContain('<button');
+    expect(html).toContain('data-duration-cell="ENG-1"');
+    expect(html).toContain('aria-label="Set duration for ENG-1"');
+    expect(html).toContain('>—</button>');
+    expect(html).not.toContain('aria-haspopup="dialog"');
   });
 
   it('renders plain — span when startDate is missing and row is read-only', () => {

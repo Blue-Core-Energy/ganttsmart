@@ -194,25 +194,37 @@ export function countWorkdaysInclusive(start: Date, end: Date, calendar?: WorkCa
   return Math.max(0, result);
 }
 
-/**
- * Given a start date and a workday count (`>= 1`, inclusive of the first workday),
- * return the resulting end date skipping weekends and any non-work days in `calendar`.
- */
-export function addWorkdaysInclusive(start: Date, workdays: number, calendar?: WorkCalendar): Date {
-  const cursor = snapToWorkday(start, 1, calendar);
+function stepWorkdaysInclusive(anchor: Date, workdays: number, direction: 1 | -1, calendar?: WorkCalendar): Date {
+  const cursor = snapToWorkday(anchor, direction, calendar);
   let remaining = Math.max(0, workdays - 1);
   let blockedRun = 0;
   while (remaining > 0) {
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setDate(cursor.getDate() + direction);
     if (isNonWorkDay(cursor, calendar)) {
       // An absurd run of blocked days: redo the count with Monday–Friday only
-      if (++blockedRun > MAX_NON_WORK_SCAN_DAYS) return addWorkdaysInclusive(start, workdays);
+      if (++blockedRun > MAX_NON_WORK_SCAN_DAYS) return stepWorkdaysInclusive(anchor, workdays, direction);
     } else {
       blockedRun = 0;
       remaining--;
     }
   }
   return cursor;
+}
+
+/**
+ * Given a start date and a workday count (`>= 1`, inclusive of the first workday),
+ * return the resulting end date skipping weekends and any non-work days in `calendar`.
+ */
+export function addWorkdaysInclusive(start: Date, workdays: number, calendar?: WorkCalendar): Date {
+  return stepWorkdaysInclusive(start, workdays, 1, calendar);
+}
+
+/**
+ * Given a due date and a workday count (`>= 1`, inclusive of the last workday),
+ * return the resulting start date walking backward while skipping weekends and any non-work days in `calendar`.
+ */
+export function subtractWorkdaysInclusive(due: Date, workdays: number, calendar?: WorkCalendar): Date {
+  return stepWorkdaysInclusive(due, workdays, -1, calendar);
 }
 
 /**
