@@ -55,9 +55,12 @@ export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = Object.fromEntries(
 // Per-person display preference. Last write wins across tabs.
 const VISIBLE_KEY = 'gantt_columns';
 const WIDTHS_KEY = 'gantt_column_widths';
+const FREEZE_UP_TO_KEY = 'gantt_freeze_up_to';
 // One-shot flag: the ID column became a default column, so saved selections from before
 // that get it added once. Never re-added afterwards, so hiding it sticks.
 const ID_MIGRATED_KEY = 'gantt_columns_id_added';
+
+export type FreezeUpToSetting = ColumnKey | 'none' | null;
 
 interface WidthMigration {
   flagKey: string;
@@ -192,6 +195,32 @@ export function saveColumnWidths(widths: ColumnWidths): void {
   }
 }
 
+export function loadFreezeUpTo(): FreezeUpToSetting {
+  try {
+    const raw = localStorage.getItem(FREEZE_UP_TO_KEY);
+    if (!raw) return null;
+    if (raw === 'none') return 'none';
+    if (defByKey.has(raw as ColumnKey)) return raw as ColumnKey;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveFreezeUpTo(value: FreezeUpToSetting): void {
+  try {
+    if (value === null) {
+      localStorage.removeItem(FREEZE_UP_TO_KEY);
+    } else if (value === 'none' || defByKey.has(value)) {
+      localStorage.setItem(FREEZE_UP_TO_KEY, value);
+    } else {
+      localStorage.removeItem(FREEZE_UP_TO_KEY);
+    }
+  } catch {
+    // Storage unavailable — preference just won't persist
+  }
+}
+
 /** Total width of the pinned columns to the left of the timeline */
 export function totalColumnWidth(visible: ColumnKey[], widths: ColumnWidths): number {
   return visible.reduce((sum, key) => sum + widths[key], 0);
@@ -257,38 +286,67 @@ export const MAX_FROZEN_WIDTH_RATIO = 0.65;
 export interface StickyColumnOffsets {
   /** Sticky left offset in pixels, or undefined if the column is not sticky */
   offsets: Partial<Record<ColumnKey, number>>;
-  /** The rightmost column that is frozen */
-  lastFrozenKey: ColumnKey;
+  /** The rightmost column that is frozen, or null when all columns are unfrozen */
+  lastFrozenKey: ColumnKey | null;
   /** Whether the freeze is limited to the primary task column (plus any columns before it) */
   onlyTaskFrozen: boolean;
 }
 
+/** Cumulative width of visible columns from index 0 through `targetColumn` inclusive. */
+export function getFrozenWidthUpTo(
+  targetColumn: ColumnKey,
+  visibleColumns: ColumnKey[],
+  colWidths: ColumnWidths,
+): number {
+  const idx = visibleColumns.indexOf(targetColumn);
+  if (idx < 0) return 0;
+  let width = 0;
+  for (let i = 0; i <= idx; i++) {
+    const key = visibleColumns[i];
+    if (key) width += colWidths[key];
+  }
+  return width;
+}
+
+/** True when freezing up to `targetColumn` would exceed MAX_FROZEN_WIDTH_RATIO of the viewport. */
+export function exceedsMaxFrozenWidth(
+  targetColumn: ColumnKey,
+  visibleColumns: ColumnKey[],
+  colWidths: ColumnWidths,
+  viewportWidth?: number,
+): boolean {
+  if (!viewportWidth || viewportWidth <= 0) return false;
+  return getFrozenWidthUpTo(targetColumn, visibleColumns, colWidths) > viewportWidth * MAX_FROZEN_WIDTH_RATIO;
+}
+
 /**
  * Computes sticky `left` offsets for schedule columns.
- * When the columns don't crowd the timeline, all visible columns are pinned with cumulative left offsets.
- *
- * Otherwise only the columns up to and including 'task' are pinned, so the timeline stays reachable.
- * ID and Issue are pinned together while the pair fits within MAX_FROZEN_WIDTH_RATIO of the viewport.
- * If resized widths push it past that, Issue pins alone at left: 0 and ID scrolls away underneath it.
- * Issue also pins alone when nothing precedes it (ID hidden).
+ * When `freezeUpTo === 'none'`, no columns are frozen.
+ * When `freezeUpTo` is a ColumnKey, freezes columns from index 0 up to that column
+ * (walking backward through COLUMN_DEFS if it was hidden), clamped downward so
+ * cumulative frozen width never exceeds MAX_FROZEN_WIDTH_RATIO of `viewportWidth`.
+ * When `freezeUpTo` is null/undefined (auto):
+ * - When the columns don't crowd the timeline, all visible columns are pinned with cumulative left offsets.
+ * - Otherwise only the columns up to and including 'task' are pinned (with 'id' if it fits), so the timeline stays reachable.
  */
 export function computeStickyColumnOffsets(
   visibleColumns: ColumnKey[],
   colWidths: ColumnWidths,
-  options?: { viewportWidth?: number },
+  options?: { viewportWidth?: number; freezeUpTo?: FreezeUpToSetting },
 ): StickyColumnOffsets {
-  // No limit when the viewport width is unknown
-  const frozenLimit = options?.viewportWidth ? options.viewportWidth * MAX_FROZEN_WIDTH_RATIO : Infinity;
-  const onlyTaskFrozen = totalColumnWidth(visibleColumns, colWidths) > frozenLimit;
+  const freezeUpTo = options?.freezeUpTo ?? null;
+  if (freezeUpTo === 'none') {
+    return { offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false };
+  }
 
+  const frozenLimit = options?.viewportWidth ? options.viewportWidth * MAX_FROZEN_WIDTH_RATIO : Infinity;
   const offsets: Partial<Record<ColumnKey, number>> = {};
 
-  if (onlyTaskFrozen) {
+  if (freezeUpTo === null && totalColumnWidth(visibleColumns, colWidths) > frozenLimit) {
     const taskIndex = visibleColumns.indexOf('task');
     if (taskIndex >= 0) {
       const leading = visibleColumns.slice(0, taskIndex + 1);
-      const leadingWidth = totalColumnWidth(leading, colWidths);
-      if (taskIndex === 0 || leadingWidth > frozenLimit) {
+      if (taskIndex === 0 || totalColumnWidth(leading, colWidths) > frozenLimit) {
         offsets.task = 0;
       } else {
         let left = 0;
@@ -298,25 +356,38 @@ export function computeStickyColumnOffsets(
         }
       }
     }
-    return {
-      offsets,
-      lastFrozenKey: 'task',
-      onlyTaskFrozen: true,
-    };
+    return { offsets, lastFrozenKey: 'task', onlyTaskFrozen: true };
+  }
+
+  let targetIdx = visibleColumns.length - 1;
+  if (freezeUpTo !== null) {
+    targetIdx = visibleColumns.indexOf(freezeUpTo);
+    if (targetIdx === -1) {
+      for (let i = COLUMN_DEFS.findIndex((c) => c.key === freezeUpTo) - 1; i >= 0; i--) {
+        const candidate = COLUMN_DEFS[i]?.key;
+        const vIdx = candidate ? visibleColumns.indexOf(candidate) : -1;
+        if (vIdx !== -1) {
+          targetIdx = vIdx;
+          break;
+        }
+      }
+    }
+    if (targetIdx < 0) {
+      return { offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false };
+    }
   }
 
   let currentLeft = 0;
-  let lastFrozenKey: ColumnKey = visibleColumns[0] ?? 'task';
-
-  for (const key of visibleColumns) {
+  let lastFrozenKey: ColumnKey | null = freezeUpTo === null ? (visibleColumns[0] ?? 'task') : null;
+  for (let i = 0; i <= targetIdx; i++) {
+    const key = visibleColumns[i];
+    if (!key) continue;
+    const width = colWidths[key];
+    if (freezeUpTo !== null && currentLeft + width > frozenLimit) break;
     offsets[key] = currentLeft;
     lastFrozenKey = key;
-    currentLeft += colWidths[key];
+    currentLeft += width;
   }
 
-  return {
-    offsets,
-    lastFrozenKey,
-    onlyTaskFrozen: false,
-  };
+  return { offsets, lastFrozenKey, onlyTaskFrozen: false };
 }

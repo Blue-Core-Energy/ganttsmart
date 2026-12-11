@@ -70,7 +70,7 @@ export interface GanttRowProps {
   visibleColumns: ColumnKey[];
   colWidths: ColumnWidths;
   stickyOffsets?: Partial<Record<ColumnKey, number>>;
-  lastFrozenColumn?: ColumnKey;
+  lastFrozenColumn?: ColumnKey | null;
   onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
   onRescheduleStartRow: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
   onRescheduleRangeRow: (row: GanttRowItem, newDueDate: string, newStartDate: string | null) => Promise<unknown>;
@@ -1890,6 +1890,7 @@ const GanttRow = memo(function GanttRow({
             key={key}
             data-column-key={key}
             data-frozen={isSticky ? 'true' : undefined}
+            data-frozen-edge={isLastFrozen ? 'true' : undefined}
             className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
               key === 'task' ? 'px-3.5' : 'px-3'
             } ${isSticky ? 'sticky z-[6]' : ''} ${

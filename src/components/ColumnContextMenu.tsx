@@ -1,0 +1,92 @@
+import { useEffect, useRef } from 'react';
+import { Check, Columns3 } from 'lucide-react';
+import type { ColumnKey, FreezeUpToSetting } from '@/utils/scheduleColumns';
+
+interface Props {
+  columnKey: ColumnKey;
+  columnLabel: string;
+  freezeUpTo: FreezeUpToSetting;
+  exceedsLimit: boolean;
+  onSelectFreeze: (value: FreezeUpToSetting) => void;
+  onOpenColumnPicker: () => void;
+  onClose: (restoreFocus?: boolean) => void;
+}
+
+const ITEM_SEL = '[role="menuitemcheckbox"]:not(:disabled), [role="menuitem"]:not(:disabled)';
+const BASE_CLS =
+  'w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-[5px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+const ENABLED_CLS = `${BASE_CLS} text-text-primary hover:bg-bg-hover cursor-pointer`;
+const DISABLED_CLS = `${BASE_CLS} text-text-muted opacity-50 cursor-not-allowed`;
+
+export default function ColumnContextMenu({
+  columnKey,
+  columnLabel,
+  freezeUpTo,
+  exceedsLimit,
+  onSelectFreeze,
+  onOpenColumnPicker,
+  onClose,
+}: Props) {
+  const sepRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    sepRef.current?.parentElement?.querySelector<HTMLButtonElement>(ITEM_SEL)?.focus();
+  }, [columnKey]);
+
+  const freezeItems: Array<[string, string, FreezeUpToSetting, boolean]> = [
+    ['up-to', `Freeze up to \u201C${columnLabel}\u201D`, columnKey, exceedsLimit],
+    ['none', 'Unfreeze columns', 'none', false],
+    ['auto', 'Reset freeze to auto', null, false],
+  ];
+
+  return (
+    <>
+      {freezeItems.map(([key, label, value, disabled]) => {
+        const checked = freezeUpTo === value;
+        const hint = disabled ? 'Exceeds 65% viewport width' : undefined;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={checked}
+            disabled={disabled}
+            title={hint}
+            onClick={(e) => {
+              onSelectFreeze(value);
+              onClose(e.detail === 0);
+            }}
+            className={disabled ? DISABLED_CLS : ENABLED_CLS}
+          >
+            <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-accent" aria-hidden="true">
+              {checked && <Check size={12} strokeWidth={1.5} aria-hidden="true" />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{label}</span>
+              {hint && (
+                <span className="block text-[11px] font-normal text-text-muted leading-snug mt-0.5">{hint}</span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+
+      <div ref={sepRef} role="separator" className="border-t border-border-primary my-1" />
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onClose(false);
+          onOpenColumnPicker();
+        }}
+        className={ENABLED_CLS}
+      >
+        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
+          <Columns3 size={12} strokeWidth={1.5} aria-hidden="true" />
+        </span>
+        <span className="truncate flex-1">Choose columns…</span>
+      </button>
+    </>
+  );
+}

@@ -3997,3 +3997,350 @@ describe('GanttChart column header sorting (IT-288)', () => {
     expect(dueTh).toContain('data-sort-priority="2"');
   });
 });
+
+describe('GanttChart freeze up to column context menu (IT-293)', () => {
+  const flushContextMenu = async () => {
+    await act(async () => {
+      await import('./ColumnContextMenu');
+      await Promise.resolve();
+    });
+  };
+
+  it('opens menu on right-click, freezes up to selected column across all row surfaces, unfreezes, resets to auto, and opens ColumnPicker', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.removeItem('gantt_freeze_up_to');
+    localStorage.removeItem('gantt_column_widths');
+    const prevInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true, configurable: true });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const task = makeTask({ id: 'ENG-1', uuid: 'u-1', milestoneId: 'ms-1' });
+    const ms = makeMilestone({ id: 'ms-1', name: 'Alpha', targetDate: '2026-05-12' });
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [task],
+              unscheduledTasks: [],
+              milestones: [ms],
+              selectedColumns: DEFAULT_VISIBLE_COLUMNS,
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      // Expand MILESTONES so MilestoneSubRow is also mounted
+      const msToggle = host.querySelector<HTMLButtonElement>('[data-collapse-toggle="__milestones__"]');
+      await act(async () => {
+        msToggle?.click();
+        await Promise.resolve();
+      });
+
+      // Right-click Assignee header
+      const assigneeTh = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      expect(assigneeTh).not.toBeNull();
+      await act(async () => {
+        assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+
+      const menu = document.body.querySelector<HTMLElement>('[role="menu"][data-column-context-menu="assignee"]');
+      expect(menu).not.toBeNull();
+      expect(menu?.className).toContain('w-[224px]');
+      expect(menu?.className).toContain('z-[250]');
+
+      const items = Array.from(
+        menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"], [role="menuitem"]') ?? [],
+      );
+      expect(items.map((b) => b.textContent.trim())).toEqual([
+        'Freeze up to \u201CAssignee\u201D',
+        'Unfreeze columns',
+        'Reset freeze to auto',
+        'Choose columns…',
+      ]);
+      expect(items[0]?.getAttribute('aria-checked')).toBe('false');
+      expect(items[1]?.getAttribute('aria-checked')).toBe('false');
+      expect(items[2]?.getAttribute('aria-checked')).toBe('true');
+
+      // Click "Freeze up to Assignee"
+      await act(async () => {
+        items[0]?.click();
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"]')).toBeNull();
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBe('assignee');
+
+      // Verify sticky offsets and frozen-edge divider across thead, MILESTONES header, MilestoneSubRow, and GanttRow
+      const rowSelectors = [
+        'thead tr',
+        'tr[data-milestone-row]',
+        'tr[data-milestone-subrow="ms-1"]',
+        'tr[data-task-id="ENG-1"]',
+      ];
+      for (const sel of rowSelectors) {
+        const rowEl = host.querySelector(sel);
+        expect(rowEl).not.toBeNull();
+        expect(rowEl?.querySelector('[data-column-key="id"]')?.getAttribute('data-frozen')).toBe('true');
+        expect(rowEl?.querySelector('[data-column-key="task"]')?.getAttribute('data-frozen')).toBe('true');
+        expect(rowEl?.querySelector('[data-column-key="assignee"]')?.getAttribute('data-frozen')).toBe('true');
+        expect(rowEl?.querySelector('[data-column-key="assignee"]')?.getAttribute('data-frozen-edge')).toBe('true');
+        expect(rowEl?.querySelector('[data-column-key="assignee"]')?.className).toContain('border-r-border-secondary');
+        expect(rowEl?.querySelector('[data-column-key="status"]')?.getAttribute('data-frozen')).toBeNull();
+        expect(rowEl?.querySelector('[data-column-key="due"]')?.getAttribute('data-frozen')).toBeNull();
+      }
+
+      // Re-open on Assignee -> Freeze up to "Assignee" is checked; click "Unfreeze columns"
+      await act(async () => {
+        assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const menu2 = document.body.querySelector<HTMLElement>('[role="menu"]');
+      const freezeBtn2 = menu2?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')[0];
+      const unfreezeBtn = menu2?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')[1];
+      expect(freezeBtn2?.getAttribute('aria-checked')).toBe('true');
+      await act(async () => {
+        unfreezeBtn?.click();
+        await Promise.resolve();
+      });
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBe('none');
+      for (const sel of rowSelectors) {
+        const rowEl = host.querySelector(sel);
+        for (const col of DEFAULT_VISIBLE_COLUMNS) {
+          expect(rowEl?.querySelector(`[data-column-key="${col}"]`)?.getAttribute('data-frozen')).toBeNull();
+          expect(rowEl?.querySelector(`[data-column-key="${col}"]`)?.getAttribute('data-frozen-edge')).toBeNull();
+        }
+      }
+
+      // Re-open -> click "Reset freeze to auto"
+      await act(async () => {
+        assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const resetBtn = document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitemcheckbox"]')[2];
+      await act(async () => {
+        resetBtn?.click();
+        await Promise.resolve();
+      });
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBeNull();
+      expect(host.querySelector('th[data-column-key="due"]')?.getAttribute('data-frozen-edge')).toBe('true');
+
+      // Re-open -> click "Choose columns…" opens ColumnPicker
+      await act(async () => {
+        assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const chooseBtn = document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+      await act(async () => {
+        chooseBtn?.click();
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"]')).toBeNull();
+      expect(document.body.querySelector('[role="group"][aria-label="Columns"]')).not.toBeNull();
+    } finally {
+      localStorage.removeItem('gantt_freeze_up_to');
+      localStorage.removeItem('gantt_column_widths');
+      Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, writable: true, configurable: true });
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('supports Shift+F10, ContextMenu key, arrow navigation, Escape focus restoration, 65% disabled hint, and project-group sticky edge', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.removeItem('gantt_freeze_up_to');
+    localStorage.removeItem('gantt_column_widths');
+    const prevInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 800, writable: true, configurable: true });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1', projectId: 'proj-1', projectName: 'Alpha' });
+    const t2 = makeTask({
+      id: 'EXT-1',
+      uuid: 'u-ext-1',
+      projectId: 'proj-ext',
+      projectName: 'External',
+      isExternal: true,
+    });
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [t1, t2],
+              unscheduledTasks: [],
+              milestones: [],
+              selectedColumns: DEFAULT_VISIBLE_COLUMNS,
+              filters: makeFilters(),
+              onFiltersChange: vi.fn(),
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      // Open via Shift+F10 on Assignee header at 800px width -> Freeze up to Assignee disabled with hint
+      const assigneeTh = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
+      expect(assigneeTh).not.toBeNull();
+      assigneeTh?.focus();
+      await act(async () => {
+        assigneeTh?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }),
+        );
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+
+      const menu = document.body.querySelector<HTMLElement>('[role="menu"][data-column-context-menu="assignee"]');
+      expect(menu).not.toBeNull();
+      const checkboxes = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]') ?? []);
+      expect(checkboxes[0]?.disabled).toBe(true);
+      expect(checkboxes[0]?.textContent).toContain('Exceeds 65% viewport width');
+
+      // First enabled item (Unfreeze columns) receives initial focus; ArrowDown/Home/End navigate enabled items
+      const unfreezeItem = checkboxes[1];
+      const resetItem = checkboxes[2];
+      const chooseItem = menu?.querySelector<HTMLButtonElement>('[role="menuitem"]') ?? null;
+      expect(document.activeElement).toBe(unfreezeItem);
+
+      await act(async () => {
+        menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(resetItem);
+
+      await act(async () => {
+        menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(chooseItem);
+
+      await act(async () => {
+        menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(unfreezeItem);
+
+      await act(async () => {
+        menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(chooseItem);
+
+      // Escape closes menu and restores focus to the <th>
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(assigneeTh);
+
+      // Left-clicking ColumnPicker inside an open context menu's <th> dismisses the context menu
+      const idTh = host.querySelector<HTMLElement>('th[data-column-key="id"]');
+      await act(async () => {
+        idTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="id"]')).not.toBeNull();
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('button[aria-label="Choose columns"]')?.click();
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="id"]')).toBeNull();
+      // Close picker
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+
+      // Left-clicking filter button inside an open context menu's <th> dismisses the context menu
+      await act(async () => {
+        assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="assignee"]')).not.toBeNull();
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-testid="column-filter-assignee"]')?.click();
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="assignee"]')).toBeNull();
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+
+      // Focusing search input inside an open task context menu dismisses the context menu
+      const taskTh = host.querySelector<HTMLElement>('th[data-column-key="task"]');
+      await act(async () => {
+        taskTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="task"]')).not.toBeNull();
+      await act(async () => {
+        host.querySelector<HTMLInputElement>('input[data-search-input="true"]')?.focus();
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[role="menu"][data-column-context-menu="task"]')).toBeNull();
+
+      // ContextMenu key on ID header works cleanly even at 800px (120 <= 520)
+      idTh?.focus();
+      await act(async () => {
+        idTh?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+
+      const idMenu = document.body.querySelector<HTMLElement>('[role="menu"][data-column-context-menu="id"]');
+      const freezeIdBtn = idMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')[0];
+      expect(freezeIdBtn?.disabled).toBe(false);
+      await act(async () => {
+        freezeIdBtn?.click();
+        await Promise.resolve();
+      });
+
+      // project-group rows also reflect frozen edge on 'id'
+      const groupRow = host.querySelector('tr[data-project-group="proj-1"]');
+      expect(groupRow?.querySelector('[data-column-key="id"]')?.getAttribute('data-frozen')).toBe('true');
+      expect(groupRow?.querySelector('[data-column-key="id"]')?.getAttribute('data-frozen-edge')).toBe('true');
+      expect(groupRow?.querySelector('[data-column-key="task"]')?.getAttribute('data-frozen')).toBeNull();
+    } finally {
+      localStorage.removeItem('gantt_freeze_up_to');
+      localStorage.removeItem('gantt_column_widths');
+      Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, writable: true, configurable: true });
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -21,7 +21,7 @@ interface MilestoneSubRowProps {
   visibleColumns: ColumnKey[];
   colWidths: ColumnWidths;
   stickyOffsets?: Partial<Record<ColumnKey, number>>;
-  lastFrozenColumn?: ColumnKey;
+  lastFrozenColumn?: ColumnKey | null;
   multiYear?: boolean;
   daysOff?: DayOff[] | undefined;
   companyNonWorkSpans: readonly NonWorkSpan[];
@@ -349,6 +349,7 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
             key={key}
             data-column-key={key}
             data-frozen={isSticky ? 'true' : undefined}
+            data-frozen-edge={isLastFrozen ? 'true' : undefined}
             className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
               key === 'task' ? 'px-3.5' : 'px-3'
             } ${isSticky ? 'sticky z-[6]' : ''} ${
