@@ -5104,3 +5104,422 @@ describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {
     warnSpy.mockRestore();
   });
 });
+
+describe('useLinearData IT-285 cascade schedule wiring', () => {
+  beforeEach(() => {
+    setupDom();
+    toastMocks.clear();
+    vi.clearAllMocks();
+
+    mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
+    mockLinear.fetchInitiatives.mockResolvedValue([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([]);
+    mockLinear.fetchProjectStatuses.mockResolvedValue([]);
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
+    mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
+    mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
+    mockLinear.fetchAssignableUsers.mockResolvedValue([]);
+    mockLinear.updateIssueDueDate.mockResolvedValue(undefined);
+    mockLinear.updateIssueStartDate.mockResolvedValue(undefined);
+    mockLinear.updateIssueSchedule.mockResolvedValue(undefined);
+    mockLinear.createIssueRelation.mockResolvedValue(undefined);
+    mockLinear.removeIssueRelation.mockResolvedValue(undefined);
+  });
+
+  afterEach(async () => {
+    await cleanupHooks();
+    teardownDom();
+    vi.unstubAllGlobals();
+  });
+
+  it('cascades push-out and pull-in locally on reschedule, rescheduleRange, and rescheduleStart with daysOff, and reverts on undo/failure', async () => {
+    const holiday = {
+      id: 'h-1',
+      label: 'Thu Holiday',
+      startDate: '2026-03-05',
+      endDate: '2026-03-05',
+      assigneeName: null,
+    };
+
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({
+          id: 'ENG-1',
+          uuid: 'u-1',
+          startDate: '2026-03-02',
+          due: '2026-03-03',
+          blocks: ['ENG-2'],
+        }),
+        makeTask({
+          id: 'ENG-2',
+          uuid: 'u-2',
+          startDate: '2026-03-04',
+          due: '2026-03-06', // Wed Mar 4 + Fri Mar 6 = 2 workdays (Thu Mar 5 is holiday)
+          blockedBy: ['ENG-1'],
+          blocks: ['ENG-3'],
+        }),
+        makeTask({
+          id: 'ENG-3',
+          uuid: 'u-3',
+          startDate: '2026-03-09',
+          due: '2026-03-09', // 1 workday
+          blockedBy: ['ENG-2'],
+        }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, undefined, [holiday]));
+
+    // 1. Push-out via reschedule: ENG-1 moves to due Wed Mar 4 -> ENG-2 skips Thu Mar 5 holiday (Fri Mar 6 - Mon Mar 9), ENG-3 -> Tue Mar 10
+    await act(async () => {
+      await result.current.reschedule('u-1', '2026-03-04');
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-04',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-10',
+      due: '2026-03-10',
+    });
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledTimes(1);
+
+    // Undo restores root AND downstream cascaded tasks
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-03',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-06',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-09',
+      due: '2026-03-09',
+    });
+
+    // 2. Pull-in via rescheduleRange: ENG-1 moves earlier to Mon Mar 2 - Mon Mar 2 -> ENG-2 pulls to Tue Mar 3 - Wed Mar 4, ENG-3 -> Fri Mar 6 (skipping Thu Mar 5 holiday)
+    await act(async () => {
+      await result.current.rescheduleRange('u-1', '2026-03-02', '2026-03-02');
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-03',
+      due: '2026-03-04',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-06',
+    });
+
+    // 3. Failure on root persist rolls back root AND downstream tasks
+    mockLinear.updateIssueDueDate.mockRejectedValueOnce(new Error('Network error'));
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.reschedule('u-1', '2026-03-04');
+    });
+    expect(ok).toBe(false);
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-02',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-03',
+      due: '2026-03-04',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-06',
+    });
+
+    // 4. rescheduleStart does not alter due or falsely pull in downstream tasks
+    await act(async () => {
+      await result.current.rescheduleStart('u-2', '2026-03-04');
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-04',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-06',
+    });
+  });
+
+  it('cascades on createRelation and createRelationsByIdentifiers (including partial failure and undo)', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-06' }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blocks: ['ENG-3'] }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-06', due: '2026-03-09', blockedBy: ['ENG-2'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    // createRelation ENG-1 -> ENG-2 pushes ENG-2 and ENG-3 forward
+    await act(async () => {
+      await result.current.createRelation('ENG-1', 'ENG-2');
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-09',
+      due: '2026-03-10',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-11',
+      due: '2026-03-12',
+    });
+
+    // Undo reverts both the relation and the cascaded dates
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual([]);
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+
+    // createRelationsByIdentifiers: ENG-2 blockedBy ENG-1 (succeeds) and MISSING-X (lookup fails), or EXT-FAIL (persist fails)
+    const extFail = makeTask({
+      id: 'EXT-FAIL',
+      uuid: 'u-ext-fail',
+      isExternal: true,
+      projectId: 'proj-ext',
+      projectName: 'Ext',
+      startDate: '2026-03-02',
+      due: '2026-03-13',
+    });
+    mockLinear.fetchIssueByIdentifier.mockResolvedValueOnce({
+      task: extFail,
+      projectSummary: { id: 'proj-ext', name: 'Ext', startDate: null, targetDate: null, milestones: [] },
+    });
+    mockLinear.createIssueRelation.mockImplementation((srcUuid: string) =>
+      srcUuid === 'u-ext-fail' ? Promise.reject(new Error('500')) : Promise.resolve(undefined),
+    );
+
+    await act(async () => {
+      await result.current.createRelationsByIdentifiers('ENG-2', 'blockedBy', ['ENG-1', 'EXT-FAIL']);
+    });
+
+    // EXT-FAIL failed, so ENG-2 is constrained only by ENG-1 (due Mar 6 -> Mon Mar 9), NOT EXT-FAIL (due Mar 13)!
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-09',
+      due: '2026-03-10',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-11',
+      due: '2026-03-12',
+    });
+
+    // Undo restores ENG-2 and ENG-3
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+  });
+
+  it('reverts downstream tasks cleanly when DebounceCancelled precedes a failing reschedule', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2'] }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    let rejectFirst!: (e: unknown) => void;
+    mockLinear.updateIssueDueDate
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            rejectFirst = rej;
+          }),
+      )
+      .mockRejectedValueOnce(new Error('Server Error'));
+
+    let p1!: Promise<boolean>;
+    let p2!: Promise<boolean>;
+    await act(async () => {
+      p1 = result.current.reschedule('u-1', '2026-03-06');
+      await Promise.resolve();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-09',
+      due: '2026-03-10',
+    });
+
+    await act(async () => {
+      p2 = result.current.reschedule('u-1', '2026-03-10');
+      rejectFirst(new DebounceCancelled());
+      expect(await p1).toBe(false);
+      expect(await p2).toBe(false);
+    });
+
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-03',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+  });
+
+  it('prunes stale downstream originals when a second debounced edit shrinks the cascade and preserves concurrent edits on undo', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2'] }),
+        makeTask({
+          id: 'ENG-2',
+          uuid: 'u-2',
+          startDate: '2026-03-04',
+          due: '2026-03-05',
+          blockedBy: ['ENG-1'],
+          blocks: ['ENG-3'],
+        }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-11', due: '2026-03-12', blockedBy: ['ENG-2'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    let rejectFirst!: (e: unknown) => void;
+    mockLinear.updateIssueDueDate
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            rejectFirst = rej;
+          }),
+      )
+      .mockResolvedValue(undefined);
+
+    let p1!: Promise<boolean>;
+    let p2!: Promise<boolean>;
+    // Call 1 cascades both ENG-2 and ENG-3 (ENG-1 due Mar 10 -> ENG-2 Mar 11-12, ENG-3 Mar 13-16)
+    await act(async () => {
+      p1 = result.current.reschedule('u-1', '2026-03-10');
+      await Promise.resolve();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-13',
+      due: '2026-03-16',
+    });
+
+    // Call 2 shrinks cascade to ENG-2 only (ENG-1 due Mar 5 -> ENG-2 Mar 6-9, ENG-3 restored to Mar 11-12)
+    await act(async () => {
+      p2 = result.current.reschedule('u-1', '2026-03-05');
+      rejectFirst(new DebounceCancelled());
+      expect(await p1).toBe(false);
+      expect(await p2).toBe(true);
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-11',
+      due: '2026-03-12',
+    });
+
+    // User subsequently edits ENG-3 directly; undoing Call 2 via toast action (and rolling back undo on error) must NOT overwrite ENG-3
+    const call2Toast = [...toastMocks.toasts].reverse().find((t) => t.action?.label === 'Undo');
+    expect(call2Toast?.action?.onClick).toBeDefined();
+
+    await act(async () => {
+      await result.current.reschedule('u-3', '2026-03-20');
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-11',
+      due: '2026-03-20',
+    });
+
+    // Fail undo persist once so both revertCollection AND rollbackRevert execute
+    mockLinear.updateIssueDueDate.mockRejectedValueOnce(new Error('Undo failed'));
+    await act(async () => {
+      call2Toast?.action?.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-11',
+      due: '2026-03-20',
+    });
+
+    // Concurrent status change during a pending debounce group must not be overwritten by stale snapshot in cascadeInputTasks
+    let rejectThird!: (e: unknown) => void;
+    mockLinear.updateIssueDueDate
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            rejectThird = rej;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+    mockLinear.updateIssueState.mockResolvedValue(undefined);
+
+    let p3!: Promise<boolean>;
+    let p4!: Promise<boolean>;
+    await act(async () => {
+      p3 = result.current.reschedule('u-1', '2026-03-10');
+      await Promise.resolve();
+    });
+    await act(async () => {
+      const doneState = mockWorkflowStates[2];
+      if (!doneState) throw new Error('Expected Done workflow state');
+      await result.current.setTaskStatus('u-2', doneState); // Done
+    });
+    await act(async () => {
+      p4 = result.current.reschedule('u-1', '2026-03-11');
+      rejectThird(new DebounceCancelled());
+      expect(await p3).toBe(false);
+      expect(await p4).toBe(true);
+    });
+    const eng2After = result.current.tasks.find((t) => t.id === 'ENG-2');
+    expect(eng2After?.status).toBe('Done');
+    // ENG-2 was reverted to pre-p3 Mar 6-9 because it became Done before p4 planned (not left at p3's Mar 11-12)
+    expect(eng2After).toMatchObject({ startDate: '2026-03-06', due: '2026-03-09' });
+  });
+});

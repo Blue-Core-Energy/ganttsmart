@@ -776,7 +776,9 @@ test.describe('GanttSmart GCP app', () => {
     expect(dot3LabelBox.x).toBeGreaterThanOrEqual(dot3CircleBox.x + dot3CircleBox.width);
 
     // Dragging from DOT-2's right dot over DOT-1 and pressing Escape cancels cleanly without creating a relation
-    const dot2BlocksBox = await page.locator('[data-task-id="DOT-2"] [data-connect-dot="blocks"]').boundingBox();
+    const dot2Blocks = page.locator('[data-task-id="DOT-2"] [data-connect-dot="blocks"]');
+    await dot2Blocks.scrollIntoViewIfNeeded();
+    const dot2BlocksBox = await dot2Blocks.boundingBox();
     const dot1BarBox = await page.locator('[data-task-bar="DOT-1"]').boundingBox();
     expect(dot2BlocksBox).not.toBeNull();
     expect(dot1BarBox).not.toBeNull();
