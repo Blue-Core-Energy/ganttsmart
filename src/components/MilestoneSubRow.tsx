@@ -26,6 +26,8 @@ interface MilestoneSubRowProps {
   daysOff?: DayOff[] | undefined;
   companyNonWorkSpans: readonly NonWorkSpan[];
   activeMilestoneDrag?: { id: string; delta: number } | null;
+  rowHeight?: number;
+  cellHitPad?: number;
   ariaRowIndex?: number | undefined;
   onUpdateMilestoneDate: (milestoneId: string, newTargetDate: string) => Promise<boolean | undefined>;
   onSetTaskMilestone?: ((taskUuid: string, milestoneId: string | null) => Promise<boolean>) | undefined;
@@ -52,6 +54,8 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
   daysOff,
   companyNonWorkSpans,
   activeMilestoneDrag,
+  rowHeight = ROW_HEIGHT,
+  cellHitPad = CELL_HIT_PAD,
   ariaRowIndex,
   onUpdateMilestoneDate,
   onSetTaskMilestone,
@@ -150,7 +154,7 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
               type="button"
               data-milestone-title={milestone.id}
               title={`${milestone.name} — click for details`}
-              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
               onClick={(e) => {
                 e.stopPropagation();
                 openPanel();
@@ -247,7 +251,7 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
               aria-expanded={issuesPopoverOpen}
               aria-label={`Assign issues to ${milestone.name}${assignedIssues.length > 0 ? `, currently ${assignedIssues.map((t) => t.id).join(', ')}` : ''}`}
               title={title}
-              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
@@ -346,7 +350,7 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
             data-column-key={key}
             data-frozen={isSticky ? 'true' : undefined}
             className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
-              key === 'task' ? 'px-[18px]' : 'px-3'
+              key === 'task' ? 'px-3.5' : 'px-3'
             } ${isSticky ? 'sticky z-[6]' : ''} ${
               isFirstCol
                 ? 'border-l-2 border-l-transparent group-hover:border-l-accent group-focus-within:border-l-accent'
@@ -357,14 +361,14 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
               minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
               maxWidth: colWidths[key],
               left: isSticky ? stickyLeft : undefined,
-              height: ROW_HEIGHT,
+              height: rowHeight,
             }}
           >
             {renderCell(key)}
           </td>
         );
       })}
-      <td className="p-0 relative border-b border-border-primary align-middle" style={{ height: ROW_HEIGHT }}>
+      <td className="p-0 relative border-b border-border-primary align-middle" style={{ height: rowHeight }}>
         <div className="relative h-full flex items-center" style={{ width: geometry.timelineWidth }}>
           <div data-timeline-background className="absolute inset-0 cursor-grab" style={timelineBackgroundStyle}>
             {todayMarker?.showCell && (

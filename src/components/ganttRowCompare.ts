@@ -8,7 +8,9 @@ function sameGeometry(a: TimelineGeometry, b: TimelineGeometry): boolean {
     a.chartStartMs === b.chartStartMs &&
     a.totalDays === b.totalDays &&
     a.dayWidth === b.dayWidth &&
-    a.timeScale === b.timeScale
+    a.timeScale === b.timeScale &&
+    a.density.rowHeight === b.density.rowHeight &&
+    a.density.milestoneRowHeight === b.density.milestoneRowHeight
   );
 }
 
@@ -127,7 +129,10 @@ export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps):
     prev.toggleLocked !== next.toggleLocked ||
     prev.onToggleCollapse !== next.onToggleCollapse ||
     prev.daysOff !== next.daysOff ||
-    prev.onBarDrag !== next.onBarDrag
+    prev.onBarDrag !== next.onBarDrag ||
+    prev.rowHeight !== next.rowHeight ||
+    prev.barHeight !== next.barHeight ||
+    prev.cellHitPad !== next.cellHitPad
   ) {
     return false;
   }

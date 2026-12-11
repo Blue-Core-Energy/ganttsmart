@@ -56,6 +56,10 @@ interface Props {
   hoveredTaskId?: string | null;
   /** Suppresses bar-hover arrow highlight while dragging a new dependency connection */
   isConnecting?: boolean;
+  /** Active row height in px for row-divider gutter routing (defaults to ROW_HEIGHT). */
+  rowHeight?: number;
+  /** Active bar height in px for gutter lane clearance (defaults to BAR_HEIGHT). */
+  barHeight?: number;
 }
 
 interface Arrow extends DependencyArrowEdge {
@@ -272,6 +276,8 @@ export default memo(function DependencyArrows({
   onRemoveArrow,
   hoveredTaskId,
   isConnecting = false,
+  rowHeight,
+  barHeight,
 }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [isLightTheme, setIsLightTheme] = useState(readIsLightTheme);
@@ -358,8 +364,8 @@ export default memo(function DependencyArrows({
         : bars;
 
     const rawArrows = buildRawArrows(edges, effectiveBars, depViolations);
-    return routeDependencyArrows(rawArrows, compact({ minX, obstacles }));
-  }, [bars, edges, activeBarDrag, effectiveTimelineLeft, depViolations, minX, obstacles]);
+    return routeDependencyArrows(rawArrows, compact({ minX, obstacles, rowHeight, barHeight }));
+  }, [bars, edges, activeBarDrag, effectiveTimelineLeft, depViolations, minX, obstacles, rowHeight, barHeight]);
 
   useLayoutEffect(() => {
     if (contentWidth !== undefined && contentHeight !== undefined) {

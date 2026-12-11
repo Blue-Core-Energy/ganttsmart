@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeRow as buildRow, makeTask } from '@/test/factories';
 import type { GanttRowItem, RowInlineEditHandlers, Task } from '@/types';
+import { BAR_HEIGHT, CELL_HIT_PAD, ROW_HEIGHT } from '@/utils/ganttLayout';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
 import { createTimelineGeometry } from '@/utils/timelineGeometry';
 import type { GanttRowProps } from './GanttRow';
@@ -55,6 +56,9 @@ const GANTT_ROW_PROP_CONTRACT = {
   onToggleCollapse: 'unconditional',
   daysOff: 'unconditional',
   onBarDrag: 'unconditional',
+  rowHeight: 'unconditional',
+  barHeight: 'unconditional',
+  cellHitPad: 'unconditional',
 } as const satisfies Record<keyof GanttRowProps, PropHandling>;
 
 const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem => buildRow({ isExpanded: true, ...overrides });
@@ -135,6 +139,9 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     toggleLocked: false,
     onToggleCollapse: STABLE_ON_TOGGLE_COLLAPSE,
     onBarDrag: STABLE_ON_BAR_DRAG,
+    rowHeight: ROW_HEIGHT,
+    barHeight: BAR_HEIGHT,
+    cellHitPad: CELL_HIT_PAD,
     ...overrides,
   };
 }
@@ -316,6 +323,9 @@ describe('areGanttRowPropsEqual contract', () => {
       ),
     ).toBe(false);
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, depViolation: ['ENG-9'] }))).toBe(false);
+    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, rowHeight: 32 }))).toBe(false);
+    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, barHeight: 20 }))).toBe(false);
+    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, cellHitPad: 5.5 }))).toBe(false);
 
     const msBase = makeBaseProps({
       row: makeRow({
