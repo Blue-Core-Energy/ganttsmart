@@ -1,8 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CircleMinus, Folder, Layers, X } from 'lucide-react';
-import type { ActiveScope, InitiativeHealth, InitiativeNode, ProjectNode } from '@/types';
+import { Check, ChevronDown, CircleMinus, X } from 'lucide-react';
+import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
 import { compact } from '@/utils/compact';
-import { buildInitiativeHierarchy } from '@/utils/initiativeTree';
 import { buildBreadcrumbSegments } from '@/utils/workspaceTree';
 
 interface Props {
@@ -34,36 +33,17 @@ type DropdownItem =
       id: string;
       name: string;
       subtitle?: string;
-      depth: number;
-      health?: InitiativeHealth | null;
-      childCount: number;
       initiativePath: string[];
     }
   | {
       kind: 'project';
       id: string;
       name: string;
-      targetDate?: string | null;
       initiativePath: string[];
     };
 
-function FolderIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
-  return <Folder size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
-}
-
-function LayersIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
-  return <Layers size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
-}
-
 function NoneIcon({ className = 'text-text-muted shrink-0' }: { className?: string }) {
   return <CircleMinus size={13} strokeWidth={1.5} className={className} aria-hidden="true" />;
-}
-
-function healthDotClass(health?: InitiativeHealth | null): string | null {
-  if (health === 'onTrack') return 'bg-success';
-  if (health === 'atRisk') return 'bg-medium';
-  if (health === 'offTrack') return 'bg-urgent';
-  return null;
 }
 
 export default function FolderBreadcrumb({
@@ -92,7 +72,7 @@ export default function FolderBreadcrumb({
     () =>
       projects
         .filter((p) => !p.initiativeIds.some((id) => initiativesById.has(id)))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     [projects, initiativesById],
   );
 
@@ -262,66 +242,65 @@ export default function FolderBreadcrumb({
     };
   }, [open, closePopover]);
 
-  const rootInitiativeTree = useMemo(() => {
-    const { roots, childrenByParent } = buildInitiativeHierarchy(initiativesById);
-
-    const ordered: Array<{
-      init: InitiativeNode;
-      depth: number;
-      path: string[];
-      subtitle?: string;
-    }> = [];
-    const visited = new Set<string>();
-    const visit = (node: InitiativeNode, depth: number, ancestorNames: string[], ancestorIds: string[]) => {
-      if (visited.has(node.id)) return;
-      visited.add(node.id);
-      const path = [...ancestorIds, node.id];
-      ordered.push(
-        compact({
-          init: node,
-          depth,
-          path,
-          subtitle: ancestorNames.length > 0 ? ancestorNames.join(' / ') : undefined,
-        }),
-      );
-      const nextNames = [...ancestorNames, node.name];
-      for (const child of childrenByParent.get(node.id) ?? []) {
-        visit(child, depth + 1, nextNames, path);
+  const rootInitiatives = useMemo(() => {
+    const byId = initiativesById;
+    const ancestorPathAndNames = (node: InitiativeNode) => {
+      const ids: string[] = [];
+      const names: string[] = [];
+      const seen = new Set<string>([node.id]);
+      let currId = node.parentInitiativeId;
+      while (currId && !seen.has(currId)) {
+        seen.add(currId);
+        const parent = byId.get(currId);
+        if (!parent) break;
+        ids.push(parent.id);
+        names.push(parent.name);
+        currId = parent.parentInitiativeId;
       }
+      ids.reverse();
+      names.reverse();
+      return {
+        path: [...ids, node.id],
+        subtitle: names.length > 0 ? names.join(' / ') : undefined,
+      };
     };
-    for (const r of roots) {
-      visit(r, 0, [], []);
-    }
-    return ordered;
-  }, [initiativesById]);
 
-  const { specialItems, subInitiativeItems, projectItems } = useMemo(() => {
+    return [...initiatives]
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map((init) => {
+        const { path, subtitle } = ancestorPathAndNames(init);
+        return compact({
+          init,
+          path,
+          subtitle,
+        });
+      });
+  }, [initiatives, initiativesById]);
+
+  const { specialItems, mergedItems } = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
 
     if (dropdownMode.kind === 'root') {
       const noneItems: DropdownItem[] =
         !trimmed || 'none'.includes(trimmed) ? [{ kind: 'none', id: '__none__', name: 'None' }] : [];
 
-      const matchedInits: DropdownItem[] = rootInitiativeTree
+      const matchedInits: DropdownItem[] = rootInitiatives
         .filter(({ init }) => {
           if (!trimmed) return true;
           const hay = `${init.name} ${init.slugId || ''}`.toLowerCase();
           return hay.includes(trimmed);
         })
-        .map(({ init, depth, path, subtitle }) =>
+        .map(({ init, path, subtitle }) =>
           compact({
             kind: 'initiative' as const,
             id: init.id,
             name: init.name,
             subtitle,
-            depth: trimmed ? 0 : depth,
-            health: init.health,
-            childCount: childCountByInitId.get(init.id) ?? 0,
             initiativePath: path,
           }),
         );
 
-      return { specialItems: noneItems, subInitiativeItems: matchedInits, projectItems: [] as DropdownItem[] };
+      return { specialItems: noneItems, mergedItems: matchedInits };
     }
 
     if (dropdownMode.kind === 'none') {
@@ -336,11 +315,10 @@ export default function FolderBreadcrumb({
           kind: 'project' as const,
           id: p.id,
           name: p.name,
-          targetDate: p.targetDate,
           initiativePath: [],
         }));
 
-      return { specialItems: allItems, subInitiativeItems: [] as DropdownItem[], projectItems: matchedProjs };
+      return { specialItems: allItems, mergedItems: matchedProjs };
     }
 
     // dropdownMode.kind === 'initiative'
@@ -362,7 +340,6 @@ export default function FolderBreadcrumb({
 
     const childInits: DropdownItem[] = initiatives
       .filter((i) => i.parentInitiativeId === parentId)
-      .sort((a, b) => a.name.localeCompare(b.name))
       .filter((i) => {
         if (!trimmed) return true;
         const hay = `${i.name} ${i.slugId || ''}`.toLowerCase();
@@ -372,31 +349,27 @@ export default function FolderBreadcrumb({
         kind: 'initiative' as const,
         id: i.id,
         name: i.name,
-        depth: 0,
-        health: i.health,
-        childCount: childCountByInitId.get(i.id) ?? 0,
         initiativePath: [...parentPath, i.id],
       }));
 
     const childProjs: DropdownItem[] = projects
       .filter((p) => p.initiativeIds.includes(parentId))
-      .sort((a, b) => a.name.localeCompare(b.name))
       .filter((p) => !trimmed || p.name.toLowerCase().includes(trimmed))
       .map((p) => ({
         kind: 'project' as const,
         id: p.id,
         name: p.name,
-        targetDate: p.targetDate,
         initiativePath: parentPath,
       }));
 
-    return { specialItems: allItems, subInitiativeItems: childInits, projectItems: childProjs };
-  }, [query, dropdownMode, rootInitiativeTree, childCountByInitId, standaloneProjects, initiatives, projects]);
+    const combined = [...childInits, ...childProjs].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
+    );
 
-  const flatItems = useMemo(
-    () => [...specialItems, ...subInitiativeItems, ...projectItems],
-    [specialItems, subInitiativeItems, projectItems],
-  );
+    return { specialItems: allItems, mergedItems: combined };
+  }, [query, dropdownMode, rootInitiatives, standaloneProjects, initiatives, projects]);
+
+  const flatItems = useMemo(() => [...specialItems, ...mergedItems], [specialItems, mergedItems]);
 
   const safeHighlightIndex = flatItems.length === 0 ? -1 : Math.min(highlightedIndex, flatItems.length - 1);
   const activeOptionId = safeHighlightIndex >= 0 ? `${listboxId}-opt-${safeHighlightIndex}` : undefined;
@@ -515,7 +488,7 @@ export default function FolderBreadcrumb({
                 className="flex items-center gap-1 h-7 px-1.5 rounded text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-pointer max-w-[140px] md:max-w-[180px] min-w-0 truncate"
                 title={ancestorTitle}
               >
-                {seg.scope.kind === 'none' ? <NoneIcon /> : <LayersIcon />}
+                {seg.scope.kind === 'none' && <NoneIcon />}
                 <span className="truncate">{seg.label}</span>
               </button>
             </Fragment>
@@ -538,7 +511,7 @@ export default function FolderBreadcrumb({
             className="flex items-center gap-1.5 h-8 px-2 rounded-md text-sm font-medium text-text-primary hover:bg-bg-hover transition-colors cursor-pointer max-w-[240px] min-w-0"
             title={triggerLabel}
           >
-            {triggerKind === 'project' ? <FolderIcon /> : triggerKind === 'none' ? <NoneIcon /> : <LayersIcon />}
+            {triggerKind === 'none' && <NoneIcon />}
             <span className="truncate">{triggerLabel}</span>
             <ChevronDown size={11} strokeWidth={1.5} className="text-text-muted shrink-0" aria-hidden="true" />
           </button>
@@ -617,45 +590,52 @@ export default function FolderBreadcrumb({
                           onClick={() => {
                             selectItem(item);
                           }}
-                          className={`w-[calc(100%-8px)] mx-1 px-2 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
+                          className={`w-[calc(100%-8px)] mx-1 px-2.5 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
                             isHighlighted ? 'bg-bg-hover' : 'hover:bg-bg-hover/70'
                           }`}
                         >
                           {item.kind === 'none' ? (
-                            <NoneIcon className={isActive ? 'text-accent shrink-0' : 'text-text-muted shrink-0'} />
+                            <NoneIcon className={isActive ? 'text-accent-text shrink-0' : 'text-text-muted shrink-0'} />
                           ) : (
-                            <LayersIcon className={isActive ? 'text-accent shrink-0' : 'text-text-muted shrink-0'} />
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-accent' : 'bg-border-secondary'}`}
+                              aria-hidden="true"
+                            />
                           )}
                           <span
                             className={`text-xs truncate flex-1 ${
-                              isActive ? 'font-semibold text-accent' : 'text-text-primary'
+                              isActive ? 'font-semibold text-accent-text' : 'text-text-primary'
                             }`}
                           >
                             {item.name}
                           </span>
+                          {isActive && (
+                            <Check
+                              size={12}
+                              strokeWidth={1.5}
+                              className="text-accent-text shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
                         </button>
                       );
                     })}
 
-                    {subInitiativeItems.length > 0 && (
+                    {mergedItems.length > 0 && (
                       <div className={specialItems.length > 0 ? 'mt-1 pt-1 border-t border-border-secondary/60' : ''}>
-                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-                          {dropdownMode.kind === 'root' ? 'Initiatives' : 'Sub-initiatives'}
-                        </div>
-                        {subInitiativeItems.map((item, idx) => {
-                          if (item.kind !== 'initiative') return null;
+                        {mergedItems.map((item, idx) => {
+                          if (item.kind !== 'initiative' && item.kind !== 'project') return null;
                           const flatIdx = specialItems.length + idx;
-                          const isActive = activeScope.kind === 'initiative' && activeScope.id === item.id;
+                          const isActive = activeScope.kind === item.kind && activeScope.id === item.id;
                           const isHighlighted = flatIdx === safeHighlightIndex;
-                          const dotClass = healthDotClass(item.health);
-                          const indentPx = item.depth > 0 ? Math.min(item.depth, 4) * 14 : 0;
+                          const subtitle = item.kind === 'initiative' ? item.subtitle : undefined;
                           return (
                             <button
                               ref={(el) => {
                                 optionRefs.current[flatIdx] = el;
                               }}
                               id={`${listboxId}-opt-${flatIdx}`}
-                              key={`init:${item.id}`}
+                              key={`${item.kind}:${item.id}`}
                               type="button"
                               tabIndex={-1}
                               role="option"
@@ -663,86 +643,31 @@ export default function FolderBreadcrumb({
                               onClick={() => {
                                 selectItem(item);
                               }}
-                              style={indentPx > 0 ? { paddingLeft: `${8 + indentPx}px` } : undefined}
-                              className={`w-[calc(100%-8px)] mx-1 px-2 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
+                              className={`w-[calc(100%-8px)] mx-1 px-2.5 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
                                 isHighlighted ? 'bg-bg-hover' : 'hover:bg-bg-hover/70'
                               }`}
                             >
-                              <LayersIcon className={isActive ? 'text-accent shrink-0' : 'text-text-muted shrink-0'} />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  {dotClass && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />}
-                                  <span
-                                    className={`text-xs truncate ${
-                                      isActive ? 'font-semibold text-accent' : 'text-text-primary'
-                                    }`}
-                                  >
-                                    {item.name}
-                                  </span>
-                                </div>
-                                {item.subtitle && (
-                                  <div className="text-[10px] text-text-muted truncate">{item.subtitle}</div>
-                                )}
-                              </div>
-                              {item.childCount > 0 && (
-                                <span className="text-[10px] font-mono text-text-muted shrink-0">
-                                  {item.childCount}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {projectItems.length > 0 && (
-                      <div
-                        className={
-                          specialItems.length > 0 || subInitiativeItems.length > 0
-                            ? 'mt-1 pt-1 border-t border-border-secondary/60'
-                            : ''
-                        }
-                      >
-                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-                          {dropdownMode.kind === 'none' ? 'Standalone Projects' : 'Projects'}
-                        </div>
-                        {projectItems.map((item, idx) => {
-                          if (item.kind !== 'project') return null;
-                          const flatIdx = specialItems.length + subInitiativeItems.length + idx;
-                          const isActive = activeScope.kind === 'project' && activeScope.id === item.id;
-                          const isHighlighted = flatIdx === safeHighlightIndex;
-                          return (
-                            <button
-                              ref={(el) => {
-                                optionRefs.current[flatIdx] = el;
-                              }}
-                              id={`${listboxId}-opt-${flatIdx}`}
-                              key={`proj:${item.id}`}
-                              type="button"
-                              tabIndex={-1}
-                              role="option"
-                              aria-selected={isActive}
-                              onClick={() => {
-                                selectItem(item);
-                              }}
-                              className={`w-[calc(100%-8px)] mx-1 px-2 py-1.5 rounded-md flex items-center gap-2 text-left cursor-pointer ${
-                                isHighlighted ? 'bg-bg-hover' : 'hover:bg-bg-hover/70'
-                              }`}
-                            >
-                              <FolderIcon className={isActive ? 'text-accent shrink-0' : 'text-text-muted shrink-0'} />
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-accent' : 'bg-border-secondary'}`}
+                                aria-hidden="true"
+                              />
                               <div className="min-w-0 flex-1">
                                 <div
                                   className={`text-xs truncate ${
-                                    isActive ? 'font-semibold text-accent' : 'text-text-primary'
+                                    isActive ? 'font-semibold text-accent-text' : 'text-text-primary'
                                   }`}
                                 >
                                   {item.name}
                                 </div>
+                                {subtitle && <div className="text-[10px] text-text-muted truncate">{subtitle}</div>}
                               </div>
-                              {item.targetDate && (
-                                <span className="text-[10px] font-mono text-text-muted shrink-0">
-                                  {item.targetDate}
-                                </span>
+                              {isActive && (
+                                <Check
+                                  size={12}
+                                  strokeWidth={1.5}
+                                  className="text-accent-text shrink-0"
+                                  aria-hidden="true"
+                                />
                               )}
                             </button>
                           );

@@ -98,10 +98,21 @@ describe('FolderBreadcrumb (happy-dom)', () => {
     expect(options.some((t) => t.includes('Ops Software'))).toBe(true);
     expect(options.some((t) => t.includes('Leaf Sub-initiative'))).toBe(true);
     expect(options.some((t) => t.includes('Leaf Top Initiative'))).toBe(true);
-    // No projects listed in root Initiative dropdown
+    // No projects listed in root Initiative dropdown, and no type section headers
     expect(dialog.textContent).not.toContain('Ops MVP');
     expect(dialog.textContent).not.toContain('Shared Core');
     expect(dialog.textContent).not.toContain('Standalone Tool');
+    expect(dialog.textContent).not.toContain('Initiatives');
+    expect(dialog.textContent).not.toContain('Projects');
+
+    // Initiatives in root dropdown are sorted alphabetically (after None)
+    expect(options.slice(0, 5)).toEqual([
+      'None',
+      'BC15 Gen 1',
+      'Leaf Sub-initiativeBC15 Gen 1',
+      'Leaf Top Initiative',
+      'Ops SoftwareBC15 Gen 1',
+    ]);
 
     const noneOption = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
       (el) => el.textContent === 'None',
@@ -134,6 +145,11 @@ describe('FolderBreadcrumb (happy-dom)', () => {
     expect(optionTexts.some((t) => t.includes('Ops Software'))).toBe(true);
     expect(optionTexts.some((t) => t.includes('Leaf Sub-initiative'))).toBe(true);
     expect(optionTexts.some((t) => t.includes('Shared Core'))).toBe(true);
+    // Unified alphabetical order across sub-initiatives and projects, with no section headers or type metadata
+    expect(optionTexts).toEqual(['All', 'Leaf Sub-initiative', 'Ops Software', 'Shared Core']);
+    expect(dialog.textContent).not.toContain('Sub-initiatives');
+    expect(dialog.textContent).not.toContain('Projects');
+    expect(dialog.textContent).not.toContain('2026-09-30');
     // Indirect project Ops MVP is not a direct child of BC15 Gen 1
     expect(dialog.textContent).not.toContain('Ops MVP');
     // Unrelated initiative/project not listed
@@ -148,6 +164,48 @@ describe('FolderBreadcrumb (happy-dom)', () => {
       opsOption?.click();
     });
     expect(onSelectScope).toHaveBeenCalledWith({ kind: 'initiative', id: 'init-ops' }, ['init-root', 'init-ops']);
+    // Also verify interleaved alphabetical sorting when projects sort before and between sub-initiatives
+    unmountBreadcrumb();
+    const interleavedProjects = [
+      ...baseProjects,
+      makeProject({ id: 'proj-alpha', name: 'Alpha Project', initiativeIds: ['init-root'] }),
+      makeProject({ id: 'proj-mid', name: 'Mid Project', initiativeIds: ['init-root'] }),
+    ];
+    const { onSelectScope: onInterleavedSelect } = renderBreadcrumb(
+      { kind: 'initiative', id: 'init-root' },
+      vi.fn(),
+      baseInitiatives,
+      interleavedProjects,
+    );
+    const trigger2 = container?.querySelector<HTMLButtonElement>('[data-testid="folder-breadcrumb-trigger"]') ?? null;
+    expect(trigger2).not.toBeNull();
+    if (!trigger2) return;
+    act(() => {
+      trigger2.click();
+    });
+    const dialog2 = container?.querySelector('[role="dialog"]');
+    const interleavedTexts = Array.from(dialog2?.querySelectorAll('[role="option"]') ?? []).map((o) => o.textContent);
+    expect(interleavedTexts).toEqual([
+      'All',
+      'Alpha Project',
+      'Leaf Sub-initiative',
+      'Mid Project',
+      'Ops Software',
+      'Shared Core',
+    ]);
+    // ArrowDown twice from index 0 ('All') -> index 2 ('Leaf Sub-initiative'), ArrowDown again -> index 3 ('Mid Project')
+    const search2 = dialog2?.querySelector<HTMLInputElement>('input') ?? null;
+    expect(search2).not.toBeNull();
+    act(() => {
+      search2?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      search2?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      search2?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(search2?.getAttribute('aria-activedescendant')).toMatch(/-opt-3$/);
+    act(() => {
+      search2?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onInterleavedSelect).toHaveBeenCalledWith({ kind: 'project', id: 'proj-mid' }, ['init-root']);
   });
 
   it('cascades further for non-leaf sub-initiatives and jumps back when clicking ancestor segments', () => {
@@ -254,7 +312,7 @@ describe('FolderBreadcrumb (happy-dom)', () => {
 
   it('handles None scope and standalone projects with All and leaf behavior', () => {
     // None with standalone projects -> None / All
-    const { onSelectScope } = renderBreadcrumb({ kind: 'none', id: '' });
+    renderBreadcrumb({ kind: 'none', id: '' });
     const nav = container?.querySelector('nav[aria-label="Workspace navigation"]');
     const trigger = container?.querySelector<HTMLButtonElement>('[data-testid="folder-breadcrumb-trigger"]') ?? null;
     expect(nav?.textContent).toContain('None');
@@ -268,25 +326,49 @@ describe('FolderBreadcrumb (happy-dom)', () => {
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain('All');
     expect(dialog?.textContent).toContain('Standalone Tool');
+    expect(dialog?.textContent).not.toContain('Standalone Projects');
     expect(dialog?.textContent).not.toContain('Ops MVP');
     expect(dialog?.textContent).not.toContain('BC15 Gen 1');
 
-    const soloOption = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []).find((el) =>
-      el.textContent.includes('Standalone Tool'),
+    // Multiple standalone projects sort alphabetically with no section header
+    unmountBreadcrumb();
+    renderBreadcrumb({ kind: 'none', id: '' }, vi.fn(), baseInitiatives, [
+      ...baseProjects,
+      makeProject({ id: 'proj-beta', name: 'Beta Standalone', initiativeIds: [] }),
+    ]);
+    act(() => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="folder-breadcrumb-trigger"]')?.click();
+    });
+    const noneDialog = container?.querySelector('[role="dialog"]');
+    const noneOpts = Array.from(noneDialog?.querySelectorAll('[role="option"]') ?? []).map((o) => o.textContent);
+    expect(noneOpts).toEqual(['All', 'Beta Standalone', 'Standalone Tool']);
+    expect(noneDialog?.textContent).not.toContain('Standalone Projects');
+
+    unmountBreadcrumb();
+    const { onSelectScope: onSelectReloaded } = renderBreadcrumb({ kind: 'none', id: '' });
+    const navReloaded = container?.querySelector('nav[aria-label="Workspace navigation"]');
+    act(() => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="folder-breadcrumb-trigger"]')?.click();
+    });
+    const dialogReloaded = container?.querySelector('[role="dialog"]');
+    const soloOption = Array.from(dialogReloaded?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []).find(
+      (el) => el.textContent.includes('Standalone Tool'),
     );
     expect(soloOption).toBeDefined();
     act(() => {
       soloOption?.click();
     });
-    expect(onSelectScope).toHaveBeenCalledWith({ kind: 'project', id: 'proj-solo' }, undefined);
+    expect(onSelectReloaded).toHaveBeenCalledWith({ kind: 'project', id: 'proj-solo' }, undefined);
 
     // Clicking None ancestor when on None / All jumps back to root Initiative
-    const noneBtn = Array.from(nav.querySelectorAll('button')).find((b) => b.textContent.includes('None'));
+    const noneBtn = Array.from(navReloaded?.querySelectorAll('button') ?? []).find((b) =>
+      b.textContent.includes('None'),
+    );
     expect(noneBtn).toBeDefined();
     act(() => {
       noneBtn?.click();
     });
-    expect(onSelectScope).toHaveBeenCalledWith({ kind: 'workspace', id: '' });
+    expect(onSelectReloaded).toHaveBeenCalledWith({ kind: 'workspace', id: '' });
 
     // Standalone project shows None / Standalone Tool
     unmountBreadcrumb();
