@@ -317,6 +317,7 @@ export async function mockLinearIssues(
 ) {
   const dueUpdates: Array<{ id: string; dueDate: string }> = [];
   const startUpdates: Array<{ id: string; body: string }> = [];
+  const milestoneUpdates: Array<{ id: string; projectMilestoneId: string | null }> = [];
   const descriptionOf = (i: MockIssue) => `${startTagOffsetDays(i.startOffset)}\n${i.title}`;
   const currentStartById = new Map(issues.map((i) => [i.id, isoOffsetDays(i.startOffset)]));
   const currentDueById = new Map(issues.map((i) => [i.id, isoOffsetDays(i.dueOffset)]));
@@ -427,12 +428,17 @@ export async function mockLinearIssues(
           dueUpdates.push({ id, dueDate });
         }
         if (description) startUpdates.push({ id, body: description });
+        if ('projectMilestoneId' in variables) {
+          const projectMilestoneId =
+            typeof variables['projectMilestoneId'] === 'string' ? variables['projectMilestoneId'] : null;
+          milestoneUpdates.push({ id, projectMilestoneId });
+        }
         return { issueUpdate: { success: true } };
       },
     },
   });
 
-  return { dueUpdates, startUpdates };
+  return { dueUpdates, startUpdates, milestoneUpdates };
 }
 
 /**

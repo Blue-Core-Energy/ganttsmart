@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import GanttChart from './GanttChart';
 import { registerMilestonePanelHandlers } from './milestonePanelStore';
-import { registerDetailPanelHandlers } from './detailPanelStore';
 import { makeFilters, makeIssueRow, makeMilestone, makeRow, makeTask as buildTask } from '@/test/factories';
 import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
 import { DEFAULT_VISIBLE_COLUMNS, MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
@@ -59,11 +58,14 @@ function withChartDefaults(props: ChartTestInput): ChartProps {
 }
 
 function withRows(props: ChartTestInput): ChartProps {
+  const scheduledRows = props.rows ?? props.tasks.map(makeTestRow);
+  const unschedRows = props.rows
+    ? []
+    : (props.unscheduledTasks ?? []).map((t) => makeTestRow({ ...t, due: '', isUnscheduled: true }));
   return {
     ...defaultChartCallbacks,
     ...props,
-    rows: props.rows ?? props.tasks.map(makeTestRow),
-    unscheduledRows: props.unscheduledRows ?? (props.unscheduledTasks ?? []).map(makeTestRow),
+    rows: [...scheduledRows, ...unschedRows],
   };
 }
 
@@ -81,15 +83,23 @@ describe('GanttChart pinned milestone row', () => {
   it('always renders the pinned milestone row when tasks are shown, even with no milestones', () => {
     const html = renderToStaticMarkup(createElement(GanttChart, withRows({ ...defaultProps, milestones: [] })));
     expect(html).toContain('data-milestone-row');
+    expect(html).toContain('data-collapse-toggle="__milestones__"');
     expect(html).toContain('Milestones');
+    expect(html).toContain('data-testid="milestones-count"');
     expect(html).not.toContain('data-milestone-diamond');
   });
 
-  it('omits the milestone row when tasks are empty', () => {
-    const html = renderToStaticMarkup(
+  it('renders the pinned milestone row when milestones exist even with 0 tasks, and omits when both are empty', () => {
+    const withMsHtml = renderToStaticMarkup(
       createElement(GanttChart, withRows({ ...defaultProps, tasks: [], milestones: [baseMilestone] })),
     );
-    expect(html).not.toContain('data-milestone-row');
+    expect(withMsHtml).toContain('data-milestone-row');
+
+    const emptyHtml = renderToStaticMarkup(
+      createElement(GanttChart, withRows({ ...defaultProps, tasks: [], milestones: [] })),
+    );
+    expect(emptyHtml).not.toContain('data-milestone-row');
+    expect(emptyHtml).toContain('No tasks to display');
   });
 
   it('renders pinned milestone row when milestones are present within chart range', () => {
@@ -146,7 +156,7 @@ describe('GanttChart unscheduled section and exports', () => {
     dayWidth: 20,
   };
 
-  it('renders unscheduled section with data-export-hide, print:hidden, and max-h-[240px] overflow-y-auto', () => {
+  it('renders unscheduled tasks inline inside the main table with blank timeline cells and no top Unscheduled drawer', () => {
     const unscheduledTasks = [
       makeUnscheduledTask('ENG-101', 'u-101', 'Draft architectural proposal'),
       makeUnscheduledTask('ENG-102', 'u-102', 'Order pressure test valves'),
@@ -162,33 +172,18 @@ describe('GanttChart unscheduled section and exports', () => {
       ),
     );
 
-    // Section container specifically has test id, data-export-hide, and print:hidden
-    const sectionMatch = html.match(/<div[^>]*data-testid="unscheduled-section"[^>]*>/);
-    expect(sectionMatch).not.toBeNull();
-    expect(sectionMatch?.[0]).toContain('data-export-hide="true"');
-    expect(sectionMatch?.[0]).toContain('print:hidden');
-
-    // List container caps height and enables scrolling for long lists
-    const listContainerMatch = html.match(/<div[^>]*data-testid="unscheduled-list-container"[^>]*>/);
-    expect(listContainerMatch).not.toBeNull();
-    expect(listContainerMatch?.[0]).toContain('max-h-[240px]');
-    expect(listContainerMatch?.[0]).toContain('overflow-y-auto');
-
-    // Shows count and tasks
-    expect(html).toContain('data-testid="unscheduled-count"');
-    expect(html).toContain('>2<');
-    expect(html).toContain('data-testid="unscheduled-milestones-count"');
-    expect(html).toContain('>0<');
-    expect(html).not.toContain('no date set');
-    expect(html).toContain('data-testid="unscheduled-issues-group"');
-    expect(html).not.toContain('data-testid="unscheduled-milestones-group"');
-    expect(html).toContain('ENG-101');
+    expect(html).not.toContain('data-testid="unscheduled-section"');
+    expect(html).not.toContain('data-testid="unscheduled-list-container"');
+    expect(html).toContain('tr data-row-kind="issue" data-row-key="ENG-101"');
     expect(html).toContain('Draft architectural proposal');
     expect(html).toContain('ENG-102');
     expect(html).toContain('Order pressure test valves');
+    // Unscheduled rows have no bar on the timeline
+    expect(html).not.toContain('data-task-bar="ENG-101"');
+    expect(html).not.toContain('data-task-bar="ENG-102"');
   });
 
-  it('renders derived milestones on the pinned row and unscheduled milestones in a dedicated subgroup', () => {
+  it('renders derived milestones on the pinned row and shows scheduled/total count badge when undated milestones exist', () => {
     const derivedMilestone: Milestone = {
       id: 'ms-derived',
       name: 'Derived Beta',
@@ -218,16 +213,12 @@ describe('GanttChart unscheduled section and exports', () => {
     expect(html).toContain('data-milestone-diamond="ms-derived"');
     expect(html).toContain('data-milestone-implicit="true"');
     expect(html).toContain('~2026-05-15');
-    expect(html).toContain('data-testid="unscheduled-section"');
-    expect(html).toContain('data-testid="unscheduled-milestones-count"');
-    expect(html).toContain('>1<');
-    expect(html).toContain('data-testid="unscheduled-milestones-group"');
-    expect(html).not.toContain('data-testid="unscheduled-issues-group"');
-    expect(html).toContain('Future Phase');
-    expect(html).toContain('Set target date');
+    expect(html).not.toContain('data-testid="unscheduled-section"');
+    expect(html).toContain('data-testid="milestones-count"');
+    expect(html).toContain('>1/2<');
   });
 
-  it('renders unscheduled milestones view instead of "No tasks to display" when only unscheduled milestones exist', () => {
+  it('renders the main schedule table with expandable MILESTONES row when only unscheduled milestones exist', () => {
     const emptyMilestone: Milestone = {
       id: 'ms-only',
       name: 'Solo Unscheduled MS',
@@ -241,17 +232,20 @@ describe('GanttChart unscheduled section and exports', () => {
           tasks: [],
           unscheduledTasks: [],
           milestones: [emptyMilestone],
+          expandedRowKeys: new Set(['__milestones__']),
         }),
       ),
     );
 
     expect(html).not.toContain('No tasks to display');
-    expect(html).toContain('No issues with dates yet');
+    expect(html).not.toContain('No issues with dates yet');
+    expect(html).toContain('data-milestone-row');
+    expect(html).toContain('>0/1<');
+    expect(html).toContain('data-milestone-subrow="ms-only"');
     expect(html).toContain('Solo Unscheduled MS');
-    expect(html).toContain('data-testid="unscheduled-milestones-group"');
   });
 
-  it('omits unscheduled section when there are no unscheduled tasks', () => {
+  it('omits unscheduled drawer completely when there are no unscheduled tasks', () => {
     const html = renderToStaticMarkup(
       createElement(
         GanttChart,
@@ -266,7 +260,7 @@ describe('GanttChart unscheduled section and exports', () => {
     expect(html).not.toContain('Unscheduled');
   });
 
-  it('renders "No issues with dates yet" hint banner when only unscheduled tasks exist', () => {
+  it('renders main table centered around today with blank timeline cells when only unscheduled tasks exist', () => {
     const unscheduledTasks = [makeUnscheduledTask('ENG-201', 'u-201', 'Task without schedule')];
 
     const html = renderToStaticMarkup(
@@ -280,13 +274,13 @@ describe('GanttChart unscheduled section and exports', () => {
       ),
     );
 
-    expect(html).toContain('No issues with dates yet');
-    expect(html).toContain('1 issue need a due date');
+    expect(html).not.toContain('No issues with dates yet');
+    expect(html).toContain('id="gantt-export-target"');
+    expect(html).toContain('<table');
     expect(html).toContain('ENG-201');
     expect(html).toContain('Task without schedule');
-    // Does not render the schedule table
-    expect(html).not.toContain('gantt-export-target');
-    expect(html).not.toContain('<table');
+    expect(html).not.toContain('data-task-bar="ENG-201"');
+    expect(html).toContain('data-today-cell="true"');
   });
 
   it('renders "No tasks to display" when neither scheduled nor unscheduled tasks exist', () => {
@@ -587,25 +581,26 @@ describe('GanttChart project grouping (IT-172)', () => {
     expect(html).not.toContain('data-external-project-jump');
   });
 
-  it('groups unscheduled issues and milestones by project when 2+ projects have unscheduled items', () => {
+  it('renders inline unscheduled tasks in project-grouped view without unscheduled drawer groups', () => {
+    const localUnsched = makeUnscheduledTask('COMM-2', 'u-comm-2', 'Local Unsched');
+    const extUnsched = makeTask({
+      id: 'CTRL-2',
+      uuid: 'u-ctrl-2',
+      title: 'Ext Unsched',
+      due: '',
+      startDate: null,
+      isExternal: true,
+      isUnscheduledExternal: true,
+      projectId: 'proj-2',
+      projectName: 'Controls',
+    });
     const html = renderToStaticMarkup(
       createElement(
         GanttChart,
-        withRows({
+        withChartDefaults({
           tasks: [localTask, extTask],
-          unscheduledTasks: [makeUnscheduledTask('COMM-2', 'u-comm-2', 'Local Unsched')],
-          externalUnscheduledTasks: [
-            makeTask({
-              id: 'CTRL-2',
-              uuid: 'u-ctrl-2',
-              title: 'Ext Unsched',
-              due: '',
-              startDate: null,
-              isExternal: true,
-              projectId: 'proj-2',
-              projectName: 'Controls',
-            }),
-          ],
+          unscheduledTasks: [localUnsched],
+          externalUnscheduledTasks: [extUnsched],
           milestones: [{ id: 'ms-unsched', name: 'Local Unsched MS', targetDate: null }],
           projectId: 'proj-1',
           projectName: 'Commissioning',
@@ -618,6 +613,12 @@ describe('GanttChart project grouping (IT-172)', () => {
               milestones: [{ id: 'ms-ext-unsched', name: 'Controls Unsched MS', targetDate: null }],
             },
           ],
+          rows: [
+            makeTestRow(localTask),
+            makeRow({ ...makeTestRow(localUnsched), due: '', isUnscheduled: true }),
+            makeTestRow(extTask),
+            makeRow({ ...makeTestRow(extUnsched), due: '', isUnscheduled: true }),
+          ],
           loading: false,
           error: '',
           dayWidth: 30,
@@ -625,10 +626,13 @@ describe('GanttChart project grouping (IT-172)', () => {
       ),
     );
 
-    expect(html).toContain('data-unscheduled-project-group="proj-1"');
-    expect(html).toContain('data-unscheduled-project-group="proj-2"');
-    expect(html).toContain('Local Unsched MS');
-    expect(html).toContain('Controls Unsched MS');
+    expect(html).not.toContain('data-unscheduled-project-group');
+    expect(html).toContain('data-project-group="proj-1"');
+    expect(html).toContain('data-project-group="proj-2"');
+    expect(html).toContain('Local Unsched');
+    expect(html).toContain('Ext Unsched');
+    expect(html).not.toContain('data-task-bar="COMM-2"');
+    expect(html).not.toContain('data-task-bar="CTRL-2"');
   });
 
   it('stays flat with the top milestone row when only 1 project is visible', () => {
@@ -828,15 +832,28 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
               url: '',
               projectName: 'Alpha',
             }),
+            makeRow({
+              uuid: 'u-ext-u1',
+              id: 'EXT-U1',
+              title: 'External Undated',
+              startDate: null,
+              due: '',
+              isExternal: true,
+              isUnscheduled: true,
+              isUnscheduledExternal: true,
+              url: '',
+              projectId: 'proj-ext',
+              projectName: 'Controls',
+            }),
           ],
-          unscheduledRows: [],
         }),
       ),
     );
 
-    expect(html).toMatch(/data-testid="unscheduled-count"[^>]*>1<\/span>/);
+    expect(html).not.toContain('data-testid="unscheduled-count"');
     expect(html).toContain('EXT-U1');
     expect(html).toContain('External Undated');
+    expect(html).not.toContain('data-task-bar="EXT-U1"');
   });
 
   it('renders initiative scope with quarter headers, shared grid backdrop, and keeps project collapse toggles unlocked while filtering', () => {
@@ -877,7 +894,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
               totalChildren: 2,
             }),
           ],
-          unscheduledRows: [],
         }),
       ),
     );
@@ -892,35 +908,16 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     expect(toggleMatch?.[0]).not.toContain('disabled ');
   });
 
-  it('matches grouped unscheduled count to filtered grouped items when a search filter is active', () => {
+  it('renders inline unscheduled tasks in project rows without an unscheduled drawer', () => {
     const u1 = makeTask({
       id: 'ENG-10',
       uuid: 'u-10',
       title: 'Valve check',
       due: '',
       startDate: null,
+      isUnscheduled: true,
       projectId: 'proj-1',
       projectName: 'Alpha',
-    });
-    const u2 = makeTask({
-      id: 'ENG-11',
-      uuid: 'u-11',
-      title: 'Other task',
-      due: '',
-      startDate: null,
-      projectId: 'proj-1',
-      projectName: 'Alpha',
-    });
-    const extU = makeTask({
-      id: 'EXT-10',
-      uuid: 'u-ext-10',
-      title: 'Valve wiring',
-      due: '',
-      startDate: null,
-      isExternal: true,
-      isUnscheduledExternal: true,
-      projectId: 'proj-ext',
-      projectName: 'Controls',
     });
 
     const html = renderToStaticMarkup(
@@ -930,9 +927,7 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
           tasks: [
             makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Valve scheduled', projectId: 'proj-1', projectName: 'Alpha' }),
           ],
-          unscheduledTasks: [u1, u2],
-          externalUnscheduledTasks: [extU],
-          externalProjects: [{ id: 'proj-ext', name: 'Controls', startDate: null, targetDate: null, milestones: [] }],
+          unscheduledTasks: [u1],
           milestones: [],
           loading: false,
           error: '',
@@ -948,19 +943,29 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
               url: '',
               projectName: 'Alpha',
             }),
+            makeRow({
+              id: 'ENG-10',
+              rowKey: 'ENG-10',
+              uuid: 'u-10',
+              title: 'Valve check',
+              startDate: null,
+              due: '',
+              isUnscheduled: true,
+              url: '',
+              projectName: 'Alpha',
+            }),
           ],
-          unscheduledRows: [],
         }),
       ),
     );
 
-    expect(html).toMatch(/data-testid="unscheduled-count"[^>]*>2<\/span>/);
+    expect(html).not.toContain('data-testid="unscheduled-count"');
     expect(html).toContain('ENG-10');
-    expect(html).toContain('EXT-10');
+    expect(html).not.toContain('data-task-bar="ENG-10"');
     expect(html).not.toContain('ENG-11');
   });
 
-  it('does not leak unscheduled drawer filters into milestone issue grouping or issuesByMilestone', async () => {
+  it('does not leak filters into milestone issue grouping or issuesByMilestone', async () => {
     const msTaskSched = makeTask({
       id: 'ENG-1',
       uuid: 'u-1',
@@ -1008,11 +1013,10 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
           projectName: 'Alpha',
         }),
       ],
-      unscheduledRows: [],
     });
     const html = renderToStaticMarkup(createElement(GanttChart, chartProps));
 
-    // Filtered out of the Unscheduled drawer, so section doesn't show ENG-2
+    // Filtered out of rows, so table doesn't show ENG-2
     expect(html).not.toContain('ENG-2');
     // Milestone diamond derives count from all assigned issues (milestoneTasks + unscheduledTasks)
     expect(html).toContain('data-milestone-diamond="ms-1"');
@@ -1048,7 +1052,7 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     }
   });
 
-  it('classifies external undated milestones from unfiltered tasks and prunes empty groups under filters', () => {
+  it('classifies external undated milestones from unfiltered tasks without rendering unscheduled drawer', () => {
     const primarySched = makeTask({
       id: 'ENG-1',
       uuid: 'u-1',
@@ -1087,8 +1091,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
       projectName: 'Alpha',
     });
 
-    // When ext-ms-1 has an assigned (filtered-out) external unscheduled task, it must NOT be misclassified as unscheduled,
-    // and both primary & external groups prune cleanly to zero unscheduled items.
     const prunedHtml = renderToStaticMarkup(
       createElement(
         GanttChart,
@@ -1112,7 +1114,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
           filters: makeFilters({ search: 'valve' }),
           activeScope: { kind: 'project', id: 'proj-1' },
           rows: [baseRow],
-          unscheduledRows: [],
         }),
       ),
     );
@@ -1120,41 +1121,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     expect(prunedHtml).not.toContain('data-testid="unscheduled-count"');
     expect(prunedHtml).not.toContain('Controls Implicit MS');
     expect(prunedHtml).not.toContain('data-unscheduled-project-group');
-
-    // When external project has an empty undated milestone (0 assigned tasks) and primary group is empty after filtering,
-    // primary empty group is pruned so only the single external milestone remains (ungrouped).
-    const extOnlyMsHtml = renderToStaticMarkup(
-      createElement(
-        GanttChart,
-        withChartDefaults({
-          tasks: [primarySched],
-          unscheduledTasks: [primaryUnsched],
-          externalUnscheduledTasks: [{ ...extUnschedAssigned, milestoneId: null }],
-          externalProjects: [
-            {
-              id: 'proj-ext',
-              name: 'Controls',
-              startDate: null,
-              targetDate: null,
-              milestones: [{ id: 'ext-ms-empty', name: 'Empty External MS', targetDate: null }],
-            },
-          ],
-          milestones: [],
-          loading: false,
-          error: '',
-          dayWidth: 28,
-          filters: makeFilters({ search: 'valve' }),
-          activeScope: { kind: 'project', id: 'proj-1' },
-          rows: [baseRow],
-          unscheduledRows: [],
-        }),
-      ),
-    );
-
-    expect(extOnlyMsHtml).toContain('data-testid="unscheduled-milestones-count"');
-    expect(extOnlyMsHtml).toMatch(/data-testid="unscheduled-count"[^>]*>0<\/span>/);
-    expect(extOnlyMsHtml).not.toContain('data-unscheduled-project-group="proj-1"');
-    expect(extOnlyMsHtml).not.toContain('data-unscheduled-project-group="proj-ext"');
   });
 
   it('locks chevrons only on auto-expanded rows while keeping collapsed/unloaded and user-expanded rows unlocked', () => {
@@ -1277,7 +1243,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
               totalChildren: 1,
             }),
           ],
-          unscheduledRows: [],
         }),
       ),
     );
@@ -1302,7 +1267,7 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
     expect(userToggle).not.toContain('disabled=""');
   });
 
-  it('uses unfiltered externalTasksForViolations for external milestone classification and renders single external ungrouped milestones in both drawer modes', async () => {
+  it('uses unfiltered externalTasksForViolations for external milestone classification without unscheduled drawer', () => {
     const primarySched = makeTask({
       id: 'ENG-1',
       uuid: 'u-1',
@@ -1328,8 +1293,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
       projectName: 'Alpha',
     });
 
-    // App-shaped props: milestoneTasks contains only primary `tasks`, while externalTasksForViolations holds
-    // unfiltered `externalTasks`. Unfiltered AND filtered views must keep ext-ms-dated out of the Unscheduled drawer.
     for (const activeFilters of [undefined, makeFilters({ search: 'valve' })]) {
       const html = renderToStaticMarkup(
         createElement(
@@ -1356,7 +1319,6 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
             ...(activeFilters ? { filters: activeFilters } : {}),
             activeScope: { kind: 'project', id: 'proj-1' },
             rows: [baseRow],
-            unscheduledRows: [],
           }),
         ),
       );
@@ -1364,118 +1326,11 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
       if (!activeFilters) {
         expect(html).toContain('data-milestone-diamond="ext-ms-dated"');
       }
-      expect(html).not.toContain('data-unscheduled-milestone="ext-ms-dated"');
-      expect(html).not.toContain('data-testid="unscheduled-milestones-count"');
-    }
-
-    // Empty-chart branch: single external unscheduled milestone renders read-only when allowExternalEdits is false
-    const emptyChartSingleExternalMsHtml = renderToStaticMarkup(
-      createElement(
-        GanttChart,
-        withChartDefaults({
-          tasks: [],
-          milestoneTasks: [],
-          unscheduledTasks: [],
-          externalUnscheduledTasks: [],
-          externalProjects: [
-            {
-              id: 'proj-ext',
-              name: 'Controls',
-              startDate: null,
-              targetDate: null,
-              milestones: [{ id: 'ext-ms-empty', name: 'Empty External MS', targetDate: null }],
-            },
-          ],
-          milestones: [],
-          loading: false,
-          error: '',
-          dayWidth: 28,
-          activeScope: { kind: 'project', id: 'proj-1' },
-          allowExternalEdits: false,
-          onUpdateMilestoneDate: vi.fn(),
-          rows: [],
-          unscheduledRows: [],
-        }),
-      ),
-    );
-
-    expect(emptyChartSingleExternalMsHtml).toContain('1 milestone has no target date yet.');
-    expect(emptyChartSingleExternalMsHtml).toContain('Empty External MS');
-    expect(emptyChartSingleExternalMsHtml).toContain('No target date');
-    expect(emptyChartSingleExternalMsHtml).not.toContain('type="date"');
-
-    // Collapsible-drawer branch (with scheduled content): expanding the drawer renders the external milestone
-    // and enforces read-only gating on both the external milestone and external unscheduled tasks.
-    const extUnschedTask = makeTask({
-      id: 'EXT-U2',
-      uuid: 'u-ext-u2',
-      title: 'External undated task',
-      due: '',
-      startDate: null,
-      projectId: 'proj-ext',
-      projectName: 'Controls',
-      isExternal: true,
-    });
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    try {
-      await act(async () => {
-        await Promise.resolve();
-        root.render(
-          createElement(
-            GanttChart,
-            withChartDefaults({
-              tasks: [primarySched],
-              milestoneTasks: [primarySched],
-              unscheduledTasks: [],
-              externalUnscheduledTasks: [extUnschedTask],
-              externalProjects: [
-                {
-                  id: 'proj-ext',
-                  name: 'Controls',
-                  startDate: null,
-                  targetDate: null,
-                  milestones: [{ id: 'ext-ms-empty', name: 'Empty External MS', targetDate: null }],
-                },
-              ],
-              milestones: [],
-              loading: false,
-              error: '',
-              dayWidth: 28,
-              activeScope: { kind: 'project', id: 'proj-1' },
-              allowExternalEdits: false,
-              onReschedule: vi.fn(),
-              onUpdateMilestoneDate: vi.fn(),
-              rows: [baseRow],
-              unscheduledRows: [],
-            }),
-          ),
-        );
-      });
-      // unscheduledVisible defaults to true, so the collapsible drawer renders immediately
-      expect(host.innerHTML).toContain('Empty External MS');
-      expect(host.innerHTML).toContain('External undated task');
-      expect(host.querySelector('[data-unscheduled-milestone="ext-ms-empty"]')?.textContent).toContain(
-        'No target date',
-      );
-      expect(host.querySelector('input[type="date"]')).toBeNull();
-      const taskDateBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Select due date for EXT-U2"]');
-      expect(taskDateBtn?.disabled).toBe(true);
-      const scheduleBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Schedule');
-      expect(scheduleBtn?.disabled).toBe(true);
-    } finally {
-      await act(async () => {
-        await Promise.resolve();
-        root.unmount();
-      });
-      host.remove();
-      vi.unstubAllGlobals();
+      expect(html).not.toContain('data-testid="unscheduled-section"');
     }
   });
 
-  it('disables external unscheduled Schedule button in non-project scope when allowExternalEdits is false', () => {
+  it('renders read-only external unscheduled tasks inline in non-project scope when allowExternalEdits is false', () => {
     const extUnsched = makeTask({
       id: 'EXT-INIT-U1',
       uuid: 'u-ext-init-u1',
@@ -1522,16 +1377,29 @@ describe('GanttChart unified tree, unscheduled parity, and quarter scale (IT-187
               projectId: 'p-1',
               projectName: 'Alpha Project',
             }),
+            makeRow({
+              rowKey: 'proj:p-1/EXT-INIT-U1',
+              kind: 'issue',
+              id: 'EXT-INIT-U1',
+              uuid: 'u-ext-init-u1',
+              title: 'External initiative unscheduled task',
+              startDate: null,
+              due: '',
+              isExternal: true,
+              isUnscheduled: true,
+              isUnscheduledExternal: true,
+              url: '',
+              projectId: 'proj-ext',
+              projectName: 'Controls',
+            }),
           ],
-          unscheduledRows: [],
         }),
       ),
     );
 
     expect(html).toContain('EXT-INIT-U1');
-    const scheduleBtnMatch = html.match(/<button[^>]*title="Set due date"[^>]*>/);
-    expect(scheduleBtnMatch).not.toBeNull();
-    expect(scheduleBtnMatch?.[0]).toContain('disabled=""');
+    expect(html).not.toContain('data-task-bar="EXT-INIT-U1"');
+    expect(html).not.toContain('data-due-cell="EXT-INIT-U1" href');
   });
 });
 
@@ -2212,15 +2080,15 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
         );
       });
 
-      const unscheduledToggle = host.querySelector<HTMLButtonElement>('[data-testid="unscheduled-section"] > button');
-      expect(unscheduledToggle).not.toBeNull();
-      expect(unscheduledToggle?.getAttribute('aria-expanded')).toBe('true');
+      const milestonesToggle = host.querySelector<HTMLButtonElement>('[data-collapse-toggle="__milestones__"]');
+      expect(milestonesToggle).not.toBeNull();
+      expect(milestonesToggle?.getAttribute('aria-expanded')).toBe('false');
 
       await act(async () => {
         await Promise.resolve();
-        unscheduledToggle?.click();
+        milestonesToggle?.click();
       });
-      expect(unscheduledToggle?.getAttribute('aria-expanded')).toBe('false');
+      expect(milestonesToggle?.getAttribute('aria-expanded')).toBe('true');
     } finally {
       await act(async () => {
         await Promise.resolve();
@@ -2231,57 +2099,161 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
     }
   });
 
-  it('replaces native date input in Unscheduled cards with SingleDatePicker, adds distinct Schedule labels, and opens DetailPanel on Enter/i', async () => {
-    const openDetailSpy = vi.fn();
-    registerDetailPanelHandlers(openDetailSpy, null);
+  it('renders inline unscheduled tasks in main table and expands MILESTONES sub-rows with inline due editing, assigned issues popover, conflict flagging, and milestone arrows', async () => {
+    await import('react-day-picker');
+    const onUpdateMilestoneDate = vi.fn().mockResolvedValue(true);
+    const onSetTaskMilestone = vi.fn().mockResolvedValue(true);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
 
+    const msDated: Milestone = {
+      id: 'ms-dated-1',
+      name: 'Alpha Release',
+      targetDate: '2026-05-10',
+      sortOrder: 1,
+    };
+    const msUndated: Milestone = {
+      id: 'ms-unsched-1',
+      name: 'Future Phase',
+      targetDate: null,
+      sortOrder: 2,
+    };
+    const lateTask = makeTask({
+      id: 'ENG-10',
+      uuid: 'u-10',
+      title: 'Late assigned task',
+      startDate: '2026-05-05',
+      due: '2026-05-15',
+      milestoneId: 'ms-dated-1',
+      projectId: 'proj-1',
+    });
+    const unschedTask = makeUnscheduledTask('ENG-11', 'u-11', 'Inline unscheduled task');
+
     try {
-      const u1 = makeUnscheduledTask('ENG-101', 'u-101', 'First unscheduled');
-      const u2 = makeUnscheduledTask('ENG-102', 'u-102', 'Second unscheduled');
       await act(async () => {
         await Promise.resolve();
         root.render(
           createElement(
             GanttChart,
             withRows({
-              tasks: [makeTask()],
-              unscheduledTasks: [u1, u2],
-              milestones: [],
+              tasks: [lateTask],
+              unscheduledTasks: [unschedTask],
+              milestones: [msDated, msUndated],
+              selectedColumns: ['id', 'task', 'due', 'blockedBy', 'progress'],
               loading: false,
               error: '',
               dayWidth: 20,
-              onReschedule: vi.fn().mockResolvedValue(undefined),
+              onUpdateMilestoneDate,
+              onSetTaskMilestone,
             }),
           ),
         );
       });
 
-      // No native date inputs in Unscheduled issue cards
-      expect(host.querySelectorAll('[data-testid="unscheduled-issues-group"] input[type="date"]').length).toBe(0);
-      expect(host.querySelector('button[aria-label="Select due date for ENG-101"]')).not.toBeNull();
-      expect(host.querySelector('button[aria-label="Schedule ENG-101"]')).not.toBeNull();
-      expect(host.querySelector('button[aria-label="Schedule ENG-102"]')).not.toBeNull();
+      // Collapsed by default: no milestone sub-rows and zero milestone-assignment arrows
+      expect(host.querySelector('[data-milestone-subrow]')).toBeNull();
+      expect(host.querySelector('[data-arrow-kind="milestone"]')).toBeNull();
+      expect(host.querySelector('[data-testid="milestones-count"]')?.textContent).toBe('1/2');
 
-      const card = host.querySelector<HTMLElement>('[data-unscheduled-card="ENG-101"]');
-      expect(card).not.toBeNull();
-
+      // Expand MILESTONES row
+      const msToggle = host.querySelector<HTMLButtonElement>('[data-collapse-toggle="__milestones__"]');
+      expect(msToggle?.getAttribute('aria-expanded')).toBe('false');
       await act(async () => {
+        msToggle?.click();
         await Promise.resolve();
-        card?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
-      expect(openDetailSpy).toHaveBeenCalledTimes(1);
+      expect(msToggle?.getAttribute('aria-expanded')).toBe('true');
 
+      // Both dated and undated milestones render as inline sub-rows with MS badge and sticky cells
+      const subDated = host.querySelector<HTMLElement>('tr[data-milestone-subrow="ms-dated-1"]');
+      const subUndated = host.querySelector<HTMLElement>('tr[data-milestone-subrow="ms-unsched-1"]');
+      expect(subDated).not.toBeNull();
+      expect(subUndated).not.toBeNull();
+      expect(subDated?.querySelector('[data-column-key="id"]')?.textContent).toBe('MS');
+      expect(subDated?.querySelector('[data-column-key="task"]')?.className).toContain('gantt-sticky-cell');
+      expect(subDated?.querySelector('[data-milestone-conflict="ms-dated-1"]')).not.toBeNull();
+      expect(subDated?.querySelector('[data-milestone-assigned-cell="ms-dated-1"]')?.textContent).toContain('ENG-10');
+      expect(subDated?.querySelector('[data-column-key="progress"]')?.textContent).toContain('0/1');
+      expect(subDated?.querySelector('[data-milestone-subrow-diamond="ms-dated-1"]')).not.toBeNull();
+      expect(subUndated?.querySelector('[data-milestone-subrow-diamond="ms-unsched-1"]')).toBeNull();
+
+      // Subtle milestone-assignment arrow renders from ENG-10 bar to ms:ms-dated-1 diamond while expanded
+      const msArrow = host.querySelector<SVGPathElement>('path[data-arrow-kind="milestone"]');
+      expect(msArrow).not.toBeNull();
+      expect(msArrow?.getAttribute('data-arrow-source')).toBe('ENG-10');
+      expect(msArrow?.getAttribute('data-arrow-target')).toBe('ms:ms-dated-1');
+      expect(msArrow?.getAttribute('stroke-dasharray')).toBe('3 3');
+      expect(host.querySelector('circle[data-milestone-arrow-terminus="ENG-10->ms:ms-dated-1"]')).not.toBeNull();
+      // Milestone arrows are non-deletable / pointer-events-none (no hit-target)
+      expect(host.querySelector('[data-arrow-hit-target="ENG-10->ms:ms-dated-1"]')).toBeNull();
+
+      // Open Assigned Issues popover on undated milestone and assign ENG-11
+      const assignBtn = subUndated?.querySelector<HTMLButtonElement>(
+        '[data-milestone-assigned-cell="ms-unsched-1"] button',
+      );
+      expect(assignBtn).not.toBeNull();
       await act(async () => {
+        assignBtn?.click();
         await Promise.resolve();
-        card?.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
       });
-      expect(openDetailSpy).toHaveBeenCalledTimes(2);
+      const assignPopover = document.body.querySelector<HTMLElement>(
+        '[data-popover="milestone-issues"][data-popover-milestone="ms-unsched-1"]',
+      );
+      expect(assignPopover).not.toBeNull();
+      expect(assignPopover?.textContent).toContain('Assigned Issues');
+      const optEng11 = Array.from(assignPopover?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []).find(
+        (b) => b.textContent.includes('ENG-11'),
+      );
+      expect(optEng11).not.toBeUndefined();
+      await act(async () => {
+        optEng11?.click();
+        await Promise.resolve();
+      });
+      expect(onSetTaskMilestone).toHaveBeenCalledWith('u-11', 'ms-unsched-1');
+
+      // Close popover with Escape
+      await act(async () => {
+        assignPopover?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.body.querySelector('[data-popover="milestone-issues"]')).toBeNull();
+
+      // Open SingleDatePicker on undated milestone Due cell and pick a date
+      const dueBtn = subUndated?.querySelector<HTMLButtonElement>('button[data-due-cell="ms-unsched-1"]');
+      expect(dueBtn).not.toBeNull();
+      await act(async () => {
+        dueBtn?.click();
+        await Promise.resolve();
+      });
+      const duePopover = document.body.querySelector<HTMLElement>(
+        '[data-popover="due-date"][data-popover-task="ms-unsched-1"]',
+      );
+      expect(duePopover).not.toBeNull();
+      const targetDayEl = duePopover?.querySelector<HTMLElement>('td[data-day]:not([data-outside="true"])');
+      const targetIso = targetDayEl?.getAttribute('data-day');
+      const targetDayBtn = targetDayEl?.querySelector<HTMLButtonElement>('button');
+      expect(targetDayBtn).not.toBeUndefined();
+      if (targetDayBtn) {
+        await act(async () => {
+          targetDayBtn.click();
+          await Promise.resolve();
+        });
+      }
+      expect(onUpdateMilestoneDate).toHaveBeenCalledTimes(1);
+      if (targetIso) {
+        expect(onUpdateMilestoneDate).toHaveBeenCalledWith('ms-unsched-1', targetIso);
+      }
+
+      // Collapsing MILESTONES removes sub-rows and milestone arrows cleanly
+      await act(async () => {
+        msToggle?.click();
+        await Promise.resolve();
+      });
+      expect(host.querySelector('[data-milestone-subrow]')).toBeNull();
+      expect(host.querySelector('[data-arrow-kind="milestone"]')).toBeNull();
     } finally {
-      registerDetailPanelHandlers(null, null);
       await act(async () => {
         await Promise.resolve();
         root.unmount();
@@ -2428,7 +2400,6 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
                   projectName: 'Primary Project',
                 }),
               ],
-              unscheduledRows: [],
             }),
           ),
         );
@@ -2449,120 +2420,6 @@ describe('GanttChart keyboard & accessibility parity (IT-202)', () => {
       });
       expect(toggleBtn?.getAttribute('aria-expanded')).toBe('false');
       expect(toggleBtn?.getAttribute('aria-label')).toBe('Expand Controls (1 issue)');
-    } finally {
-      await act(async () => {
-        await Promise.resolve();
-        root.unmount();
-      });
-      host.remove();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('uses SingleDatePicker in UnscheduledMilestoneRow and keeps the unscheduled drawer open when clicking inside the portalled popover', async () => {
-    await import('react-day-picker');
-    const onUpdateMilestoneDate = vi.fn().mockResolvedValue(true);
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-
-    const unscheduledMs: Milestone = {
-      id: 'ms-unsched-1',
-      name: 'Alpha Release',
-      targetDate: null,
-      sortOrder: 1,
-    };
-
-    try {
-      await act(async () => {
-        await Promise.resolve();
-        root.render(
-          createElement(
-            GanttChart,
-            withRows({
-              tasks: [makeTask()],
-              unscheduledTasks: [],
-              milestones: [unscheduledMs],
-              loading: false,
-              error: '',
-              dayWidth: 20,
-              onUpdateMilestoneDate,
-            }),
-          ),
-        );
-      });
-
-      const msCard = host.querySelector<HTMLElement>('[data-unscheduled-milestone="ms-unsched-1"]');
-      expect(msCard).not.toBeNull();
-      expect(msCard?.querySelector('input[type="date"]')).toBeNull();
-
-      const drawerToggle = host.querySelector<HTMLButtonElement>('[data-testid="unscheduled-section"] > button');
-      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
-
-      const dateTrigger = msCard?.querySelector<HTMLButtonElement>(
-        'button[aria-label="Target date for Alpha Release"]',
-      );
-      expect(dateTrigger).not.toBeNull();
-
-      // Open SingleDatePicker popover (portalled to document.body)
-      await act(async () => {
-        dateTrigger?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        dateTrigger?.click();
-        await Promise.resolve();
-      });
-
-      const popover = document.body.querySelector<HTMLElement>(
-        '[data-popover="due-date"][data-popover-task="ms-unsched-1"]',
-      );
-      expect(popover).not.toBeNull();
-
-      // Clicking inside the portalled [data-popover] calendar must NOT close the unscheduled drawer
-      await act(async () => {
-        popover?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        popover?.click();
-        await Promise.resolve();
-      });
-      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
-      expect(host.querySelector('[data-testid="unscheduled-list-container"]')).not.toBeNull();
-
-      // Escape closes the popover while keeping the unscheduled drawer open
-      await act(async () => {
-        popover?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        await Promise.resolve();
-      });
-      expect(document.body.querySelector('[data-popover="due-date"]')).toBeNull();
-      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
-
-      // Re-open, select a day inside the calendar, and click Schedule
-      await act(async () => {
-        dateTrigger?.click();
-        await Promise.resolve();
-      });
-      const reopened = document.body.querySelector<HTMLElement>(
-        '[data-popover="due-date"][data-popover-task="ms-unsched-1"]',
-      );
-      const dayButtons = reopened?.querySelectorAll<HTMLButtonElement>('td button[data-day], td[data-day] button');
-      const targetDayEl = reopened?.querySelector<HTMLElement>('td[data-day]:not([data-outside="true"])');
-      const targetIso = targetDayEl?.getAttribute('data-day');
-      const targetDayBtn = targetDayEl?.querySelector<HTMLButtonElement>('button') ?? dayButtons?.[10];
-      expect(targetDayBtn).not.toBeUndefined();
-      await act(async () => {
-        targetDayBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        targetDayBtn?.click();
-        await Promise.resolve();
-      });
-      expect(drawerToggle?.getAttribute('aria-expanded')).toBe('true');
-
-      const scheduleBtn = msCard?.querySelector<HTMLButtonElement>('button[aria-label="Schedule Alpha Release"]');
-      await act(async () => {
-        scheduleBtn?.click();
-        await Promise.resolve();
-      });
-      expect(onUpdateMilestoneDate).toHaveBeenCalledTimes(1);
-      if (targetIso) {
-        expect(onUpdateMilestoneDate).toHaveBeenCalledWith('ms-unsched-1', targetIso);
-      }
     } finally {
       await act(async () => {
         await Promise.resolve();
@@ -2729,6 +2586,13 @@ describe('GanttChart deferredFilters alignment (IT-250)', () => {
       error: '',
       dayWidth: 28,
       activeScope: { kind: 'project', id: 'proj-1' },
+      rows: [
+        makeTestRow(sched),
+        makeTestRow({ ...unschedA, due: '', isUnscheduled: true }),
+        makeTestRow({ ...unschedB, due: '', isUnscheduled: true }),
+        makeTestRow({ ...extUnschedA, due: '', isUnscheduled: true, isUnscheduledExternal: true }),
+        makeTestRow({ ...extUnschedB, due: '', isUnscheduled: true, isUnscheduledExternal: true }),
+      ],
       filters: makeFilters({ search: 'Alpha', assignee: 'Alice' }),
       deferredFilters: makeFilters({ search: '', assignee: '' }),
       onFiltersChange: vi.fn(),
@@ -2738,17 +2602,22 @@ describe('GanttChart deferredFilters alignment (IT-250)', () => {
 
     // Search input stays controlled by live filters.search so typing never lags
     expect(urgentHtml).toContain('value="Alpha"');
-    // Grouped unscheduled lists (both primary & external) and column-filter indicator follow deferredFilters
+    // Inline unscheduled rows and column-filter indicator follow deferredFilters
     expect(urgentHtml).toContain('Alpha unscheduled');
     expect(urgentHtml).toContain('Beta unscheduled');
     expect(urgentHtml).toContain('Alpha external unscheduled');
     expect(urgentHtml).toContain('Beta external unscheduled');
     expect(urgentHtml).not.toContain('data-filter-active="true"');
 
-    // Once deferredFilters catches up, unscheduled groups and filter indicators update together
+    // Once deferredFilters catches up, rows and filter indicators update together
     const settledHtml = renderToStaticMarkup(
       createElement(GanttChart, {
         ...sharedProps,
+        rows: [
+          makeTestRow(sched),
+          makeTestRow({ ...unschedA, due: '', isUnscheduled: true }),
+          makeTestRow({ ...extUnschedA, due: '', isUnscheduled: true, isUnscheduledExternal: true }),
+        ],
         deferredFilters: makeFilters({ search: 'Alpha', assignee: 'Alice' }),
       }),
     );
@@ -2897,6 +2766,41 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
         await Promise.resolve();
       });
       expect(host.querySelectorAll('tbody tr[data-task-id]').length).toBeLessThan(100);
+
+      // Expanding MILESTONES with 2 milestones adjusts leadingSlots, aria-rowcount, aria-rowindex, and SVG height
+      scrollContainer.scrollTop = 0;
+      await act(async () => {
+        scrollContainer.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: tasks100,
+              allKnownTasks: tasks100,
+              unscheduledTasks: [],
+              milestones: [
+                makeMilestone({ id: 'ms-v1', name: 'V1', targetDate: '2026-05-05' }),
+                makeMilestone({ id: 'ms-v2', name: 'V2', targetDate: null }),
+              ],
+              expandedRowKeys: new Set(['__milestones__']),
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelectorAll('tr[data-milestone-subrow]').length).toBe(2);
+      expect(host.querySelector('table')?.getAttribute('aria-rowcount')).toBe('104');
+      const firstIssueAfterMs = host.querySelectorAll('tbody tr[data-task-id]')[0];
+      expect(firstIssueAfterMs?.getAttribute('aria-rowindex')).toBe('5');
+      expect(Number(arrowSvg?.getAttribute('height'))).toBe(
+        theadHeight + MILESTONE_ROW_HEIGHT + 2 * ROW_HEIGHT + 100 * ROW_HEIGHT,
+      );
     } finally {
       await act(async () => {
         await Promise.resolve();
@@ -3366,5 +3270,184 @@ describe('GanttChart initial scroll to today and scope reset (IT-275)', () => {
       host.remove();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('keeps virtualization leadingSlots and aria-rowindex/aria-rowcount exact when MILESTONES is expanded over >60 rows', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      const manyTasks = Array.from({ length: 70 }, (_, idx) =>
+        makeTask({
+          id: `ENG-${idx + 1}`,
+          uuid: `u-${idx + 1}`,
+          title: `Task ${idx + 1}`,
+          startDate: '2026-05-01',
+          due: '2026-05-10',
+        }),
+      );
+      const milestones: Milestone[] = [
+        { id: 'ms-1', name: 'Alpha Gate', targetDate: '2026-05-15' },
+        { id: 'ms-2', name: 'Beta Gate', targetDate: null },
+      ];
+
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: manyTasks,
+              unscheduledTasks: [],
+              milestones,
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      // Collapsed: milestone diamond shows in summary bar
+      expect(host.querySelectorAll('tr[data-milestone-row] [data-milestone-diamond]')).toHaveLength(1);
+
+      // Expand MILESTONES row -> summary bar hides diamonds; sub-rows show them
+      const msToggle = host.querySelector<HTMLButtonElement>('[data-collapse-toggle="__milestones__"]');
+      expect(msToggle).not.toBeNull();
+      await act(async () => {
+        msToggle?.click();
+        await Promise.resolve();
+      });
+
+      expect(host.querySelectorAll('tr[data-milestone-row] [data-milestone-diamond]')).toHaveLength(0);
+      expect(host.querySelectorAll('tr[data-milestone-subrow] [data-milestone-subrow-diamond]')).toHaveLength(1);
+
+      const table = host.querySelector('table');
+      expect(table?.getAttribute('aria-rowcount')).toBe(String(70 + 1 + 3)); // 70 tasks + 1 thead + (1 header + 2 milestone sub-rows)
+      const msSubRows = host.querySelectorAll('tr[data-milestone-subrow]');
+      expect(msSubRows).toHaveLength(2);
+      expect(msSubRows[0]?.getAttribute('aria-rowindex')).toBe('3');
+      expect(msSubRows[1]?.getAttribute('aria-rowindex')).toBe('4');
+
+      const firstTaskRow = host.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-1"]');
+      expect(firstTaskRow?.getAttribute('aria-rowindex')).toBe('5');
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses filterExternalTasks parity for externalUnscheduledTasks so linked rows stay visible and unlinked rows never spawn empty groups', () => {
+    const localSched = makeTask({
+      id: 'ENG-1',
+      uuid: 'u-1',
+      assignee: 'Alice',
+      blocks: ['EXT-L1'],
+      projectId: 'proj-1',
+      projectName: 'Alpha',
+    });
+    const extLinkedUnsched = makeTask({
+      id: 'EXT-L1',
+      uuid: 'u-ext-l1',
+      assignee: 'Bob',
+      blockedBy: ['ENG-1'],
+      isExternal: true,
+      isUnscheduledExternal: true,
+      projectId: 'proj-ext-linked',
+      projectName: 'Linked Ext',
+      due: '',
+      startDate: null,
+    });
+    const extUnlinkedUnsched = makeTask({
+      id: 'EXT-U2',
+      uuid: 'u-ext-u2',
+      assignee: 'Alice',
+      isExternal: true,
+      isUnscheduledExternal: true,
+      projectId: 'proj-ext-unlinked',
+      projectName: 'Unlinked Ext',
+      due: '',
+      startDate: null,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withChartDefaults({
+          tasks: [localSched],
+          unscheduledTasks: [],
+          externalUnscheduledTasks: [extLinkedUnsched, extUnlinkedUnsched],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          filters: makeFilters({ assignee: 'Alice' }),
+          activeScope: { kind: 'project', id: 'proj-1' },
+          rows: [
+            makeRow({ uuid: 'u-1', id: 'ENG-1', assignee: 'Alice', blocks: ['EXT-L1'], projectId: 'proj-1' }),
+            makeRow({
+              uuid: 'u-ext-l1',
+              id: 'EXT-L1',
+              rowKey: 'EXT-L1',
+              assignee: 'Bob',
+              blockedBy: ['ENG-1'],
+              isExternal: true,
+              isUnscheduledExternal: true,
+              isUnscheduled: true,
+              due: '',
+              startDate: null,
+              projectId: 'proj-ext-linked',
+              projectName: 'Linked Ext',
+            }),
+          ],
+        }),
+      ),
+    );
+
+    expect(html).toContain('data-project-group="proj-ext-linked"');
+    expect(html).toContain('data-task-id="EXT-L1"');
+    expect(html).not.toContain('data-project-group="proj-ext-unlinked"');
+  });
+
+  it('shows empty state in initiative/workspace scope when all externalUnscheduledTasks are filtered out', () => {
+    const doneExtUnsched = makeTask({
+      id: 'EXT-DONE',
+      uuid: 'u-ext-done',
+      status: 'Done',
+      statusType: 'completed',
+      isExternal: true,
+      isUnscheduledExternal: true,
+      projectId: 'proj-ext-done',
+      projectName: 'Done Ext',
+      due: '',
+      startDate: null,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withChartDefaults({
+          tasks: [],
+          unscheduledTasks: [],
+          externalUnscheduledTasks: [doneExtUnsched],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          filters: makeFilters({ showCompleted: false }),
+          activeScope: { kind: 'initiative', id: 'init-1' },
+          rows: [],
+        }),
+      ),
+    );
+
+    expect(html).not.toContain('data-project-group="proj-ext-done"');
+    expect(html).toContain('No items to display');
   });
 });

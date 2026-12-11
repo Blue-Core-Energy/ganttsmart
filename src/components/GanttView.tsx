@@ -105,9 +105,9 @@ export default function GanttView({
     activeScope,
     preferredInitiativePath,
     selectScope,
+    expandedRowKeys,
     toggleExpanded,
     rows,
-    unscheduledRows,
     hiddenInto,
     memberProjectIds,
     unloadedProjectIds,
@@ -160,6 +160,7 @@ export default function GanttView({
     setTaskStatus,
     setTaskAssignee,
     setTaskPriority,
+    setTaskMilestone,
     renameTask,
     setProjectStatus,
     setProjectLead,
@@ -600,9 +601,10 @@ export default function GanttView({
           onVisibleColumnsChange={setSelectedColumns}
           activeScope={activeScope}
           rows={rows}
-          unscheduledRows={unscheduledRows}
+          expandedRowKeys={expandedRowKeys}
           hiddenInto={hiddenInto}
           onToggleExpand={toggleExpanded}
+          onSetTaskMilestone={setTaskMilestone}
           onRescheduleRow={rescheduleNode}
           onRescheduleStartRow={rescheduleNodeStart}
           onRescheduleRangeRow={rescheduleNodeRange}

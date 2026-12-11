@@ -395,49 +395,22 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.getByText('Duplicate valve manifold')).toHaveCount(0);
     await expect(page.getByText('Canceled rig build')).toHaveCount(0);
 
-    // Unscheduled section only includes the active unscheduled issue, not the duplicate one
+    // Active unscheduled issue renders inline in the schedule table with blank timeline cell; duplicate is hidden
+    await expect(page.getByTestId('unscheduled-section')).toHaveCount(0);
+    await expect(page.locator('tr[data-task-id="ENG-106"]')).toBeVisible();
     await expect(page.getByText('Unscheduled active task')).toBeVisible();
+    await expect(page.locator('[data-task-bar="ENG-106"]')).toHaveCount(0);
     await expect(page.getByText('Unscheduled duplicate task')).toHaveCount(0);
 
-    // The section sits above the schedule table, keeps its count badge, and still collapses in place
-    const unscheduledSection = page.getByTestId('unscheduled-section');
-    await expect(unscheduledSection).toHaveAttribute('data-export-hide', 'true');
-    const unscheduledToggle = unscheduledSection.getByRole('button', { name: /Unscheduled/ });
-    await expect(unscheduledSection.getByTestId('unscheduled-count')).toHaveText('1');
-
-    // Small unscheduled lists are unaffected and take natural height well below 240px
-    const smallListContainer = page.getByTestId('unscheduled-list-container');
-    const smallHeight = await smallListContainer.evaluate((el) => el.clientHeight);
-    const smallScrollHeight = await smallListContainer.evaluate((el) => el.scrollHeight);
-    expect(smallHeight).toBeLessThan(200);
-    expect(smallScrollHeight).toBeLessThanOrEqual(smallHeight + 1);
-
-    const sectionBox = await unscheduledSection.boundingBox();
-    const headerBox = await page.locator('thead').boundingBox();
-    const firstRowBox = await page.locator('[data-task-bar="ENG-101"]').boundingBox();
-    expect(sectionBox).not.toBeNull();
-    expect(headerBox).not.toBeNull();
-    expect(firstRowBox).not.toBeNull();
-    if (!sectionBox || !headerBox || !firstRowBox) return;
-    expect(sectionBox.y + sectionBox.height).toBeLessThanOrEqual(headerBox.y + 1);
-    expect(headerBox.y).toBeLessThan(firstRowBox.y);
-    await unscheduledToggle.click();
-    await expect(page.getByText('Unscheduled active task')).toHaveCount(0);
-    await expect(unscheduledSection.getByTestId('unscheduled-count')).toHaveText('1');
-    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
-    await unscheduledToggle.click();
-    await expect(page.getByText('Unscheduled active task')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Unscheduled\s*1\s*issue\s*0\s*milestones/ })).toBeVisible();
-
-    // Escape inside an unscheduled due-date picker does not clear header search
+    // Escape inside an inline unscheduled row's due-date picker does not clear header search
     const taskHeader = page.locator('th[data-column-key="task"]');
     const headerSearch = taskHeader.getByRole('searchbox', { name: 'Search tasks…' });
     await headerSearch.fill('ENG-10');
-    const unschedDateTrigger = unscheduledSection.locator('button[aria-label^="Select due date for "]').first();
+    const unschedDateTrigger = page.locator('tr[data-task-id="ENG-106"] button[data-due-cell="ENG-106"]');
     await unschedDateTrigger.click();
-    await expect(page.getByRole('dialog', { name: /Due date for/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Due date for ENG-106' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: /Due date for/ })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Due date for ENG-106' })).toHaveCount(0);
     await expect(headerSearch).toHaveValue('ENG-10');
     await taskHeader.getByRole('button', { name: 'Clear search' }).click();
     await expect(headerSearch).toHaveValue('');
@@ -464,8 +437,11 @@ test.describe('GanttSmart GCP app', () => {
     expect(errors).toEqual([]);
   });
 
-  test('shows only unscheduled items when no scheduled issues exist', async ({ page }) => {
+  test('renders unscheduled items inline with blank timeline grid and schedules in place when no scheduled issues exist', async ({
+    page,
+  }) => {
     const errors = trackErrors(page);
+    let updatedDue: { id: string; dueDate: string } | null = null;
 
     await bootApp(page);
     await mockLinearGraphql(page, {
@@ -473,6 +449,13 @@ test.describe('GanttSmart GCP app', () => {
       handlers: {
         projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
         projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        issueUpdate: ({ variables }) => {
+          updatedDue = {
+            id: typeof variables['id'] === 'string' ? variables['id'] : '',
+            dueDate: typeof variables['dueDate'] === 'string' ? variables['dueDate'] : '',
+          };
+          return { issueUpdate: { success: true } };
+        },
         project: () =>
           gqlProject({
             name: 'Demo Project',
@@ -528,24 +511,38 @@ test.describe('GanttSmart GCP app', () => {
 
     await page.goto('/app');
 
-    await expect(page.getByText('No issues with dates yet')).toBeVisible();
-    await expect(page.getByText('2 issues need a due date', { exact: false })).toBeVisible();
+    // Main schedule table renders immediately without top drawer or "No issues with dates yet" panel
+    await expect(page.locator('#gantt-export-target')).toBeVisible();
+    await expect(page.locator('thead')).toBeVisible();
+    await expect(page.locator('tr[data-milestone-row]')).toHaveCount(1);
+    await expect(page.getByTestId('unscheduled-section')).toHaveCount(0);
+    await expect(page.getByText('No issues with dates yet')).toHaveCount(0);
 
-    // Verify unscheduled issues are rendered in the expanded list with Schedule buttons
-    await expect(page.getByText('Unscheduled backlog task')).toBeVisible();
-    await expect(page.getByText('Unscheduled todo task')).toBeVisible();
-    await expect(page.getByText('ENG-101')).toBeVisible();
-    await expect(page.getByText('ENG-102')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Schedule' })).toHaveCount(2);
+    // Active unscheduled rows render inline with blank timeline cells (duplicate omitted)
+    await expect(page.locator('tr[data-task-id="ENG-101"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="ENG-102"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="ENG-103"]')).toHaveCount(0);
+    await expect(page.locator('[data-task-bar]')).toHaveCount(0);
+    await expect(page.locator('[data-today-cell="true"]').first()).toBeVisible();
 
-    // Schedule table and export target are omitted when no tasks are scheduled
-    await expect(page.locator('#gantt-export-target')).toHaveCount(0);
-    await expect(page.locator('thead')).toHaveCount(0);
+    // Setting Due inline on ENG-101 renders its bar in place immediately
+    const targetIso = isoOffsetDays(4);
+    await page.locator('tr[data-task-id="ENG-101"] button[data-due-cell="ENG-101"]').click();
+    const popover = page.locator('[data-popover="due-date"][data-popover-task="ENG-101"]');
+    await expect(popover).toBeVisible();
+    await expect(popover.locator('[data-day]').first()).toBeVisible();
+    const targetDayBtn = popover.locator(`[data-day="${targetIso}"] button`);
+    if ((await targetDayBtn.count()) === 0) {
+      await popover.getByRole('button', { name: /next month/i }).click();
+    }
+    await targetDayBtn.click();
+    await expect.poll(() => updatedDue).toEqual({ id: 'uuid-1', dueDate: targetIso });
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('keeps schedule table header visible in initial viewport when project has 20+ unscheduled issues', async ({
+  test('renders 20+ unscheduled issues inline in the schedule table with header and scheduled bar visible in initial viewport', async ({
     page,
   }) => {
     const errors = trackErrors(page);
@@ -609,21 +606,10 @@ test.describe('GanttSmart GCP app', () => {
 
     await page.goto('/app');
 
-    // Section exists, is excluded from export, and shows count of 25 issues
-    const unscheduledSection = page.getByTestId('unscheduled-section');
-    await expect(unscheduledSection).toBeVisible();
-    await expect(unscheduledSection).toHaveAttribute('data-export-hide', 'true');
-    await expect(unscheduledSection.getByTestId('unscheduled-count')).toHaveText('25');
+    // Top Unscheduled drawer is gone; all issues render in one unified schedule table
+    await expect(page.getByTestId('unscheduled-section')).toHaveCount(0);
 
-    // The list container height is capped at 240px and scrolls
-    const listContainer = page.getByTestId('unscheduled-list-container');
-    await expect(listContainer).toBeVisible();
-    const listClientHeight = await listContainer.evaluate((el) => el.clientHeight);
-    const listScrollHeight = await listContainer.evaluate((el) => el.scrollHeight);
-    expect(listClientHeight).toBeLessThanOrEqual(240);
-    expect(listScrollHeight).toBeGreaterThan(listClientHeight);
-
-    // Schedule table header remains visible within initial viewport without scrolling
+    // Schedule table header remains visible within initial viewport
     const thead = page.locator('thead');
     await expect(thead).toBeVisible();
     const theadBox = await thead.boundingBox();
@@ -634,7 +620,7 @@ test.describe('GanttSmart GCP app', () => {
     expect(theadBox.y).toBeGreaterThan(0);
     expect(theadBox.y + theadBox.height).toBeLessThan(viewport.height);
 
-    // Scheduled task bar is also visible in initial viewport
+    // Scheduled task bar is visible at the top without scrolling, and unscheduled rows follow inline without bars
     const taskBar = page.locator('[data-task-bar="ENG-101"]');
     await expect(taskBar).toBeVisible();
     const taskBarBox = await taskBar.boundingBox();
@@ -642,12 +628,9 @@ test.describe('GanttSmart GCP app', () => {
     if (!taskBarBox) return;
     expect(taskBarBox.y + taskBarBox.height).toBeLessThan(viewport.height);
 
-    // Collapsing toggle hides the list and expands back
-    const unscheduledToggle = unscheduledSection.getByRole('button', { name: /Unscheduled/ });
-    await unscheduledToggle.click();
-    await expect(listContainer).toHaveCount(0);
-    await unscheduledToggle.click();
-    await expect(page.getByTestId('unscheduled-list-container')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="ENG-201"]')).toBeVisible();
+    await expect(page.locator('[data-task-bar="ENG-201"]')).toHaveCount(0);
+    await expect(page.locator('tbody tr[data-task-id]')).toHaveCount(26);
 
     expect(errors).toEqual([]);
   });

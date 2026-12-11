@@ -677,4 +677,52 @@ describe('DependencyArrows component', () => {
     });
     expect(queued).toHaveLength(2);
   });
+
+  it('renders kind="milestone" arrows with dotted --color-milestone stroke, open amber ring terminus, and zero hit-targets', async () => {
+    const barA = setupTaskBar('A', { left: 0, right: 100, top: 100, bottom: 124 });
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 100, bottom: 124 }),
+      makeBar('ms:ms-1', { left: 300, right: 314, top: 53, bottom: 67 }),
+    ];
+
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'milestone',
+        sourceId: 'A',
+        targetId: 'ms:ms-1',
+        members: [{ sourceId: 'A', targetId: 'ms:ms-1' }],
+        crossProject: false,
+      },
+    ];
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
+    });
+
+    const stem = container?.querySelector('path[data-arrow-kind="milestone"][data-arrow-source="A"]');
+    expect(stem).not.toBeNull();
+    expect(stem?.getAttribute('stroke')).toBe('var(--color-milestone)');
+    expect(stem?.getAttribute('stroke-dasharray')).toBe('3 3');
+    expect(stem?.getAttribute('stroke-width')).toBe('1.25');
+
+    const ring = container?.querySelector('circle[data-milestone-arrow-terminus="A->ms:ms-1"]');
+    expect(ring).not.toBeNull();
+    expect(ring?.getAttribute('fill')).toBe('var(--color-bg-primary)');
+    expect(ring?.getAttribute('stroke')).toBe('var(--color-milestone)');
+
+    expect(container?.querySelector('[data-arrow-hit-target="A->ms:ms-1"]')).toBeNull();
+    expect(container?.querySelector('[data-arrow-head="A->ms:ms-1"]')).toBeNull();
+
+    // Hovering source bar highlights milestone arrow in foreground group
+    await act(async () => {
+      await Promise.resolve();
+      barA.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const fgStem = container?.querySelector('path[data-arrow-kind="milestone"][data-arrow-source="A"]');
+    expect(fgStem?.getAttribute('data-highlighted')).toBe('true');
+    expect(fgStem?.getAttribute('stroke-width')).toBe('1.75');
+  });
 });

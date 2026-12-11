@@ -208,11 +208,13 @@ describe('workspaceTree', () => {
         filters: defaultFilters,
       });
 
-      expect(res.rows.map((r) => [r.kind, r.title, r.startDate, r.due, r.isStartImplicit, r.isDueImplicit])).toEqual([
-        ['initiative', 'Operations Software', '2026-03-01', '2026-12-31', true, true],
-        ['project', 'Shared Core', '2026-03-01', '2026-12-31', undefined, undefined],
+      expect(
+        res.rows.map((r) => [r.kind, r.title, r.startDate, r.due, r.isStartImplicit, r.isDueImplicit, r.isUnscheduled]),
+      ).toEqual([
+        ['initiative', 'Operations Software', '2026-03-01', '2026-12-31', true, true, undefined],
+        ['initiative', 'Undated Sub-init', null, '', undefined, undefined, true],
+        ['project', 'Shared Core', '2026-03-01', '2026-12-31', undefined, undefined, undefined],
       ]);
-      expect(res.unscheduledRows.map((r) => r.title)).toEqual(['Undated Sub-init']);
       // Loaded issue inside collapsed sub-initiative rolls up to the sub-initiative bar
       expect(res.hiddenInto.get('OPS-1')).toBe('init:init-ops');
       expect(res.unloadedProjectIds).toEqual(['proj-shared']);
@@ -239,6 +241,7 @@ describe('workspaceTree', () => {
         ['init:init-ops/proj:proj-ops', 1],
         ['init:init-ops/proj:proj-shared', 1],
         ['init:init-ops/proj:proj-shared/CORE-1', 2],
+        ['init:init-empty', 0],
         ['proj:proj-shared', 0],
         ['proj:proj-shared/CORE-1', 1],
       ]);
@@ -403,21 +406,31 @@ describe('workspaceTree', () => {
         filters: defaultFilters,
       });
 
-      expect(res.unscheduledRows.map((r) => r.rowKey)).toContain('proj:proj-undated');
+      const undatedProjRow = res.rows.find((r) => r.rowKey === 'proj:proj-undated');
+      expect(undatedProjRow?.isUnscheduled).toBe(true);
+      expect(undatedProjRow?.due).toBe('');
       expect(res.rows.map((r) => r.id)).toContain('UND-1');
       expect(res.rows.map((r) => r.id)).not.toContain('UND-2');
       expect(res.hiddenInto.get('UND-2')).toBe('proj:proj-undated/UND-1');
     });
 
-    it('emits undated issues of loaded projects into unscheduledRows in initiative scope (deduplicated)', () => {
-      const sched = makeTask({ id: 'OPS-1', uuid: 'u-ops-1', title: 'Scheduled', projectId: 'proj-ops' });
+    it('emits undated issues inline inside loaded projects in initiative scope (deduplicated) and copies milestoneId', () => {
+      const sched = makeTask({
+        id: 'OPS-1',
+        uuid: 'u-ops-1',
+        title: 'Scheduled',
+        projectId: 'proj-ops',
+        milestoneId: 'ms-1',
+      });
       const unsched = makeTask({
         id: 'OPS-2',
         uuid: 'u-ops-2',
         title: 'Undated Task',
-        due: '',
+        due: '2026-01-01',
         startDate: null,
+        isUnscheduled: true,
         projectId: 'proj-ops',
+        milestoneId: 'ms-2',
       });
       const tasksByProjectId = new Map([['proj-ops', makeLoaded([sched], [unsched])]]);
 
@@ -431,11 +444,16 @@ describe('workspaceTree', () => {
         filters: defaultFilters,
       });
 
-      expect(res.unscheduledRows.map((r) => r.id)).toContain('OPS-2');
-      expect(res.unscheduledRows.filter((r) => r.uuid === 'u-ops-2')).toHaveLength(1);
+      const ops1 = res.rows.find((r) => r.id === 'OPS-1');
+      const ops2 = res.rows.find((r) => r.id === 'OPS-2');
+      expect(ops1?.milestoneId).toBe('ms-1');
+      expect(ops2?.isUnscheduled).toBe(true);
+      expect(ops2?.due).toBe('');
+      expect(ops2?.milestoneId).toBe('ms-2');
+      expect(res.rows.filter((r) => r.uuid === 'u-ops-2')).toHaveLength(1);
     });
 
-    it('sets isAutoExpanded under active filters for scheduled matches only, keeping collapsed/unloaded and unscheduled-only rows unlocked', () => {
+    it('sets isAutoExpanded under active filters for matching descendants (including inline unscheduled issues), keeping collapsed/unloaded rows unlocked', () => {
       const parentIssue = makeTask({
         id: 'OPS-10',
         uuid: 'u-ops-10',
@@ -456,6 +474,7 @@ describe('workspaceTree', () => {
         title: 'Valve spare parts',
         due: '',
         startDate: null,
+        isUnscheduled: true,
         projectId: 'proj-shared',
       });
 
@@ -495,6 +514,7 @@ describe('workspaceTree', () => {
         title: 'Valve gasket',
         due: '',
         startDate: null,
+        isUnscheduled: true,
         projectId: 'proj-dated-unsched-issue',
       });
 
@@ -546,39 +566,17 @@ describe('workspaceTree', () => {
       expect(byKey.get('proj:proj-unloaded-valve')?.isExpanded).toBe(false);
       expect(byKey.get('proj:proj-unloaded-valve')?.isAutoExpanded).toBe(false);
 
-      // Scheduled project matching ONLY via an unscheduled issue stays collapsed and unlocked
-      expect(byKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isExpanded).toBe(false);
-      expect(byKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isAutoExpanded).toBe(false);
-      expect(unexpandedRes.unscheduledRows.map((r) => r.id)).toContain('DATED-U1');
+      // Project with a matching inline unscheduled issue auto-expands to reveal DATED-U1
+      expect(byKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isExpanded).toBe(true);
+      expect(byKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isAutoExpanded).toBe(true);
+      expect(
+        byKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue/DATED-U1')?.isUnscheduled,
+      ).toBe(true);
 
-      // Unexpanded initiative matching ONLY via an unscheduled project/issue stays collapsed and unlocked,
-      // yet still surfaces the matched unscheduled issue in unscheduledRows!
-      expect(byKey.get('init:init-unsched-only')?.isExpanded).toBe(false);
-      expect(byKey.get('init:init-unsched-only')?.isAutoExpanded).toBe(false);
-      expect(unexpandedRes.unscheduledRows.map((r) => r.id)).toContain('CORE-99');
-
-      // When user explicitly expands the unscheduled-only initiative & project (and dated-proj), all stay open and unlocked
-      const userExpandedRes = buildWorkspaceTreeRows({
-        activeScope: { kind: 'initiative', id: 'init-root' },
-        initiativesById: extInits,
-        projectsById: extProjs,
-        tasksByProjectId,
-        expandedRowKeys: new Set([
-          'init:init-unsched-only',
-          'init:init-unsched-only/proj:proj-unsched-only',
-          'init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue',
-        ]),
-        customOrder: [],
-        filters: { ...defaultFilters, search: 'valve' },
-      });
-      const userByKey = new Map(userExpandedRes.rows.map((r) => [r.rowKey, r]));
-      expect(userByKey.get('init:init-unsched-only')?.isExpanded).toBe(true);
-      expect(userByKey.get('init:init-unsched-only')?.isAutoExpanded).toBe(false);
-      expect(userByKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isExpanded).toBe(true);
-      expect(userByKey.get('init:init-sched-proj-unsched-issue/proj:proj-dated-unsched-issue')?.isAutoExpanded).toBe(
-        false,
-      );
-      expect(userExpandedRes.unscheduledRows.map((r) => r.id)).toContain('CORE-99');
+      // Unscheduled project with a matching inline unscheduled issue auto-expands to reveal CORE-99
+      expect(byKey.get('init:init-unsched-only')?.isExpanded).toBe(true);
+      expect(byKey.get('init:init-unsched-only')?.isAutoExpanded).toBe(true);
+      expect(byKey.get('init:init-unsched-only/proj:proj-unsched-only/CORE-99')?.isUnscheduled).toBe(true);
 
       // Single-project scope also marks parent issue isAutoExpanded when filtering
       const singleProjRes = buildWorkspaceTreeRows({
@@ -593,7 +591,7 @@ describe('workspaceTree', () => {
       expect(singleProjRes.rows.find((r) => r.id === 'OPS-10')?.isAutoExpanded).toBe(true);
       expect(singleProjRes.rows.find((r) => r.id === 'OPS-11')?.isAutoExpanded).toBe(false);
 
-      // Collapsed scheduled initiative matching only via an unscheduled child project maps loaded sibling tasks in hiddenInto
+      // Collapsed initiative with an unscheduled child project matching only on name maps loaded sibling tasks in hiddenInto
       const mixedInit = makeInit({ id: 'init-mixed', name: 'Mixed', targetDate: '2027-06-01' });
       const mixedInits = new Map(extInits);
       mixedInits.set('init-mixed', mixedInit);
@@ -606,7 +604,7 @@ describe('workspaceTree', () => {
       });
       const mixedUnschedProj = makeProject({
         id: 'proj-mixed-unsched',
-        name: 'Mixed Unscheduled',
+        name: 'Valve Unscheduled Project',
         initiativeIds: ['init-mixed'],
       });
       const mixedProjs = new Map(extProjs);
@@ -621,23 +619,6 @@ describe('workspaceTree', () => {
         externalProjects: [],
         fetchedAt: 1,
       });
-      mixedTasks.set('proj-mixed-unsched', {
-        tasks: [],
-        unscheduledTasks: [
-          makeTask({
-            id: 'MIX-U1',
-            uuid: 'u-mix-u1',
-            title: 'Valve unscheduled',
-            due: '',
-            startDate: null,
-            projectId: 'proj-mixed-unsched',
-          }),
-        ],
-        externalTasks: [],
-        externalUnscheduledTasks: [],
-        externalProjects: [],
-        fetchedAt: 1,
-      });
       const mixedRes = buildWorkspaceTreeRows({
         activeScope: { kind: 'workspace', id: '' },
         initiativesById: mixedInits,
@@ -647,8 +628,8 @@ describe('workspaceTree', () => {
         customOrder: [],
         filters: { ...defaultFilters, search: 'valve' },
       });
-      expect(mixedRes.rows.find((r) => r.rowKey === 'init:init-mixed')?.isExpanded).toBe(false);
-      expect(mixedRes.hiddenInto.get('MIX-1')).toBe('init:init-mixed');
+      expect(mixedRes.rows.find((r) => r.rowKey === 'init:init-mixed')?.isExpanded).toBe(true);
+      expect(mixedRes.rows.some((r) => r.rowKey === 'init:init-mixed/proj:proj-mixed-unsched')).toBe(true);
     });
 
     it('clears hiddenInto for visible issues in multi-parent hierarchies and keeps collapsed parent issue stand-in using rowKey/pId', () => {

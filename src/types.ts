@@ -121,7 +121,7 @@ export interface ProjectNode {
   completedAt?: string;
 }
 
-type RowKind = 'initiative' | 'project' | 'issue';
+type RowKind = 'initiative' | 'project' | 'issue' | 'milestone';
 
 export interface GanttRowItem {
   /** Path-qualified UI key so shared projects under two sub-initiatives never collide */
@@ -140,6 +140,9 @@ export interface GanttRowItem {
   /** True when a project/initiative has no targetDate and `due` falls back to `startDate` solely to anchor its bar */
   isDuePlaceholder?: boolean;
   isUnscheduled?: boolean;
+  milestoneId?: string | null;
+  isMilestoneDerived?: boolean;
+  derivedIssueCount?: number;
   status: string;
   statusType: string;
   statusId?: string;

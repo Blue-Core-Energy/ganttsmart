@@ -34,15 +34,6 @@ export interface BuildProjectGroupsOptions {
   today?: Date;
 }
 
-export interface BuildUnscheduledProjectGroupsOptions {
-  primaryProject: PrimaryProjectInput;
-  unscheduledTasks: Task[];
-  unscheduledMilestones: Milestone[];
-  externalProjects?: ProjectSummary[];
-  tasks?: Task[];
-  today?: Date;
-}
-
 export function projectBarId(projectId: string): string {
   return `project-group:${projectId}`;
 }
@@ -122,16 +113,61 @@ export function buildProjectGroups({
   externalProjects = [],
   today,
 }: BuildProjectGroupsOptions): ProjectGroup[] {
-  if (tasks.length === 0) return [];
+  const hasExternalUnscheduled = unscheduledTasks.some((t) => t.isExternal);
+  if (tasks.length === 0 && !hasExternalUnscheduled) return [];
 
   const tasksByProject = groupTasksByProject(tasks, primaryProject.id);
   const unscheduledByProject = groupTasksByProject(unscheduledTasks, primaryProject.id);
   const externalProjectsById = new Map(externalProjects.map((p) => [p.id, p]));
 
-  const primaryGroupTasks = tasksByProject.get(primaryProject.id);
-  const groups: ProjectGroup[] = [];
+  const primaryGroupTasks = tasksByProject.get(primaryProject.id) ?? [];
+  const primaryGroupUnscheduled = unscheduledByProject.get(primaryProject.id) ?? [];
 
-  if (primaryGroupTasks && primaryGroupTasks.length > 0) {
+  const externalProjectIds = new Set<string>();
+  for (const id of tasksByProject.keys()) {
+    if (id !== primaryProject.id) externalProjectIds.add(id);
+  }
+  for (const id of unscheduledByProject.keys()) {
+    if (id !== primaryProject.id) externalProjectIds.add(id);
+  }
+
+  const externalGroups: ProjectGroup[] = [];
+  for (const id of externalProjectIds) {
+    const groupTasks = tasksByProject.get(id) ?? [];
+    const extMeta = externalProjectsById.get(id);
+    const groupUnscheduledTasks = unscheduledByProject.get(id) ?? [];
+    if (groupTasks.length === 0 && groupUnscheduledTasks.length === 0) continue;
+    const startDate = extMeta?.startDate ?? null;
+    const targetDate = extMeta?.targetDate ?? null;
+    const classified = classifyMilestones(
+      compact({
+        milestones: extMeta?.milestones ?? [],
+        tasks: groupTasks,
+        unscheduledTasks: groupUnscheduledTasks,
+        projectTargetDate: targetDate,
+        today,
+      }),
+    );
+    const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, groupTasks, classified.scheduled);
+    externalGroups.push({
+      id,
+      name: resolveExternalName(extMeta, groupTasks, groupUnscheduledTasks),
+      isPrimary: false,
+      startDate,
+      targetDate,
+      summaryStart,
+      summaryEnd,
+      tasks: groupTasks,
+      unscheduledTasks: groupUnscheduledTasks,
+      scheduledMilestones: classified.scheduled,
+      unscheduledMilestones: classified.unscheduled,
+    });
+  }
+
+  externalGroups.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+
+  const groups: ProjectGroup[] = [];
+  if (primaryGroupTasks.length > 0 || (externalGroups.length > 0 && primaryGroupUnscheduled.length > 0)) {
     const startDate = primaryProject.startDate ?? null;
     const targetDate = primaryProject.targetDate ?? null;
     const { summaryStart, summaryEnd } = computeSummarySpan(
@@ -149,126 +185,11 @@ export function buildProjectGroups({
       summaryStart,
       summaryEnd,
       tasks: primaryGroupTasks,
-      unscheduledTasks: unscheduledByProject.get(primaryProject.id) ?? [],
+      unscheduledTasks: primaryGroupUnscheduled,
       scheduledMilestones,
       unscheduledMilestones,
     });
   }
-
-  const externalGroups: ProjectGroup[] = [];
-  for (const [id, groupTasks] of tasksByProject) {
-    if (id === primaryProject.id) continue;
-    const extMeta = externalProjectsById.get(id);
-    const groupUnscheduledTasks = unscheduledByProject.get(id) ?? [];
-    const startDate = extMeta?.startDate ?? null;
-    const targetDate = extMeta?.targetDate ?? null;
-    const classified = classifyMilestones(
-      compact({
-        milestones: extMeta?.milestones ?? [],
-        tasks: groupTasks,
-        unscheduledTasks: groupUnscheduledTasks,
-        projectTargetDate: targetDate,
-        today,
-      }),
-    );
-    const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, groupTasks, classified.scheduled);
-    externalGroups.push({
-      id,
-      name: resolveExternalName(extMeta, groupTasks, groupUnscheduledTasks),
-      isPrimary: false,
-      startDate,
-      targetDate,
-      summaryStart,
-      summaryEnd,
-      tasks: groupTasks,
-      unscheduledTasks: groupUnscheduledTasks,
-      scheduledMilestones: classified.scheduled,
-      unscheduledMilestones: classified.unscheduled,
-    });
-  }
-
-  externalGroups.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-
-  return [...groups, ...externalGroups];
-}
-
-export function buildUnscheduledProjectGroups({
-  primaryProject,
-  unscheduledTasks,
-  unscheduledMilestones,
-  externalProjects = [],
-  tasks = [],
-  today,
-}: BuildUnscheduledProjectGroupsOptions): ProjectGroup[] {
-  const tasksByProject = groupTasksByProject(tasks, primaryProject.id);
-  const unscheduledByProject = groupTasksByProject(unscheduledTasks, primaryProject.id);
-  const externalProjectsById = new Map(externalProjects.map((p) => [p.id, p]));
-
-  const groups: ProjectGroup[] = [];
-  const primaryUnscheduled = unscheduledByProject.get(primaryProject.id) ?? [];
-  if (primaryUnscheduled.length > 0 || unscheduledMilestones.length > 0) {
-    const startDate = primaryProject.startDate ?? null;
-    const targetDate = primaryProject.targetDate ?? null;
-    const primaryTasks = tasksByProject.get(primaryProject.id) ?? [];
-    const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, primaryTasks, []);
-    groups.push({
-      id: primaryProject.id,
-      name: primaryProject.name,
-      isPrimary: true,
-      startDate,
-      targetDate,
-      summaryStart,
-      summaryEnd,
-      tasks: primaryTasks,
-      unscheduledTasks: primaryUnscheduled,
-      scheduledMilestones: [],
-      unscheduledMilestones,
-    });
-  }
-
-  const candidateExternalIds = new Set<string>();
-  for (const id of unscheduledByProject.keys()) {
-    if (id !== primaryProject.id) candidateExternalIds.add(id);
-  }
-  for (const ext of externalProjects) {
-    if (ext.id !== primaryProject.id) candidateExternalIds.add(ext.id);
-  }
-
-  const externalGroups: ProjectGroup[] = [];
-  for (const id of candidateExternalIds) {
-    const extMeta = externalProjectsById.get(id);
-    const groupTasks = tasksByProject.get(id) ?? [];
-    const groupUnscheduledTasks = unscheduledByProject.get(id) ?? [];
-    const startDate = extMeta?.startDate ?? null;
-    const targetDate = extMeta?.targetDate ?? null;
-    const classified = classifyMilestones(
-      compact({
-        milestones: extMeta?.milestones ?? [],
-        tasks: groupTasks,
-        unscheduledTasks: groupUnscheduledTasks,
-        projectTargetDate: targetDate,
-        today,
-      }),
-    );
-    if (groupUnscheduledTasks.length === 0 && classified.unscheduled.length === 0) continue;
-
-    const { summaryStart, summaryEnd } = computeSummarySpan(startDate, targetDate, groupTasks, classified.scheduled);
-    externalGroups.push({
-      id,
-      name: resolveExternalName(extMeta, groupTasks, groupUnscheduledTasks),
-      isPrimary: false,
-      startDate,
-      targetDate,
-      summaryStart,
-      summaryEnd,
-      tasks: groupTasks,
-      unscheduledTasks: groupUnscheduledTasks,
-      scheduledMilestones: classified.scheduled,
-      unscheduledMilestones: classified.unscheduled,
-    });
-  }
-
-  externalGroups.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   return [...groups, ...externalGroups];
 }

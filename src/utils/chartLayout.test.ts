@@ -307,4 +307,109 @@ describe('buildChartLayout', () => {
     expect(inlineMsObs).toHaveLength(1);
     expect(inlineMsObs[0]?.top).toBe(50 + (ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2);
   });
+
+  it('emits unscheduled rowSlots without bars/obstacles and expands milestone sub-rows in Project scope', () => {
+    const sched = makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-05-03', due: '2026-05-08' });
+    const unsched = makeRow({
+      rowKey: 'ENG-2',
+      kind: 'issue',
+      id: 'ENG-2',
+      uuid: 'u-2',
+      startDate: null,
+      due: '',
+      isUnscheduled: true,
+    });
+    const scheduledMs = classifyMilestones({
+      milestones: [makeMilestone({ id: 'ms-1', name: 'Beta', targetDate: '2026-05-20' })],
+      tasks: [sched],
+      today,
+    }).scheduled;
+    const unscheduledMs = [makeMilestone({ id: 'ms-2', name: 'Future', targetDate: null })];
+
+    const collapsed = buildChartLayout({
+      rows: [makeIssueRow(sched), unsched],
+      projectGroups: [],
+      scheduledMilestones: scheduledMs,
+      unscheduledMilestones: unscheduledMs,
+      milestonesExpanded: false,
+      collapsed: new Set(),
+      scope: projectScope,
+      geometry,
+      today,
+      headerHeight,
+    });
+    expect(collapsed.rowSlots.map((s) => [s.kind, s.rowKey])).toEqual([
+      ['milestone-header', '__milestone-row__'],
+      ['row', 'ENG-1'],
+      ['row', 'ENG-2'],
+    ]);
+    expect(collapsed.bars.map((b) => b.id)).toEqual(['ENG-1']);
+    expect(collapsed.obstacles.map((o) => o.ownerId)).toEqual(['ENG-1']);
+
+    const expanded = buildChartLayout({
+      rows: [makeIssueRow(sched), unsched],
+      projectGroups: [],
+      scheduledMilestones: scheduledMs,
+      unscheduledMilestones: unscheduledMs,
+      milestonesExpanded: true,
+      collapsed: new Set(),
+      scope: projectScope,
+      geometry,
+      today,
+      headerHeight,
+    });
+    expect(expanded.rowSlots.map((s) => [s.kind, s.rowKey])).toEqual([
+      ['milestone-header', '__milestone-row__'],
+      ['row', 'ms:ms-1'],
+      ['row', 'ms:ms-2'],
+      ['row', 'ENG-1'],
+      ['row', 'ENG-2'],
+    ]);
+    expect(expanded.bars.map((b) => ({ id: b.id, connectable: b.connectable }))).toEqual([
+      { id: 'ms:ms-1', connectable: false },
+      { id: 'ENG-1', connectable: true },
+    ]);
+    expect(expanded.contentHeight).toBe(headerHeight + MILESTONE_ROW_HEIGHT + 4 * ROW_HEIGHT);
+  });
+
+  it('includes external unscheduled tasks in initiative/workspace project-group slots', () => {
+    const extUnsched = makeTask({
+      id: 'EXT-U1',
+      uuid: 'u-ext-u1',
+      isExternal: true,
+      isUnscheduledExternal: true,
+      projectId: 'proj-ext',
+      projectName: 'External',
+      due: '',
+      startDate: null,
+    });
+    const layout = buildChartLayout({
+      rows: [],
+      projectGroups: [
+        {
+          id: 'proj-ext',
+          name: 'External',
+          isPrimary: false,
+          startDate: null,
+          targetDate: null,
+          summaryStart: null,
+          summaryEnd: null,
+          tasks: [],
+          unscheduledTasks: [extUnsched],
+          scheduledMilestones: [],
+          unscheduledMilestones: [],
+        },
+      ],
+      collapsed: new Set(),
+      scope: { kind: 'initiative', id: 'init-1' },
+      geometry,
+      today,
+      headerHeight: 50,
+    });
+    expect(layout.rowSlots.map((s) => [s.kind, s.rowKey])).toEqual([
+      ['project-group', projectBarId('proj-ext')],
+      ['row', 'EXT-U1'],
+    ]);
+    expect(layout.bars).toEqual([]);
+  });
 });

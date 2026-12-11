@@ -1,4 +1,4 @@
-import type { ActiveScope, GanttRowItem, Task } from '@/types';
+import type { ActiveScope, GanttRowItem, Milestone, Task } from '@/types';
 import { estimateNarrowBarLabelWidth, resolveBarDrag } from './barDrag';
 import { compact } from './compact';
 import type { BarRect, ObstacleRect } from './dependencyArrows';
@@ -23,6 +23,9 @@ export type ChartRowSlot =
       height: number;
       milestones: PositionedMilestone[];
       lanes: ReadonlyMap<string, 0 | 1>;
+      isExpanded: boolean;
+      milestoneCount: number;
+      scheduledCount: number;
     }
   | {
       kind: 'project-group';
@@ -54,6 +57,8 @@ export interface BuildChartLayoutInput {
   rows: readonly GanttRowItem[];
   projectGroups: readonly ProjectGroup[];
   scheduledMilestones?: readonly ClassifiedMilestone[];
+  unscheduledMilestones?: readonly Milestone[];
+  milestonesExpanded?: boolean;
   collapsed: ReadonlySet<string>;
   scope: ActiveScope | undefined;
   geometry: TimelineGeometry;
@@ -61,6 +66,44 @@ export interface BuildChartLayoutInput {
   headerHeight?: number;
   knownTasks?: readonly Task[];
   hasScheduledContent?: boolean;
+}
+
+function milestoneToRow(m: ClassifiedMilestone | Milestone): GanttRowItem {
+  const effectiveDate = 'effectiveTargetDate' in m ? (m.effectiveTargetDate ?? '') : (m.targetDate ?? '');
+  const isDerived = Boolean(m.isTargetImplicit);
+  return compact({
+    rowKey: `ms:${m.id}`,
+    kind: 'milestone' as const,
+    id: 'MS',
+    uuid: m.id,
+    title: m.name,
+    description: m.description ?? '',
+    startDate: null,
+    due: effectiveDate,
+    ...(isDerived ? { isDueImplicit: true, isMilestoneDerived: true } : {}),
+    ...(!effectiveDate ? { isUnscheduled: true } : {}),
+    ...(m.derivedIssueCount !== undefined ? { derivedIssueCount: m.derivedIssueCount } : {}),
+    status: '',
+    statusType: '',
+    priorityVal: 0,
+    priority: 'None',
+    assignee: '',
+    assigneeId: null,
+    url: '',
+    depth: 1,
+    childCount: 0,
+    isExpandable: false,
+    isExpanded: false,
+    teamId: '',
+    projectId: null,
+    projectName: null,
+    milestoneId: m.id,
+    blocks: [],
+    blockedBy: [],
+    progress: 0,
+    totalChildren: 0,
+    completedChildren: 0,
+  });
 }
 
 /**
@@ -73,6 +116,8 @@ export function buildChartLayout({
   rows,
   projectGroups,
   scheduledMilestones = [],
+  unscheduledMilestones = [],
+  milestonesExpanded = false,
   collapsed,
   scope,
   geometry,
@@ -86,7 +131,11 @@ export function buildChartLayout({
   const hasContent =
     hasScheduledContent ??
     (rows.length > 0 ||
-      (!isProjectScope && projectGroups.some((g) => !g.isPrimary && g.tasks.some((t) => t.isExternal))));
+      (isProjectScope && !isGroupedByProject && (scheduledMilestones.length > 0 || unscheduledMilestones.length > 0)) ||
+      (!isProjectScope &&
+        projectGroups.some(
+          (g) => !g.isPrimary && (g.tasks.some((t) => t.isExternal) || g.unscheduledTasks.some((t) => t.isExternal)),
+        )));
 
   if (!hasContent) {
     return { rowSlots: [], bars: [], obstacles: [], contentHeight: 0 };
@@ -150,7 +199,7 @@ export function buildChartLayout({
     const cy = rowTop + ROW_HEIGHT / 2;
     const barId = row.kind === 'issue' ? row.id : row.rowKey;
 
-    if (row.due) {
+    if (row.due && !row.isUnscheduled) {
       const resolved = resolveBarDrag({ row, geometry, today, mode: 'none' });
       const left = geometry.fixedColsWidth + resolved.left;
       const right = geometry.fixedColsWidth + resolved.visualRight;
@@ -268,18 +317,26 @@ export function buildChartLayout({
       addRowSlot(row);
     }
     for (const group of projectGroups) {
-      if (group.isPrimary || !group.tasks.some((t) => t.isExternal)) continue;
+      const hasExtScheduled = group.tasks.some((t) => t.isExternal);
+      const hasExtUnscheduled = group.unscheduledTasks.some((t) => t.isExternal);
+      if (group.isPrimary || (!hasExtScheduled && !hasExtUnscheduled)) continue;
       addProjectGroupSlot(group);
       if (!collapsed.has(group.id)) {
         for (const t of group.tasks) {
           if (!t.isExternal) continue;
           addRowSlot(taskToRow(t, t.id, 0, 0, false, false));
         }
+        for (const t of group.unscheduledTasks) {
+          if (!t.isExternal) continue;
+          addRowSlot(taskToRow(t, t.id, 0, 0, false, true));
+        }
       }
     }
   } else if (!isGroupedByProject) {
-    const inRange = milestonesInRange(scheduledMilestones);
-    const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
+    const inRange = milestonesExpanded ? [] : milestonesInRange(scheduledMilestones);
+    const lanes = milestonesExpanded
+      ? new Map()
+      : assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
     rowSlots.push({
       kind: 'milestone-header',
       rowKey: '__milestone-row__',
@@ -287,8 +344,43 @@ export function buildChartLayout({
       height: MILESTONE_ROW_HEIGHT,
       milestones: inRange,
       lanes,
+      isExpanded: milestonesExpanded,
+      milestoneCount: scheduledMilestones.length + unscheduledMilestones.length,
+      scheduledCount: scheduledMilestones.length,
     });
     y += MILESTONE_ROW_HEIGHT;
+    if (milestonesExpanded) {
+      for (const m of [...scheduledMilestones, ...unscheduledMilestones]) {
+        const rowTop = y;
+        const msRow = milestoneToRow(m);
+        const effectiveDate = 'effectiveTargetDate' in m ? m.effectiveTargetDate : m.targetDate;
+        if (effectiveDate) {
+          const dayOffset = geometry.dayOffsetForDate(effectiveDate);
+          if (geometry.isDayOffsetInRange(dayOffset)) {
+            const msX = geometry.fixedColsWidth + geometry.xForDay(dayOffset) + geometry.dayWidth / 2;
+            const msCy = rowTop + ROW_HEIGHT / 2;
+            bars.push({
+              rowKey: msRow.rowKey,
+              id: msRow.rowKey,
+              left: msX - 7,
+              right: msX + 7,
+              top: msCy - 7,
+              bottom: msCy + 7,
+              centerY: msCy,
+              connectable: false,
+            });
+          }
+        }
+        rowSlots.push({
+          kind: 'row',
+          rowKey: msRow.rowKey,
+          top: rowTop,
+          height: ROW_HEIGHT,
+          row: msRow,
+        });
+        y += ROW_HEIGHT;
+      }
+    }
     for (const row of rows) {
       addRowSlot(row);
     }
@@ -296,7 +388,10 @@ export function buildChartLayout({
     for (const group of projectGroups) {
       addProjectGroupSlot(group);
       if (!collapsed.has(group.id)) {
-        const groupTaskUuids = new Set(group.tasks.map((t) => t.uuid));
+        const groupTaskUuids = new Set([
+          ...group.tasks.map((t) => t.uuid),
+          ...group.unscheduledTasks.map((t) => t.uuid),
+        ]);
         for (const row of rows) {
           if (!groupTaskUuids.has(row.uuid)) continue;
           addRowSlot(row);

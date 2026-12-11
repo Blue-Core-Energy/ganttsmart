@@ -3,12 +3,14 @@ import { compact } from '@/utils/compact';
 import {
   buildArrowGeometry,
   buildBarRectIndex,
+  buildMilestoneArrowStem,
   formatArrowTooltip,
   resolveBarPair,
   routeDependencyArrows,
   type BarRect,
   type DependencyArrowEdge,
   type DependencyEdge,
+  type DependencyEdgeKind,
   type ObstacleRect,
   type RoutedDependencyArrow,
 } from '@/utils/dependencyArrows';
@@ -57,6 +59,7 @@ interface Props {
 }
 
 interface Arrow extends DependencyArrowEdge {
+  kind: DependencyEdgeKind;
   violated: boolean;
   conflictCount: number;
   crossProject: boolean;
@@ -80,6 +83,53 @@ function ArrowPathItem({
   onSelectArrow,
   onRemoveArrow,
 }: ArrowPathProps) {
+  if (a.kind === 'milestone') {
+    const msColor = 'var(--color-milestone)';
+    const msWidth = isHighlighted ? 1.75 : 1.25;
+    const msStemPath = buildMilestoneArrowStem(a.path, a.toX);
+    const ringCx = Math.round((a.toX - 2.5) * 10) / 10;
+    const ringCy = Math.round(a.toY * 10) / 10;
+
+    return (
+      <g className="pointer-events-none">
+        {a.hasObstacleCrossing && (
+          <path
+            d={msStemPath}
+            fill="none"
+            stroke="var(--color-bg-primary)"
+            strokeWidth={msWidth + 3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            data-arrow-halo="true"
+            className="pointer-events-none"
+          />
+        )}
+        <path
+          d={msStemPath}
+          fill="none"
+          stroke={msColor}
+          strokeWidth={msWidth}
+          strokeDasharray="3 3"
+          data-arrow-kind="milestone"
+          data-arrow-source={a.sourceId}
+          data-arrow-target={a.targetId}
+          data-highlighted={isHighlighted ? 'true' : undefined}
+          className="pointer-events-none transition-[stroke-width] duration-150"
+        />
+        <circle
+          cx={ringCx}
+          cy={ringCy}
+          r={2.5}
+          fill="var(--color-bg-primary)"
+          stroke={msColor}
+          strokeWidth={msWidth}
+          data-milestone-arrow-terminus={`${a.sourceId}->${a.targetId}`}
+          className="pointer-events-none"
+        />
+      </g>
+    );
+  }
+
   const color = a.violated ? '#f97316' : a.crossProject ? '#8b5cf6' : normalColor;
 
   // Solid subtle stroke for normal dependencies; dashed for violated and cross-project
@@ -181,10 +231,15 @@ function buildRawArrows(
     const resolved = resolveBarPair(edge.sourceId, edge.targetId, index);
     if (!resolved) continue;
 
+    const kind: DependencyEdgeKind = edge.kind ?? 'issue';
     const { source, target } = resolved;
-    const conflictCount = edge.members.filter((m) => depViolations?.get(m.targetId)?.includes(m.sourceId)).length;
+    const conflictCount =
+      kind === 'milestone'
+        ? 0
+        : edge.members.filter((m) => depViolations?.get(m.targetId)?.includes(m.sourceId)).length;
 
     rawArrows.push({
+      kind,
       fromX: source.right,
       fromY: source.centerY,
       toX: target.left,
@@ -428,7 +483,7 @@ export default memo(function DependencyArrows({
           <g data-arrow-group="background" opacity={hasActiveFocus ? 0.15 : 0.72}>
             {backgroundArrows.map((a) => (
               <ArrowPathItem
-                key={`${a.sourceId}->${a.targetId}`}
+                key={`${a.kind}:${a.sourceId}->${a.targetId}`}
                 arrow={a}
                 normalColor={normalColor}
                 isSelected={false}
@@ -441,11 +496,14 @@ export default memo(function DependencyArrows({
         )}
         {foregroundArrows.map((a) => {
           const isSelected = Boolean(
-            selectedArrow && selectedArrow.sourceId === a.sourceId && selectedArrow.targetId === a.targetId,
+            a.kind !== 'milestone' &&
+            selectedArrow &&
+            selectedArrow.sourceId === a.sourceId &&
+            selectedArrow.targetId === a.targetId,
           );
           return (
             <ArrowPathItem
-              key={`${a.sourceId}->${a.targetId}`}
+              key={`${a.kind}:${a.sourceId}->${a.targetId}`}
               arrow={a}
               normalColor={normalColor}
               isSelected={isSelected}
