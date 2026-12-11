@@ -9,7 +9,7 @@ const makeMilestone = (overrides: Partial<Milestone> = {}): Milestone =>
 
 describe('milestones layout utilities', () => {
   it('defines MILESTONE_ROW_HEIGHT as a compact height', () => {
-    expect(MILESTONE_ROW_HEIGHT).toBe(44);
+    expect(MILESTONE_ROW_HEIGHT).toBe(38);
   });
 
   describe('estimateMilestoneWidth', () => {

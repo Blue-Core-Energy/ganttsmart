@@ -118,6 +118,12 @@ export interface GanttRowProps {
   daysOff?: DayOff[] | undefined;
   /** Reports rAF-coalesced live bar coordinates during edge/move drags for dependency arrow tracking */
   onBarDrag?: (drag: ActiveBarDrag | null) => void;
+  /** Total row height in px, including 1px bottom border (defaults to ROW_HEIGHT) */
+  rowHeight?: number;
+  /** Task bar height in px (defaults to BAR_HEIGHT) */
+  barHeight?: number;
+  /** Vertical hit-pad for inline menu triggers in px (defaults to CELL_HIT_PAD) */
+  cellHitPad?: number;
 }
 
 const REORDER_MIME = 'application/x-gantt-task';
@@ -162,6 +168,9 @@ const GanttRow = memo(function GanttRow({
   onToggleCollapse,
   daysOff,
   onBarDrag,
+  rowHeight = ROW_HEIGHT,
+  barHeight = BAR_HEIGHT,
+  cellHitPad = CELL_HIT_PAD,
 }: GanttRowProps) {
   const item = row;
 
@@ -1002,6 +1011,8 @@ const GanttRow = memo(function GanttRow({
     <span className="w-[18px] shrink-0 -ml-0.5" aria-hidden="true" />
   );
 
+  const titleSizeCls = rowHeight >= 40 ? 'text-[13px] leading-snug' : 'text-[12.5px] leading-snug';
+
   function renderCell(key: ColumnKey) {
     switch (key) {
       case 'task': {
@@ -1086,12 +1097,12 @@ const GanttRow = memo(function GanttRow({
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                     }}
-                    className="min-w-0 flex-auto -my-0.5 px-1 py-0.5 rounded bg-bg-primary border border-accent text-[13px] font-medium leading-snug text-text-primary outline-none"
+                    className={`min-w-0 flex-auto -my-0.5 px-1 py-0.5 rounded bg-bg-primary border border-accent ${titleSizeCls} font-medium text-text-primary outline-none`}
                   />
                 ) : (
                   <div
                     data-task-title={cellAttrId}
-                    className={`min-w-0 flex-auto text-[13px] font-medium leading-snug truncate text-text-primary ${isDone ? 'line-through' : ''}`}
+                    className={`min-w-0 flex-auto ${titleSizeCls} font-medium truncate text-text-primary ${isDone ? 'line-through' : ''}`}
                     title={item.title}
                     onDoubleClick={
                       canInlineEdit
@@ -1135,7 +1146,7 @@ const GanttRow = memo(function GanttRow({
               aria-expanded={menu === 'assignee'}
               aria-label={`Change assignee, currently ${item.assignee}`}
               title={`${item.assignee} — click to change`}
-              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
@@ -1201,7 +1212,7 @@ const GanttRow = memo(function GanttRow({
               aria-expanded={menu === 'status'}
               aria-label={`Change status, currently ${item.status}`}
               title={`${item.status} — click to change`}
-              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
@@ -1506,7 +1517,7 @@ const GanttRow = memo(function GanttRow({
               aria-expanded={menu === 'priority'}
               aria-label={`Change priority, currently ${item.priority}`}
               title={`${item.priority} — click to change`}
-              style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+              style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
@@ -1635,7 +1646,7 @@ const GanttRow = memo(function GanttRow({
                   aria-expanded={menu === key}
                   aria-label={`${isBlockedBy ? 'Edit blockers' : 'Edit blocked issues'} for ${item.id}${ids.length > 0 ? `, currently ${ids.join(', ')}` : ''}`}
                   title={entries.length > 0 ? depTitle : undefined}
-                  style={{ paddingBlock: CELL_HIT_PAD, marginBlock: -CELL_HIT_PAD }}
+                  style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
                   {...tipProps}
                   onMouseDown={(e) => {
                     tipMouseDown();
@@ -1854,7 +1865,7 @@ const GanttRow = memo(function GanttRow({
             data-column-key={key}
             data-frozen={isSticky ? 'true' : undefined}
             className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
-              key === 'task' ? 'px-[18px]' : 'px-3'
+              key === 'task' ? 'px-3.5' : 'px-3'
             } ${isSticky ? 'sticky z-[6]' : ''} ${
               isFirstCol
                 ? `border-l-2 ${isHighlighted ? 'border-l-accent' : item.isExternal ? 'border-l-accent/45' : 'border-l-transparent'} group-hover:border-l-accent group-focus-within:border-l-accent`
@@ -1865,7 +1876,7 @@ const GanttRow = memo(function GanttRow({
               minWidth: Math.min(getColumnDef(key).minWidth, colWidths[key]),
               maxWidth: colWidths[key],
               left: isSticky ? stickyLeft : undefined,
-              height: ROW_HEIGHT,
+              height: rowHeight,
             }}
           >
             {renderCell(key)}
@@ -1873,7 +1884,7 @@ const GanttRow = memo(function GanttRow({
         );
       })}
       {/* Chart */}
-      <td className="p-0 relative border-b border-border-primary align-middle" style={{ height: ROW_HEIGHT }}>
+      <td className="p-0 relative border-b border-border-primary align-middle" style={{ height: rowHeight }}>
         <div className="relative h-full flex items-center" style={{ width: geometry.timelineWidth }}>
           {/* Background grid — CSS gradients at day/week scale, plus today cell and days-off spans */}
           <div data-timeline-background className="absolute inset-0 cursor-grab" style={timelineBackgroundStyle}>
@@ -1906,10 +1917,10 @@ const GanttRow = memo(function GanttRow({
             <div
               className="group/bar absolute pointer-events-none"
               style={{
-                top: (ROW_HEIGHT - BAR_HEIGHT) / 2,
+                top: (rowHeight - barHeight) / 2,
                 left: displayBarLeft,
                 width: barDisplay.visualWidth + 20,
-                height: BAR_HEIGHT,
+                height: barHeight,
               }}
             >
               {/* Main bar */}
@@ -1921,7 +1932,7 @@ const GanttRow = memo(function GanttRow({
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 data-connect-cycle={connectHighlight === 'cycle' ? 'true' : undefined}
-                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[11px] font-semibold text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
+                className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[11px] font-semibold leading-none text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
                   connectHighlight === 'cycle'
                     ? 'ring-2 ring-urgent ring-offset-1 ring-offset-bg-card brightness-105 shadow-lg'
                     : connectHighlight === 'valid' || isHighlighted
@@ -1935,7 +1946,7 @@ const GanttRow = memo(function GanttRow({
                 style={{
                   left: 0,
                   width: displayBarWidth,
-                  height: BAR_HEIGHT,
+                  height: barHeight,
                   overflow: 'hidden',
                   outline: item.isExternal
                     ? '1.5px dashed rgba(255,255,255,0.6)'
@@ -2112,6 +2123,7 @@ const GanttRow = memo(function GanttRow({
               labelWidth: width,
               lane,
               hasMultipleLanes,
+              rowHeight,
             });
             const x = msRect.x + dragDelta;
             const flipLeft =

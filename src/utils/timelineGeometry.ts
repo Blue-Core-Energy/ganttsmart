@@ -1,13 +1,13 @@
 import type { CSSProperties } from 'react';
 import type { TimeScale } from '@/types';
 import { daysBetween, parseIsoLocal } from './date';
-import { ROW_HEIGHT } from './ganttLayout';
+import { DEFAULT_ROW_DENSITY, type RowDensity } from './ganttLayout';
 
 /** Minimum interactive/visual width of a Gantt bar on the timeline, in px. */
 export const MIN_BAR_VISUAL_WIDTH = 20;
 
 /** Height of a milestone label pill/diamond row band, in px. */
-export const MILESTONE_LABEL_HEIGHT = 18;
+export const MILESTONE_LABEL_HEIGHT = 16;
 
 /** Horizontal padding around the milestone diamond used for collision footprint, in px. */
 const MILESTONE_FOOTPRINT_PAD = 8;
@@ -24,6 +24,7 @@ export interface TimelineGeometryInput {
   timeScale: TimeScale;
   fixedColsWidth: number;
   today?: Date;
+  density?: RowDensity;
 }
 
 interface BarGeometryRect {
@@ -102,6 +103,7 @@ export interface TimelineGeometry {
   readonly timeScale: TimeScale;
   readonly fixedColsWidth: number;
   readonly today: Date;
+  readonly density: RowDensity;
   readonly timelineWidth: number;
   readonly contentWidth: number;
 
@@ -253,6 +255,7 @@ export function createTimelineGeometry({
   timeScale,
   fixedColsWidth,
   today: inputToday,
+  density = DEFAULT_ROW_DENSITY,
 }: TimelineGeometryInput): TimelineGeometry {
   const today = inputToday ?? defaultLocalToday();
   const chartStartMs = chartStart.getTime();
@@ -316,11 +319,13 @@ export function createTimelineGeometry({
     labelWidth,
     lane,
     hasMultipleLanes = true,
-    rowHeight = ROW_HEIGHT,
+    rowHeight = density.rowHeight,
   }) => {
     const x = dayOffset * dayWidth + dayWidth / 2;
     const { left, right, flipped } = milestoneHorizontalBounds(x, timelineWidth, labelWidth);
-    const top = hasMultipleLanes ? (lane === 0 ? 3 : 23) : (rowHeight - MILESTONE_LABEL_HEIGHT) / 2;
+    const top = hasMultipleLanes
+      ? density.milestoneLaneTops[lane]
+      : Math.floor((rowHeight - MILESTONE_LABEL_HEIGHT) / 2);
     return {
       x,
       left,
@@ -408,6 +413,7 @@ export function createTimelineGeometry({
     timeScale,
     fixedColsWidth,
     today,
+    density,
     timelineWidth,
     contentWidth,
     xForDay,

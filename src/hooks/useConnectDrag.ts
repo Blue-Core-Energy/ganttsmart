@@ -29,6 +29,7 @@ export interface UseConnectDragInput {
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   frozenColsWidth?: number;
   stickyHeaderHeight?: number;
+  rowHeight?: number;
 }
 
 export interface UseConnectDragResult {
@@ -68,6 +69,7 @@ export function resolveConnectPreview({
   pointerX,
   pointerY,
   allowTargetHitTest = true,
+  rowHeight,
 }: {
   bars: readonly BarRect[];
   tasks: readonly Task[];
@@ -77,6 +79,7 @@ export function resolveConnectPreview({
   pointerX: number;
   pointerY: number;
   allowTargetHitTest?: boolean;
+  rowHeight?: number;
 }): ConnectPreview | null {
   const sourceBar =
     (sourceRowKey ? bars.find((b) => b.rowKey === sourceRowKey) : undefined) ?? bars.find((b) => b.id === sourceId);
@@ -102,7 +105,7 @@ export function resolveConnectPreview({
     direction === 'blocks'
       ? { fromX: srcX, fromY: srcY, toX: endX, toY: endY }
       : { fromX: endX, fromY: endY, toX: srcX, toY: srcY };
-  const rawPath = buildArrowPath(endpoints);
+  const rawPath = buildArrowPath(endpoints, rowHeight !== undefined ? { rowHeight } : undefined);
   const { stemPath, headPath } = buildArrowGeometry(
     rawPath,
     direction === 'blocks' && !targetBar ? endpoints.toX + ARROWHEAD_TIP_GAP : endpoints.toX,
@@ -147,12 +150,14 @@ export function useConnectDrag({
   scrollContainerRef,
   frozenColsWidth = 0,
   stickyHeaderHeight = 0,
+  rowHeight,
 }: UseConnectDragInput): UseConnectDragResult {
   const layoutRef = useLatestRef(layout);
   const tasksRef = useLatestRef(tasks);
   const onCreateRef = useLatestRef(onCreate);
   const frozenColsWidthRef = useLatestRef(frozenColsWidth);
   const stickyHeaderHeightRef = useLatestRef(stickyHeaderHeight);
+  const rowHeightRef = useLatestRef(rowHeight);
   const startConnectGesture = useDragGesture();
 
   const [dragState, setDragState] = useState<{
@@ -205,6 +210,7 @@ export function useConnectDrag({
             pointerX: ev.clientX - rect.left,
             pointerY: ev.clientY - rect.top,
             allowTargetHitTest,
+            ...(rowHeightRef.current !== undefined ? { rowHeight: rowHeightRef.current } : {}),
           });
           if (!preview) return;
           setDragState((prev) => {
@@ -263,6 +269,7 @@ export function useConnectDrag({
       onCreateRef,
       frozenColsWidthRef,
       stickyHeaderHeightRef,
+      rowHeightRef,
       startConnectGesture,
     ],
   );

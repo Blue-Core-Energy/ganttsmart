@@ -25,7 +25,7 @@ import {
   startOfWeek,
 } from '@/utils/date';
 import { resolveDependencyEdges, resolveMilestoneDependencyEdges } from '@/utils/dependencyArrows';
-import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
+import { computeLayoutDensity, DEFAULT_ROW_DENSITY, type RowDensity } from '@/utils/ganttLayout';
 import { buildNonWorkSpans } from '@/utils/daysOff';
 import { buildChartLayout, type ChartRowSlot, type PositionedMilestone } from '@/utils/chartLayout';
 import { isIgnoredTask } from '@/utils/issues';
@@ -354,11 +354,20 @@ export default function GanttChart({
   }, []);
 
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
+  const [density, setDensity] = useState<RowDensity>(() =>
+    typeof window !== 'undefined' ? computeLayoutDensity(window.innerHeight) : DEFAULT_ROW_DENSITY,
+  );
+  const isPrintingRef = useRef(false);
+  const isExportingRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const updateViewport = () => {
       setViewportWidth(window.innerWidth);
+      if (!isPrintingRef.current && !isExportingRef.current) {
+        const nextDensity = computeLayoutDensity(window.innerHeight);
+        setDensity((prev) => (prev === nextDensity ? prev : nextDensity));
+      }
     };
     window.addEventListener('resize', updateViewport);
     return () => {
@@ -1057,8 +1066,9 @@ export default function GanttChart({
         timeScale,
         fixedColsWidth,
         today,
+        density,
       }),
-    [chartStart, totalDays, dayWidth, timeScale, fixedColsWidth, today],
+    [chartStart, totalDays, dayWidth, timeScale, fixedColsWidth, today, density],
   );
   geometryRef.current = geometry;
 
@@ -1330,6 +1340,7 @@ export default function GanttChart({
         headerHeight,
         knownTasks: knownTasksList,
         hasScheduledContent,
+        density,
       }),
     [
       unifiedRows,
@@ -1344,6 +1355,7 @@ export default function GanttChart({
       headerHeight,
       knownTasksList,
       hasScheduledContent,
+      density,
     ],
   );
 
@@ -1351,7 +1363,7 @@ export default function GanttChart({
   const frozenColsWidth =
     lastFrozenOffset !== undefined ? lastFrozenOffset + effectiveColWidths[stickyColumnInfo.lastFrozenKey] : 0;
   const stickyHeaderHeight =
-    headerHeight + (chartLayout.rowSlots[0]?.kind === 'milestone-header' ? MILESTONE_ROW_HEIGHT : 0);
+    headerHeight + (chartLayout.rowSlots[0]?.kind === 'milestone-header' ? density.milestoneRowHeight : 0);
 
   const {
     isConnecting,
@@ -1366,6 +1378,7 @@ export default function GanttChart({
     scrollContainerRef: ganttRef,
     frozenColsWidth,
     stickyHeaderHeight,
+    rowHeight: density.rowHeight,
   });
 
   const scopeKey = activeScope
@@ -1429,30 +1442,45 @@ export default function GanttChart({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const syncDensityAfterCapture = () => {
+      if (!isPrintingRef.current && !isExportingRef.current) {
+        const nextDensity = computeLayoutDensity(window.innerHeight);
+        setDensity((prev) => (prev === nextDensity ? prev : nextDensity));
+      }
+    };
     const onBeforePrint = () => {
+      isPrintingRef.current = true;
       flushSync(() => {
         setIsPrinting(true);
       });
     };
     const onAfterPrint = () => {
+      isPrintingRef.current = false;
       setIsPrinting(false);
+      syncDensityAfterCapture();
     };
     const onExportStart = () => {
+      isExportingRef.current = true;
       flushSync(() => {
         setIsExporting(true);
       });
     };
     const onExportEnd = () => {
+      isExportingRef.current = false;
       setIsExporting(false);
+      syncDensityAfterCapture();
     };
     const printMq = typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
     const onPrintMediaChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
+        isPrintingRef.current = true;
         flushSync(() => {
           setIsPrinting(true);
         });
       } else {
+        isPrintingRef.current = false;
         setIsPrinting(false);
+        syncDensityAfterCapture();
       }
     };
     window.addEventListener('beforeprint', onBeforePrint);
@@ -1487,11 +1515,13 @@ export default function GanttChart({
     if (!trackVirtualScroll) return;
     const el = ganttRef.current;
     if (!el) return;
-    const scrollQuantum = ROW_HEIGHT * 4;
+    const scrollQuantum = density.rowHeight * 4;
 
     const measureRowsTop = () => {
       const nextRowsTop =
-        headerHeight + (hasMilestoneHeader ? MILESTONE_ROW_HEIGHT : 0) + expandedMilestoneCount * ROW_HEIGHT;
+        headerHeight +
+        (hasMilestoneHeader ? density.milestoneRowHeight : 0) +
+        expandedMilestoneCount * density.rowHeight;
       rowsTopRef.current = nextRowsTop;
       const nextClientHeight = el.clientHeight;
       setVirtualViewport((prev) =>
@@ -1520,7 +1550,14 @@ export default function GanttChart({
       el.removeEventListener('scroll', onScroll);
       ro?.disconnect();
     };
-  }, [trackVirtualScroll, headerHeight, hasMilestoneHeader, expandedMilestoneCount]);
+  }, [
+    trackVirtualScroll,
+    headerHeight,
+    hasMilestoneHeader,
+    expandedMilestoneCount,
+    density.rowHeight,
+    density.milestoneRowHeight,
+  ]);
 
   const { startIdx, endIdx, topPadPx, bottomPadPx } = useMemo(() => {
     if (!shouldVirtualizeRows) {
@@ -1529,19 +1566,19 @@ export default function GanttChart({
     const effectiveHeight =
       virtualViewport.clientHeight > 0 ? virtualViewport.clientHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT;
     const fallbackRowsTop =
-      headerHeight + (hasMilestoneHeader ? MILESTONE_ROW_HEIGHT : 0) + expandedMilestoneCount * ROW_HEIGHT;
+      headerHeight + (hasMilestoneHeader ? density.milestoneRowHeight : 0) + expandedMilestoneCount * density.rowHeight;
     const rowsTop = virtualViewport.rowsTop > 0 ? virtualViewport.rowsTop : fallbackRowsTop;
     const visibleTop = Math.max(0, virtualViewport.scrollTop - rowsTop);
     const visibleBottom = Math.max(0, virtualViewport.scrollTop + effectiveHeight - rowsTop);
-    const rawStart = Math.floor(visibleTop / ROW_HEIGHT);
-    const rawEnd = Math.ceil(visibleBottom / ROW_HEIGHT);
+    const rawStart = Math.floor(visibleTop / density.rowHeight);
+    const rawEnd = Math.ceil(visibleBottom / density.rowHeight);
     const start = Math.min(unifiedRows.length, Math.max(0, rawStart - ROW_VIRTUALIZATION_OVERSCAN));
     const end = Math.min(unifiedRows.length, Math.max(start, rawEnd + ROW_VIRTUALIZATION_OVERSCAN));
     return {
       startIdx: start,
       endIdx: end,
-      topPadPx: start * ROW_HEIGHT,
-      bottomPadPx: (unifiedRows.length - end) * ROW_HEIGHT,
+      topPadPx: start * density.rowHeight,
+      bottomPadPx: (unifiedRows.length - end) * density.rowHeight,
     };
   }, [
     shouldVirtualizeRows,
@@ -1550,6 +1587,8 @@ export default function GanttChart({
     headerHeight,
     hasMilestoneHeader,
     expandedMilestoneCount,
+    density.rowHeight,
+    density.milestoneRowHeight,
   ]);
 
   useLayoutEffect(() => {
@@ -1825,6 +1864,9 @@ export default function GanttChart({
         daysOff={daysOff}
         multiYear={isMultiYear}
         onBarDrag={handleBarDrag}
+        rowHeight={density.rowHeight}
+        barHeight={density.barHeight}
+        cellHitPad={density.cellHitPad}
       />
     );
   };
@@ -1877,7 +1919,7 @@ export default function GanttChart({
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
               className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
-                key === 'task' ? 'px-[18px]' : 'px-3'
+                key === 'task' ? 'px-3.5' : 'px-3'
               } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
                 isFirstCol ? 'border-l-2 border-l-transparent' : ''
               } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
@@ -1960,8 +2002,8 @@ export default function GanttChart({
                   e.stopPropagation();
                 }}
                 title={`${group.name}: ${summaryStart} → ${summaryEnd}`}
-                className="absolute top-1/2 -translate-y-1/2 h-[22px] rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
-                style={{ left: summaryRect.left, width: summaryRect.width }}
+                className="absolute top-1/2 -translate-y-1/2 rounded-[4px] bg-bg-hover/90 border border-border-secondary/80 z-[2] cursor-pointer hover:border-accent/60 transition-colors"
+                style={{ left: summaryRect.left, width: summaryRect.width, height: summaryRect.height }}
               />
             )}
             {renderMilestoneDiamonds(
@@ -1997,6 +2039,8 @@ export default function GanttChart({
         daysOff={daysOff}
         companyNonWorkSpans={companyNonWorkSpans}
         activeMilestoneDrag={milestoneDrag?.id === msId ? milestoneDrag : null}
+        rowHeight={density.rowHeight}
+        cellHitPad={density.cellHitPad}
         ariaRowIndex={ariaRowIndex}
         onUpdateMilestoneDate={onUpdateMilestoneDate}
         onSetTaskMilestone={onSetTaskMilestone}
@@ -2026,7 +2070,7 @@ export default function GanttChart({
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
               className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky ${
-                key === 'task' ? 'px-[18px]' : 'px-3'
+                key === 'task' ? 'px-3.5' : 'px-3'
               } ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
                 isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
               }`}
@@ -2184,7 +2228,7 @@ export default function GanttChart({
                     data-column-key={key}
                     data-frozen={isSticky ? 'true' : undefined}
                     data-filter-active={isFilterActive ? 'true' : undefined}
-                    className={`${thBase} group/th overflow-hidden ${key === 'task' ? 'px-[18px]' : 'px-3'} ${
+                    className={`${thBase} group/th overflow-hidden ${key === 'task' ? 'px-3.5' : 'px-3'} ${
                       isSticky ? 'sticky top-0 z-[10]' : 'sticky top-0 z-[9]'
                     } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
                     style={{
@@ -2481,6 +2525,8 @@ export default function GanttChart({
           onSelectArrow={handleSelectArrow}
           onRemoveArrow={handleRemoveArrow}
           isConnecting={isConnecting}
+          rowHeight={density.rowHeight}
+          barHeight={density.barHeight}
         />
 
         {/* Model-driven connection line preview overlay (sits above bars at z-[4] while aiming) */}

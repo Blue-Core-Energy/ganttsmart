@@ -59,6 +59,10 @@ export interface ArrowPathOptions {
   entryX?: number;
   /** Absolute y of a horizontal row-divider lane (compact or backward arrow). */
   laneY?: number;
+  /** Row-divider gutter lane vertical offset (`rowHeight / 2`). Defaults to ARROW_LANE_OFFSET. */
+  laneOffset?: number;
+  /** Active row height in px (used for gutter lane offset if `laneOffset` is omitted). */
+  rowHeight?: number;
 }
 
 export interface ObstacleRect {
@@ -111,6 +115,10 @@ export interface RouteDependencyArrowsOptions {
   minX?: number;
   /** Per-row obstacles (bars, narrow labels, milestone pills) for lowest-collision column selection */
   obstacles?: readonly ObstacleRect[];
+  /** Active row height in px for row-divider gutter lane offset (defaults to ROW_HEIGHT). */
+  rowHeight?: number;
+  /** Active bar height in px for gutter lane clearance bounds (defaults to BAR_HEIGHT). */
+  barHeight?: number;
 }
 
 interface Point {
@@ -450,7 +458,9 @@ function arrowWaypoints({ fromX, fromY, toX, toY }: ArrowEndpoints, options?: Ar
     ];
   }
 
-  const laneY = options?.laneY ?? fromY + laneDirection({ fromY, toY }) * ARROW_LANE_OFFSET;
+  const laneOffset =
+    options?.laneOffset ?? (options?.rowHeight !== undefined ? options.rowHeight / 2 : ARROW_LANE_OFFSET);
+  const laneY = options?.laneY ?? fromY + laneDirection({ fromY, toY }) * laneOffset;
   const exitX = Math.max(minColX, options?.exitX ?? fromX + EXIT_STUB);
   const entryX = Math.max(minColX, options?.entryX ?? toX - ENTRY_STUB);
 
@@ -714,9 +724,9 @@ function collectObstacleHits(
   return outHits.length;
 }
 
-/** Map 0-based gutter track index to a centered offset around the row divider `±ROW_HEIGHT/2`. */
-function trackIndexToOffset(track: number): number {
-  const maxTracks = Math.max(1, 1 + 2 * ARROW_LANE_MAX_STEPS);
+/** Map 0-based gutter track index to a centered offset around the row divider `±rowHeight/2`. */
+function trackIndexToOffset(track: number, laneMaxSteps = ARROW_LANE_MAX_STEPS): number {
+  const maxTracks = Math.max(1, 1 + 2 * laneMaxSteps);
   const slot = track % maxTracks;
   if (slot === 0) return 0;
   const step = Math.ceil(slot / 2) * ARROW_LANE_STAGGER_STEP;
@@ -746,6 +756,11 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   const minSeparation = staggerStep - 1;
   const globalMinX = options?.minX ?? -Infinity;
   const obstacles = options?.obstacles ?? [];
+  const rowHeight = options?.rowHeight ?? ROW_HEIGHT;
+  const barHeight = options?.barHeight ?? BAR_HEIGHT;
+  const laneOffset = rowHeight / 2;
+  const laneMaxDeviation = Math.max(0, rowHeight / 2 - barHeight / 2 - 2);
+  const laneMaxSteps = Math.floor(laneMaxDeviation / ARROW_LANE_STAGGER_STEP);
 
   let obstacleTree: ObstacleNode | null = null;
   if (obstacles.length > 0) {
@@ -801,7 +816,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   for (const arrow of gutterArrows) {
     const key = laneKey(arrow);
     const direction = laneDirection(arrow);
-    const baseY = arrow.fromY + direction * ARROW_LANE_OFFSET;
+    const baseY = arrow.fromY + direction * laneOffset;
     const exitX = Math.max(globalMinX, arrow.fromX + EXIT_STUB);
     const entryX = Math.max(globalMinX, arrow.toX - ENTRY_STUB);
     const x1 = Math.min(exitX, entryX);
@@ -848,7 +863,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       const poppedTrack = freeTracks.pop();
       const track = poppedTrack !== undefined ? poppedTrack : nextTrack++;
       activeHeap.push({ endX: unit.x2, track });
-      laneY.set(unit.key, dividerY + trackIndexToOffset(track));
+      laneY.set(unit.key, dividerY + trackIndexToOffset(track, laneMaxSteps));
     }
   }
 
@@ -928,7 +943,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   const entryBuckets = new Map<string, { baseX: number; minX: number; maxX: number; spans: VerticalSpan[] }>();
 
   for (const arrow of gutterArrows) {
-    const lY = laneY.get(laneKey(arrow)) ?? arrow.fromY + laneDirection(arrow) * ARROW_LANE_OFFSET;
+    const lY = laneY.get(laneKey(arrow)) ?? arrow.fromY + laneDirection(arrow) * laneOffset;
 
     const exitKey = `exit|${arrow.sourceId}`;
     const exitBase = Math.max(globalMinX, arrow.fromX + EXIT_STUB);
@@ -1165,7 +1180,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
     } else {
       const key = laneKey(arrow);
       const unit = gutterUnits.get(key);
-      const baseY = unit?.baseY ?? arrow.fromY + laneDirection(arrow) * ARROW_LANE_OFFSET;
+      const baseY = unit?.baseY ?? arrow.fromY + laneDirection(arrow) * laneOffset;
       const y = laneY.get(key) ?? baseY;
       const exitKey = `exit|${arrow.sourceId}`;
       const entryKey = `entry|${arrow.targetId}`;
@@ -1174,7 +1189,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       laneYOffset = y - baseY;
       midXOffset = exitX - (arrow.fromX + EXIT_STUB);
       hasObstacleCrossing = (columnHasCrossing.get(exitKey) ?? false) || (columnHasCrossing.get(entryKey) ?? false);
-      pathOptions = { cornerRadius, minX: globalMinX, exitX, entryX, laneY: y };
+      pathOptions = { cornerRadius, minX: globalMinX, exitX, entryX, laneY: y, laneOffset };
     }
 
     return {

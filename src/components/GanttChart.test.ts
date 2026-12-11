@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import GanttChart from './GanttChart';
 import { registerMilestonePanelHandlers } from './milestonePanelStore';
 import { makeFilters, makeIssueRow, makeMilestone, makeRow, makeTask as buildTask } from '@/test/factories';
-import { MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from '@/utils/ganttLayout';
+import { computeLayoutDensity } from '@/utils/ganttLayout';
 import { DEFAULT_VISIBLE_COLUMNS, MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
 import type { Milestone, RowInlineEditHandlers, Task } from '@/types';
 
@@ -1525,14 +1525,15 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       if (!dotBBlocks) return;
 
       // Derive model coordinates of barA and barC from fixed columns + bar wrapper style.left + row slot Y
+      const { rowHeight, milestoneRowHeight } = computeLayoutDensity(window.innerHeight);
       const fixedCols = Array.from(host.querySelectorAll<HTMLTableCellElement>('thead th[data-column-key]')).reduce(
         (sum, th) => sum + (parseFloat(th.style.width) || 0),
         0,
       );
       const barALeft = fixedCols + parseFloat(barA.parentElement?.style.left ?? '0');
-      const barACenterY = MILESTONE_ROW_HEIGHT + 0 * ROW_HEIGHT + ROW_HEIGHT / 2;
+      const barACenterY = milestoneRowHeight + 0 * rowHeight + rowHeight / 2;
       const barCLeft = fixedCols + parseFloat(barC.parentElement?.style.left ?? '0');
-      const barCCenterY = MILESTONE_ROW_HEIGHT + 2 * ROW_HEIGHT + ROW_HEIGHT / 2;
+      const barCCenterY = milestoneRowHeight + 2 * rowHeight + rowHeight / 2;
 
       await act(async () => {
         await Promise.resolve();
@@ -2710,22 +2711,27 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(host.querySelector('tr[data-milestone-row]')?.getAttribute('aria-rowindex')).toBe('2');
       expect(initialRows[0]?.getAttribute('aria-rowindex')).toBe('3');
 
+      const { rowHeight, milestoneRowHeight } = computeLayoutDensity(window.innerHeight);
       const initialBottomSpacer = host.querySelector<HTMLElement>('[data-virtual-spacer="bottom"] td');
       expect(initialBottomSpacer).not.toBeNull();
       expect(Number.parseInt(initialBottomSpacer?.style.height ?? '0', 10)).toBe(
-        (100 - initialRows.length) * ROW_HEIGHT,
+        (100 - initialRows.length) * rowHeight,
       );
 
       // DependencyArrows SVG height still spans all 100 rows (off-screen target ENG-100 included)
       const arrowSvg = host.querySelector<SVGSVGElement>('svg.z-\\[1\\]');
       expect(arrowSvg).not.toBeNull();
       const theadHeight = host.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-      const expectedTotalHeight = theadHeight + MILESTONE_ROW_HEIGHT + 100 * ROW_HEIGHT;
+      const expectedTotalHeight = theadHeight + milestoneRowHeight + 100 * rowHeight;
       expect(Number(arrowSvg?.getAttribute('height'))).toBe(expectedTotalHeight);
 
       // Scroll halfway down -> top & bottom spacers both present, later rows mounted
       Object.defineProperty(scrollContainer, 'clientHeight', { value: 600, configurable: true });
-      Object.defineProperty(scrollContainer, 'scrollTop', { value: 2200, writable: true, configurable: true });
+      Object.defineProperty(scrollContainer, 'scrollTop', {
+        value: Math.round(50 * rowHeight),
+        writable: true,
+        configurable: true,
+      });
       await act(async () => {
         scrollContainer.dispatchEvent(new Event('scroll'));
         await Promise.resolve();
@@ -2743,7 +2749,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(bottomSpacerTd).not.toBeNull();
       const topH = Number.parseInt(topSpacerTd?.style.height ?? '0', 10);
       const bottomH = Number.parseInt(bottomSpacerTd?.style.height ?? '0', 10);
-      expect(topH + midRows.length * ROW_HEIGHT + bottomH).toBe(100 * ROW_HEIGHT);
+      expect(topH + midRows.length * rowHeight + bottomH).toBe(100 * rowHeight);
 
       // Printing and PNG/PDF export synchronously disable virtualization so all 100 rows render before layout/capture
       window.dispatchEvent(new Event('beforeprint'));
@@ -2799,7 +2805,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       const firstIssueAfterMs = host.querySelectorAll('tbody tr[data-task-id]')[0];
       expect(firstIssueAfterMs?.getAttribute('aria-rowindex')).toBe('5');
       expect(Number(arrowSvg?.getAttribute('height'))).toBe(
-        theadHeight + MILESTONE_ROW_HEIGHT + 2 * ROW_HEIGHT + 100 * ROW_HEIGHT,
+        theadHeight + milestoneRowHeight + 2 * rowHeight + 100 * rowHeight,
       );
     } finally {
       await act(async () => {
@@ -3693,6 +3699,105 @@ describe('GanttChart Expand All / Collapse All header control (IT-291)', () => {
       expect(onCollapseAll).toHaveBeenCalledTimes(1);
       expect(wrapperClick).not.toHaveBeenCalled();
     } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('GanttChart quantized row density (IT-282)', () => {
+  it('scales row height, bar height, milestone row height, and title size across Compact/Standard/Comfortable and locks during print/export', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const prevInnerHeight = window.innerHeight;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1', blocks: ['ENG-2'] });
+    const t2 = makeTask({ id: 'ENG-2', uuid: 'u-2', blockedBy: ['ENG-1'], startDate: '2026-05-05', due: '2026-05-12' });
+
+    const setViewportHeight = async (h: number) => {
+      Object.defineProperty(window, 'innerHeight', { value: h, writable: true, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
+      });
+    };
+
+    try {
+      Object.defineProperty(window, 'innerHeight', { value: 900, writable: true, configurable: true });
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [t1, t2],
+              allKnownTasks: [t1, t2],
+              unscheduledTasks: [],
+              milestones: [baseMilestone],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const expectTier = (
+        expectedRowH: number,
+        expectedBarH: number,
+        expectedMsRowH: number,
+        expectedTitleCls: string,
+      ) => {
+        const msCell = host.querySelector<HTMLElement>('tr[data-milestone-row] td');
+        const rowCell = host.querySelector<HTMLElement>('tr[data-task-id="ENG-1"] td');
+        const bar = host.querySelector<HTMLElement>('[data-task-bar="ENG-1"]');
+        const titleEl = host.querySelector<HTMLElement>('[data-task-title="ENG-1"]');
+        expect(msCell?.style.height).toBe(`${expectedMsRowH}px`);
+        expect(rowCell?.style.height).toBe(`${expectedRowH}px`);
+        expect(bar?.style.height).toBe(`${expectedBarH}px`);
+        expect(titleEl?.className).toContain(expectedTitleCls);
+      };
+
+      // Standard (900px)
+      expectTier(36, 24, 38, 'text-[12.5px]');
+
+      // Compact (<= 780px)
+      await setViewportHeight(720);
+      expectTier(32, 20, 36, 'text-[12.5px]');
+
+      // Comfortable (>= 1200px)
+      await setViewportHeight(1280);
+      expectTier(40, 26, 40, 'text-[13px]');
+
+      // Print locks density even if resize fires mid-print, then re-syncs afterprint
+      window.dispatchEvent(new Event('beforeprint'));
+      await setViewportHeight(700);
+      expectTier(40, 26, 40, 'text-[13px]');
+
+      await act(async () => {
+        window.dispatchEvent(new Event('afterprint'));
+        await Promise.resolve();
+      });
+      expectTier(32, 20, 36, 'text-[12.5px]');
+
+      // Export locks density even if resize fires mid-export, then re-syncs on export-end
+      window.dispatchEvent(new Event('gantt:export-start'));
+      await setViewportHeight(1440);
+      expectTier(32, 20, 36, 'text-[12.5px]');
+
+      await act(async () => {
+        window.dispatchEvent(new Event('gantt:export-end'));
+        await Promise.resolve();
+      });
+      expectTier(40, 26, 40, 'text-[13px]');
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { value: prevInnerHeight, writable: true, configurable: true });
       await act(async () => {
         await Promise.resolve();
         root.unmount();

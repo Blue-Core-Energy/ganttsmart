@@ -154,8 +154,8 @@ describe('buildArrowPath', () => {
 
     // Compact gutter gap (dx = 18 < 22): exits +10 (to 110), steps 4px in divider (to 106), enters +12 (to 118)
     const compactGap = buildArrowPath({ fromX: 100, fromY: 50, toX: 118, toY: 94 });
-    // Horizontal gutter run length = 4px => radius clamped to 4 / 2 = 2px
-    expect(compactGap).toContain('Q 110 72, 108 72 Q 106 72, 106 74');
+    // Horizontal gutter run length = 4px => radius clamped to 4 / 2 = 2px; laneY = 50 + ROW_HEIGHT / 2 = 68
+    expect(compactGap).toContain('Q 110 68, 108 68 Q 106 68, 106 70');
   });
 
   it('routes around through the row-divider lane beside the source row when the target starts first', () => {
@@ -193,9 +193,9 @@ describe('buildArrowPath', () => {
       buildArrowPath({ fromX: 100, fromY: 50, toX: 100 + ARROW_DIRECT_MIN_GAP, toY: 90 }, { cornerRadius: 0 }),
     ).toBe('M 100 50 H 110 V 90 H 122');
 
-    // At dx = 21 (just below 22): compact gutter step through row divider (y = 72), no edge hugging
+    // At dx = 21 (just below 22): compact gutter step through row divider (y = 68), no edge hugging
     expect(buildArrowPath({ fromX: 100, fromY: 50, toX: 121, toY: 90 }, { cornerRadius: 0 })).toBe(
-      'M 100 50 H 110 V 72 H 109 V 90 H 121',
+      'M 100 50 H 110 V 68 H 109 V 90 H 121',
     );
 
     // 12 <= dx < 22 clearance: previously hugged source edge (toX - 12 near fromX); now always clears EXIT_STUB and ENTRY_STUB
@@ -733,6 +733,39 @@ describe('routeDependencyArrows', () => {
     const ratio = elapsedLarge / Math.max(elapsedSmall, 2);
     expect(ratio).toBeLessThan(30);
     expect(elapsedLarge).toBeLessThan(1000);
+  });
+
+  it('scales gutter laneOffset and laneMaxDeviation from rowHeight/barHeight options across density tiers', () => {
+    for (const [rowHeight, barHeight, expectedMaxDev] of [
+      [32, 20, 4],
+      [36, 24, 4],
+      [40, 26, 5],
+    ] as const) {
+      const arrows = Array.from({ length: 5 }, (_, i) => ({
+        sourceId: `S${i}`,
+        targetId: `T${i}`,
+        fromX: 400 - i * 20,
+        fromY: 50,
+        toX: 100 - i * 10,
+        toY: 50 + rowHeight * (i + 1),
+      }));
+      const routed = route(arrows, { rowHeight, barHeight });
+      const firstInBucket = routed[4];
+      expect(firstInBucket).toBeDefined();
+      const lane0 = firstInBucket
+        ? horizontals(firstInBucket.path).find((h) => h.y > 50 && h.y < 50 + rowHeight)
+        : undefined;
+      expect(lane0?.y).toBe(50 + rowHeight / 2);
+      for (const r of routed) {
+        expect(Math.abs(r.laneYOffset)).toBeLessThanOrEqual(expectedMaxDev);
+        const hLane = horizontals(r.path).find((h) => h.y > 50 && h.y < 50 + rowHeight);
+        expect(hLane).toBeDefined();
+        if (hLane) {
+          expect(hLane.y).toBeGreaterThanOrEqual(50 + barHeight / 2 + 2);
+          expect(hLane.y).toBeLessThanOrEqual(50 + rowHeight - barHeight / 2 - 2);
+        }
+      }
+    }
   });
 });
 

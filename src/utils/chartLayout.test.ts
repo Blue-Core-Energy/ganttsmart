@@ -4,7 +4,7 @@ import type { ActiveScope } from '@/types';
 import { estimateNarrowBarLabelWidth } from './barDrag';
 import { buildChartLayout } from './chartLayout';
 import { parseIsoLocal } from './date';
-import { BAR_HEIGHT, MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from './ganttLayout';
+import { BAR_HEIGHT, computeLayoutDensity, MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from './ganttLayout';
 import { classifyMilestones, estimateMilestoneWidth } from './milestones';
 import { buildProjectGroups, projectBarId } from './projectGroups';
 import { createTimelineGeometry, MILESTONE_LABEL_HEIGHT, MIN_BAR_VISUAL_WIDTH } from './timelineGeometry';
@@ -305,7 +305,78 @@ describe('buildChartLayout', () => {
     // Single inline milestone is vertically centered in ROW_HEIGHT and excludes dayOffset === totalDays
     const inlineMsObs = layout.obstacles.filter((o) => o.kind === 'milestone' && o.ownerId === 'proj:proj-1');
     expect(inlineMsObs).toHaveLength(1);
-    expect(inlineMsObs[0]?.top).toBe(50 + (ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2);
+    expect(inlineMsObs[0]?.top).toBe(50 + Math.floor((ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2));
+  });
+
+  it('scales rowSlots, bars, summaryRect height, and obstacles across Compact, Standard, and Comfortable densities', () => {
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-05-02', due: '2026-05-08' });
+    const t2 = makeTask({
+      id: 'EXT-1',
+      uuid: 'u-ext',
+      isExternal: true,
+      projectId: 'proj-2',
+      projectName: 'Platform',
+      startDate: '2026-05-04',
+      due: '2026-05-12',
+    });
+    const groups = buildProjectGroups({
+      primaryProject: { id: 'proj-1', name: 'Core', startDate: '2026-05-01', targetDate: '2026-05-25' },
+      tasks: [t1, t2],
+      unscheduledTasks: [],
+      scheduledMilestones: [],
+      unscheduledMilestones: [],
+      externalProjects: [
+        { id: 'proj-2', name: 'Platform', startDate: '2026-05-03', targetDate: '2026-05-20', milestones: [] },
+      ],
+      today,
+    });
+    const rows = [makeIssueRow(t1), makeIssueRow(t2)];
+
+    for (const [vh, expectedSummaryH] of [
+      [720, 16],
+      [900, 20],
+      [1440, 22],
+    ] as const) {
+      const density = computeLayoutDensity(vh);
+      const tieredGeom = createTimelineGeometry({
+        chartStart,
+        totalDays: 30,
+        dayWidth,
+        timeScale: 'day',
+        fixedColsWidth,
+        today,
+        density,
+      });
+      const layout = buildChartLayout({
+        rows,
+        projectGroups: groups,
+        collapsed: new Set(),
+        scope: projectScope,
+        geometry: tieredGeom,
+        today,
+        headerHeight: 0,
+        density,
+      });
+
+      const groupSlot = layout.rowSlots[0];
+      expect(groupSlot?.kind).toBe('project-group');
+      if (groupSlot?.kind === 'project-group') {
+        expect(groupSlot.height).toBe(density.milestoneRowHeight);
+        expect(groupSlot.summaryRect?.height).toBe(expectedSummaryH);
+      }
+
+      const rowSlot = layout.rowSlots[1];
+      expect(rowSlot).toMatchObject({ kind: 'row', top: density.milestoneRowHeight, height: density.rowHeight });
+
+      const issueBar = layout.bars.find((b) => b.id === 'ENG-1');
+      expect(issueBar).toBeDefined();
+      if (issueBar) {
+        expect(issueBar.bottom - issueBar.top).toBe(density.barHeight);
+        expect(issueBar.centerY).toBe(density.milestoneRowHeight + density.rowHeight / 2);
+      }
+
+      expect(layout.contentHeight).toBe(2 * density.milestoneRowHeight + 2 * density.rowHeight);
+    }
   });
 
   it('emits unscheduled rowSlots without bars/obstacles and expands milestone sub-rows in Project scope', () => {

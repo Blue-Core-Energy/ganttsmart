@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimeScale } from '@/types';
 import { parseIsoLocal } from './date';
-import { ROW_HEIGHT } from './ganttLayout';
+import { computeLayoutDensity, DEFAULT_ROW_DENSITY, ROW_HEIGHT } from './ganttLayout';
 import {
   anchorDayOffset,
   anchoredScrollLeft,
@@ -207,14 +207,14 @@ describe('TimelineGeometry', () => {
         left: 112.5 - 8,
         right: 112.5 + 100 + 8,
         width: 116,
-        top: 3,
-        bottom: 3 + MILESTONE_LABEL_HEIGHT,
+        top: DEFAULT_ROW_DENSITY.milestoneLaneTops[0],
+        bottom: DEFAULT_ROW_DENSITY.milestoneLaneTops[0] + MILESTONE_LABEL_HEIGHT,
         height: MILESTONE_LABEL_HEIGHT,
         flipped: false,
       });
 
       const lane1 = geom.milestoneRect({ dayOffset: 4, labelWidth: 100, lane: 1 });
-      expect(lane1.top).toBe(23);
+      expect(lane1.top).toBe(DEFAULT_ROW_DENSITY.milestoneLaneTops[1]);
 
       const rightEdge = geom.milestoneRect({ dayOffset: 38, labelWidth: 120, lane: 0 });
       expect(rightEdge.flipped).toBe(true);
@@ -227,7 +227,31 @@ describe('TimelineGeometry', () => {
         lane: 0,
         hasMultipleLanes: false,
       });
-      expect(singleInline.top).toBe((ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2);
+      expect(singleInline.top).toBe(Math.floor((ROW_HEIGHT - MILESTONE_LABEL_HEIGHT) / 2));
+    });
+
+    it('uses density.milestoneLaneTops and density.rowHeight across all quantized density tiers', () => {
+      for (const vh of [720, 900, 1440]) {
+        const density = computeLayoutDensity(vh);
+        const tieredGeom = createTimelineGeometry({
+          chartStart,
+          totalDays: 40,
+          dayWidth: 25,
+          timeScale: 'day',
+          fixedColsWidth: 400,
+          today,
+          density,
+        });
+        expect(tieredGeom.milestoneRect({ dayOffset: 4, labelWidth: 80, lane: 0 }).top).toBe(
+          density.milestoneLaneTops[0],
+        );
+        expect(tieredGeom.milestoneRect({ dayOffset: 4, labelWidth: 80, lane: 1 }).top).toBe(
+          density.milestoneLaneTops[1],
+        );
+        expect(tieredGeom.milestoneRect({ dayOffset: 4, labelWidth: 80, lane: 0, hasMultipleLanes: false }).top).toBe(
+          Math.floor((density.rowHeight - MILESTONE_LABEL_HEIGHT) / 2),
+        );
+      }
     });
 
     it('computes spanRect relative to the timeline origin', () => {

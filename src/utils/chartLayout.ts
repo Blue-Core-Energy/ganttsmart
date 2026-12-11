@@ -2,7 +2,7 @@ import type { ActiveScope, GanttRowItem, Milestone, Task } from '@/types';
 import { estimateNarrowBarLabelWidth, resolveBarDrag } from './barDrag';
 import { compact } from './compact';
 import type { BarRect, ObstacleRect } from './dependencyArrows';
-import { BAR_HEIGHT, MILESTONE_ROW_HEIGHT, ROW_HEIGHT } from './ganttLayout';
+import { type RowDensity } from './ganttLayout';
 import {
   assignMilestoneLanes,
   classifyMilestones,
@@ -36,7 +36,7 @@ export type ChartRowSlot =
       isCollapsed: boolean;
       milestones: PositionedMilestone[];
       lanes: ReadonlyMap<string, 0 | 1>;
-      summaryRect: { left: number; width: number } | null;
+      summaryRect: { left: number; width: number; height: number } | null;
     }
   | {
       kind: 'row';
@@ -66,6 +66,7 @@ export interface BuildChartLayoutInput {
   headerHeight?: number;
   knownTasks?: readonly Task[];
   hasScheduledContent?: boolean;
+  density?: RowDensity;
 }
 
 function milestoneToRow(m: ClassifiedMilestone | Milestone): GanttRowItem {
@@ -125,7 +126,11 @@ export function buildChartLayout({
   headerHeight = 0,
   knownTasks = [],
   hasScheduledContent,
+  density: inputDensity,
 }: BuildChartLayoutInput): ChartLayout {
+  const density = inputDensity ?? geometry.density;
+  const { rowHeight, barHeight, milestoneRowHeight } = density;
+  const summaryHalfH = Math.floor((barHeight - 4) / 2);
   const isProjectScope = !scope || scope.kind === 'project';
   const isGroupedByProject = projectGroups.length >= 2;
   const hasContent =
@@ -171,6 +176,7 @@ export function buildChartLayout({
     rowTop: number,
     hasMultipleLanes: boolean,
     ownerId?: string,
+    slotHeight = milestoneRowHeight,
   ) => {
     for (const m of items) {
       const width = estimateMilestoneWidth(m.name);
@@ -180,6 +186,7 @@ export function buildChartLayout({
         labelWidth: width,
         lane,
         hasMultipleLanes,
+        rowHeight: slotHeight,
       });
       obstacles.push(
         compact({
@@ -196,15 +203,15 @@ export function buildChartLayout({
 
   const addRowSlot = (row: GanttRowItem) => {
     const rowTop = y;
-    const cy = rowTop + ROW_HEIGHT / 2;
+    const cy = rowTop + rowHeight / 2;
     const barId = row.kind === 'issue' ? row.id : row.rowKey;
 
     if (row.due && !row.isUnscheduled) {
       const resolved = resolveBarDrag({ row, geometry, today, mode: 'none' });
       const left = geometry.fixedColsWidth + resolved.left;
       const right = geometry.fixedColsWidth + resolved.visualRight;
-      const top = cy - BAR_HEIGHT / 2;
-      const bottom = cy + BAR_HEIGHT / 2;
+      const top = cy - barHeight / 2;
+      const bottom = cy + barHeight / 2;
 
       if (right > left) {
         bars.push({
@@ -245,7 +252,7 @@ export function buildChartLayout({
       const inRange = milestonesInRange(scheduled);
       if (inRange.length > 0) {
         const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
-        addMilestoneObstacles(inRange, lanes, rowTop, lanes.size > 1, row.rowKey);
+        addMilestoneObstacles(inRange, lanes, rowTop, lanes.size > 1, row.rowKey, rowHeight);
       }
     }
 
@@ -253,17 +260,17 @@ export function buildChartLayout({
       kind: 'row',
       rowKey: row.rowKey,
       top: rowTop,
-      height: ROW_HEIGHT,
+      height: rowHeight,
       row,
     });
-    y += ROW_HEIGHT;
+    y += rowHeight;
   };
 
   const addProjectGroupSlot = (group: ProjectGroup) => {
     const rowTop = y;
     const isCollapsed = collapsed.has(group.id);
     const barId = projectBarId(group.id);
-    let summaryRect: { left: number; width: number } | null = null;
+    let summaryRect: { left: number; width: number; height: number } | null = null;
 
     if (group.summaryStart && group.summaryEnd) {
       const rect = geometry.barRect({
@@ -273,9 +280,9 @@ export function buildChartLayout({
       });
       const left = geometry.fixedColsWidth + rect.left;
       const right = geometry.fixedColsWidth + rect.right;
-      const cy = rowTop + MILESTONE_ROW_HEIGHT / 2;
-      const top = cy - 11;
-      const bottom = cy + 11;
+      const cy = rowTop + milestoneRowHeight / 2;
+      const top = cy - summaryHalfH;
+      const bottom = cy + summaryHalfH;
       if (right > left) {
         bars.push({
           rowKey: barId,
@@ -288,28 +295,28 @@ export function buildChartLayout({
           connectable: false,
         });
         obstacles.push({ left, right, top, bottom, ownerId: barId, kind: 'bar' });
-        summaryRect = { left: rect.left, width: rect.width };
+        summaryRect = { left: rect.left, width: rect.width, height: summaryHalfH * 2 };
       }
     }
 
     const inRange = milestonesInRange(group.scheduledMilestones);
     const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
     if (inRange.length > 0) {
-      addMilestoneObstacles(inRange, lanes, rowTop, true, barId);
+      addMilestoneObstacles(inRange, lanes, rowTop, true, barId, milestoneRowHeight);
     }
 
     rowSlots.push({
       kind: 'project-group',
       rowKey: barId,
       top: rowTop,
-      height: MILESTONE_ROW_HEIGHT,
+      height: milestoneRowHeight,
       group,
       isCollapsed,
       milestones: inRange,
       lanes,
       summaryRect,
     });
-    y += MILESTONE_ROW_HEIGHT;
+    y += milestoneRowHeight;
   };
 
   if (!isProjectScope) {
@@ -341,14 +348,14 @@ export function buildChartLayout({
       kind: 'milestone-header',
       rowKey: '__milestone-row__',
       top: y,
-      height: MILESTONE_ROW_HEIGHT,
+      height: milestoneRowHeight,
       milestones: inRange,
       lanes,
       isExpanded: milestonesExpanded,
       milestoneCount: scheduledMilestones.length + unscheduledMilestones.length,
       scheduledCount: scheduledMilestones.length,
     });
-    y += MILESTONE_ROW_HEIGHT;
+    y += milestoneRowHeight;
     if (milestonesExpanded) {
       for (const m of [...scheduledMilestones, ...unscheduledMilestones]) {
         const rowTop = y;
@@ -358,7 +365,7 @@ export function buildChartLayout({
           const dayOffset = geometry.dayOffsetForDate(effectiveDate);
           if (geometry.isDayOffsetInRange(dayOffset)) {
             const msX = geometry.fixedColsWidth + geometry.xForDay(dayOffset) + geometry.dayWidth / 2;
-            const msCy = rowTop + ROW_HEIGHT / 2;
+            const msCy = rowTop + rowHeight / 2;
             bars.push({
               rowKey: msRow.rowKey,
               id: msRow.rowKey,
@@ -375,10 +382,10 @@ export function buildChartLayout({
           kind: 'row',
           rowKey: msRow.rowKey,
           top: rowTop,
-          height: ROW_HEIGHT,
+          height: rowHeight,
           row: msRow,
         });
-        y += ROW_HEIGHT;
+        y += rowHeight;
       }
     }
     for (const row of rows) {
