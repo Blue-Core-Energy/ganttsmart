@@ -17,6 +17,8 @@ import {
 
 export const NORMAL_ARROW_COLOR_DARK = '#e4e4e7';
 export const NORMAL_ARROW_COLOR_LIGHT = '#3f3f46';
+export const PROJECT_ARROW_COLOR_DARK = '#8b5cf6';
+export const PROJECT_ARROW_COLOR_LIGHT = '#7c3aed';
 
 function readIsLightTheme(): boolean {
   return typeof document !== 'undefined' && document.documentElement.classList.contains('light');
@@ -49,8 +51,8 @@ interface Props {
   fixedColsWidth?: number;
   /** Active bar drag state updated via `rAF` for smooth live arrow tracking */
   activeBarDrag?: ActiveBarDrag | null;
-  selectedArrow?: { sourceId: string; targetId: string } | null;
-  onSelectArrow?: (sourceId: string, targetId: string) => void;
+  selectedArrow?: { sourceId: string; targetId: string; kind?: DependencyEdgeKind } | null;
+  onSelectArrow?: (sourceId: string, targetId: string, kind?: DependencyEdgeKind) => void;
   onRemoveArrow?: (sourceId: string, targetId: string) => void;
   /** Optional controlled bar hover id (falls back to delegated hover tracking on containerRef) */
   hoveredTaskId?: string | null;
@@ -71,6 +73,9 @@ interface Arrow extends DependencyArrowEdge {
   violated: boolean;
   conflictCount: number;
   crossProject: boolean;
+  sourceLabel?: string;
+  targetLabel?: string;
+  readOnly?: boolean;
   members: Array<{ sourceId: string; targetId: string }>;
 }
 
@@ -78,10 +83,11 @@ interface ArrowPathProps {
   arrow: RoutedDependencyArrow & Arrow;
   normalColor: string;
   criticalColor: string;
+  projectColor: string;
   isSelected: boolean;
   isHighlighted: boolean;
   isCritical: boolean;
-  onSelectArrow?: ((sourceId: string, targetId: string) => void) | undefined;
+  onSelectArrow?: ((sourceId: string, targetId: string, kind?: DependencyEdgeKind) => void) | undefined;
   onRemoveArrow?: ((sourceId: string, targetId: string) => void) | undefined;
 }
 
@@ -89,6 +95,7 @@ function ArrowPathItem({
   arrow: a,
   normalColor,
   criticalColor,
+  projectColor,
   isSelected,
   isHighlighted,
   isCritical,
@@ -142,10 +149,19 @@ function ArrowPathItem({
     );
   }
 
-  const color = a.violated ? '#f97316' : a.crossProject ? '#8b5cf6' : isCritical ? criticalColor : normalColor;
+  const isProjectArrow = a.kind === 'project';
+  const color = a.violated
+    ? '#f97316'
+    : isProjectArrow
+      ? projectColor
+      : a.crossProject
+        ? '#8b5cf6'
+        : isCritical
+          ? criticalColor
+          : normalColor;
 
-  // Solid subtle stroke for normal dependencies; dashed for violated and cross-project
-  const strokeDasharray = a.violated ? '8 4' : a.crossProject ? '4 3' : undefined;
+  // Solid subtle stroke for normal dependencies; dashed for violated, cross-project, and project links
+  const strokeDasharray = a.violated ? '8 4' : isProjectArrow || a.crossProject ? '4 3' : undefined;
   const strokeWidth = isSelected
     ? isCritical || a.violated
       ? 3
@@ -153,15 +169,16 @@ function ArrowPathItem({
     : isCritical
       ? 2.5
       : isHighlighted
-        ? a.violated
+        ? a.violated || isProjectArrow
           ? 2.5
           : 2
-        : a.violated
+        : a.violated || isProjectArrow
           ? 2
           : 1.5;
 
   const { stemPath, headPath } = buildArrowGeometry(a.path, a.toX, a.toY, a.entrySide ?? 'left');
   const tooltip = formatArrowTooltip(a);
+  const ariaLabel = isProjectArrow ? `Project dependency: ${tooltip}` : `Dependency: ${tooltip}`;
 
   return (
     <g>
@@ -176,24 +193,31 @@ function ArrowPathItem({
         role="button"
         tabIndex={0}
         aria-pressed={isSelected}
-        aria-label={`Dependency: ${tooltip}`}
+        aria-label={ariaLabel}
         className="dep-arrow-hit pointer-events-auto cursor-pointer"
         onClick={(e) => {
           e.stopPropagation();
-          onSelectArrow?.(a.sourceId, a.targetId);
+          onSelectArrow?.(a.sourceId, a.targetId, a.kind);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
-            onSelectArrow?.(a.sourceId, a.targetId);
-          } else if ((e.key === 'Delete' || e.key === 'Backspace') && isSelected && onRemoveArrow) {
+            onSelectArrow?.(a.sourceId, a.targetId, a.kind);
+          } else if (
+            (e.key === 'Delete' || e.key === 'Backspace') &&
+            isSelected &&
+            !a.readOnly &&
+            !isProjectArrow &&
+            onRemoveArrow
+          ) {
             e.preventDefault();
             e.stopPropagation();
             onRemoveArrow(a.sourceId, a.targetId);
           }
         }}
         data-arrow-hit-target={`${a.sourceId}->${a.targetId}`}
+        data-arrow-kind={a.kind}
       />
       {/* Subtle 3px bg-primary halo on unavoidable bar/obstacle crossings */}
       {a.hasObstacleCrossing && (
@@ -217,7 +241,9 @@ function ArrowPathItem({
         strokeDasharray={strokeDasharray}
         data-arrow-source={a.sourceId}
         data-arrow-target={a.targetId}
+        data-arrow-kind={a.kind}
         data-cross-project={a.crossProject ? 'true' : undefined}
+        data-read-only={a.readOnly || isProjectArrow ? 'true' : undefined}
         data-selected={isSelected ? 'true' : undefined}
         data-highlighted={isHighlighted ? 'true' : undefined}
         data-critical={isCritical ? 'true' : undefined}
@@ -228,6 +254,7 @@ function ArrowPathItem({
         d={headPath}
         fill={color}
         data-arrow-head={`${a.sourceId}->${a.targetId}`}
+        data-arrow-kind={a.kind}
         className="pointer-events-none"
       />
     </g>
@@ -249,26 +276,29 @@ function buildRawArrows(
     const kind: DependencyEdgeKind = edge.kind ?? 'issue';
     const { source, target } = resolved;
     const conflictCount =
-      kind === 'milestone'
-        ? 0
-        : edge.members.filter((m) => depViolations?.get(m.targetId)?.includes(m.sourceId)).length;
+      kind === 'issue' ? edge.members.filter((m) => depViolations?.get(m.targetId)?.includes(m.sourceId)).length : 0;
 
-    rawArrows.push({
-      kind,
-      fromX: source.right,
-      fromY: source.centerY,
-      toX: target.left,
-      toY: target.centerY,
-      targetRight: target.right,
-      targetTop: target.top,
-      targetBottom: target.bottom,
-      sourceId: edge.sourceId,
-      targetId: edge.targetId,
-      violated: conflictCount > 0,
-      conflictCount,
-      crossProject: edge.crossProject,
-      members: edge.members,
-    });
+    rawArrows.push(
+      compact({
+        kind,
+        fromX: source.right,
+        fromY: source.centerY,
+        toX: target.left,
+        toY: target.centerY,
+        targetRight: target.right,
+        targetTop: target.top,
+        targetBottom: target.bottom,
+        sourceId: edge.sourceId,
+        targetId: edge.targetId,
+        violated: conflictCount > 0,
+        conflictCount,
+        crossProject: edge.crossProject,
+        sourceLabel: edge.sourceLabel,
+        targetLabel: edge.targetLabel,
+        readOnly: edge.readOnly ?? (kind === 'project' ? true : undefined),
+        members: edge.members,
+      }),
+    );
   }
 
   return rawArrows;
@@ -358,6 +388,7 @@ export default memo(function DependencyArrows({
 
   const normalColor = isLightTheme ? NORMAL_ARROW_COLOR_LIGHT : NORMAL_ARROW_COLOR_DARK;
   const criticalColor = isLightTheme ? '#e11d48' : '#f43f5e';
+  const projectColor = isLightTheme ? PROJECT_ARROW_COLOR_LIGHT : PROJECT_ARROW_COLOR_DARK;
 
   const effectiveTimelineLeft = timelineLeft ?? fixedColsWidth;
   const minX = effectiveTimelineLeft !== undefined ? effectiveTimelineLeft + 2 : undefined;
@@ -452,7 +483,11 @@ export default memo(function DependencyArrows({
   const isArrowFocused = useCallback(
     (a: Arrow) => {
       if (selectedArrow) {
-        return a.sourceId === selectedArrow.sourceId && a.targetId === selectedArrow.targetId;
+        return (
+          a.sourceId === selectedArrow.sourceId &&
+          a.targetId === selectedArrow.targetId &&
+          (selectedArrow.kind === undefined || a.kind === selectedArrow.kind)
+        );
       }
       if (hasHoveredArrows) {
         return matchesHoveredBar(a);
@@ -522,6 +557,7 @@ export default memo(function DependencyArrows({
                 arrow={a}
                 normalColor={normalColor}
                 criticalColor={criticalColor}
+                projectColor={projectColor}
                 isSelected={false}
                 isHighlighted={false}
                 isCritical={false}
@@ -536,7 +572,8 @@ export default memo(function DependencyArrows({
             a.kind !== 'milestone' &&
             selectedArrow &&
             selectedArrow.sourceId === a.sourceId &&
-            selectedArrow.targetId === a.targetId,
+            selectedArrow.targetId === a.targetId &&
+            (selectedArrow.kind === undefined || a.kind === selectedArrow.kind),
           );
           const isCritical = isArrowCritical(a);
           return (
@@ -545,6 +582,7 @@ export default memo(function DependencyArrows({
               arrow={a}
               normalColor={normalColor}
               criticalColor={criticalColor}
+              projectColor={projectColor}
               isSelected={isSelected}
               isHighlighted={hasActiveFocus && !isSelected}
               isCritical={isCritical}

@@ -19,6 +19,7 @@ import type {
   Filters,
   GanttRowItem,
   Milestone,
+  ProjectRelationNode,
   ProjectSummary,
   RowInlineEditHandlers,
   Task,
@@ -36,7 +37,12 @@ import {
   startOfQuarter,
   startOfWeek,
 } from '@/utils/date';
-import { resolveDependencyEdges, resolveMilestoneDependencyEdges } from '@/utils/dependencyArrows';
+import {
+  resolveDependencyEdges,
+  resolveMilestoneDependencyEdges,
+  resolveProjectDependencyEdges,
+  type DependencyEdgeKind,
+} from '@/utils/dependencyArrows';
 import { computeLayoutDensity, DEFAULT_ROW_DENSITY, type RowDensity } from '@/utils/ganttLayout';
 import { buildNonWorkSpans } from '@/utils/daysOff';
 import { buildChartLayout, type ChartRowSlot, type PositionedMilestone } from '@/utils/chartLayout';
@@ -164,6 +170,8 @@ interface Props {
   rows?: GanttRowItem[];
   expandedRowKeys?: ReadonlySet<string>;
   hiddenInto?: ReadonlyMap<string, string>;
+  projectRelations?: ProjectRelationNode[];
+  projectHiddenInto?: ReadonlyMap<string, string>;
   onToggleExpand?: (rowKey: string) => void;
   expandableRowCount?: number;
   allExpanded?: boolean;
@@ -319,6 +327,8 @@ export default function GanttChart({
   rows: propRows,
   expandedRowKeys: propExpandedRowKeys,
   hiddenInto: propHiddenInto,
+  projectRelations,
+  projectHiddenInto,
   onToggleExpand,
   expandableRowCount,
   allExpanded,
@@ -392,15 +402,19 @@ export default function GanttChart({
     }
   }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [selectedArrow, setSelectedArrow] = useState<{ sourceId: string; targetId: string } | null>(null);
+  const [selectedArrow, setSelectedArrow] = useState<{
+    sourceId: string;
+    targetId: string;
+    kind?: DependencyEdgeKind;
+  } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const handleSelectArrow = useCallback((sourceId: string, targetId: string) => {
+  const handleSelectArrow = useCallback((sourceId: string, targetId: string, kind?: DependencyEdgeKind) => {
     setSelectedArrow((prev) => {
-      if (prev && prev.sourceId === sourceId && prev.targetId === targetId) {
+      if (prev && prev.sourceId === sourceId && prev.targetId === targetId && prev.kind === kind) {
         return null;
       }
-      return { sourceId, targetId };
+      return compact({ sourceId, targetId, kind });
     });
   }, []);
 
@@ -920,83 +934,12 @@ export default function GanttChart({
     }
     return merged;
   }, [propHiddenInto, isGroupedByProject, collapsedProjects, projectGroups]);
-  const issueEdges = useMemo(() => resolveDependencyEdges(tasks, hiddenInto), [tasks, hiddenInto]);
+  const issueDependencyEdges = useMemo(() => resolveDependencyEdges(tasks, hiddenInto), [tasks, hiddenInto]);
   const milestoneEdges = useMemo(
     () =>
       isProjectScope && !isGroupedByProject && milestonesExpanded ? resolveMilestoneDependencyEdges(unifiedRows) : [],
     [isProjectScope, isGroupedByProject, milestonesExpanded, unifiedRows],
   );
-  const dependencyEdges = useMemo(
-    () => (milestoneEdges.length > 0 ? [...issueEdges, ...milestoneEdges] : issueEdges),
-    [issueEdges, milestoneEdges],
-  );
-  // A selection only stays active while its dependency is still drawn (including rolled-up edges on
-  // collapsed parents). Otherwise nothing stays dimmed or highlighted for a missing arrow.
-  const activeSelectedArrow = useMemo(() => {
-    if (!selectedArrow) return null;
-    return dependencyEdges.some(
-      (e) => e.kind !== 'milestone' && e.sourceId === selectedArrow.sourceId && e.targetId === selectedArrow.targetId,
-    )
-      ? selectedArrow
-      : null;
-  }, [selectedArrow, dependencyEdges]);
-
-  useEffect(() => {
-    if (selectedArrow && !activeSelectedArrow) setSelectedArrow(null);
-  }, [selectedArrow, activeSelectedArrow]);
-
-  useEffect(() => {
-    if (!activeSelectedArrow) return;
-    const onDocClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-arrow-hit-target]')) return;
-      setSelectedArrow(null);
-    };
-    document.addEventListener('click', onDocClick);
-    return () => {
-      document.removeEventListener('click', onDocClick);
-    };
-  }, [activeSelectedArrow]);
-
-  const handleRemoveArrow = useCallback(
-    (sourceId: string, targetId: string) => {
-      const edge = dependencyEdges.find(
-        (e) => e.kind !== 'milestone' && e.sourceId === sourceId && e.targetId === targetId,
-      );
-      if (!edge) return;
-      setSelectedArrow(null);
-      for (const m of edge.members) {
-        void onRemoveRelation(m.sourceId, m.targetId);
-      }
-    },
-    [dependencyEdges, onRemoveRelation],
-  );
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
-        setSelectedArrow(null);
-        return;
-      }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.defaultPrevented && activeSelectedArrow) {
-        const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest('input, textarea, select, [contenteditable="true"], [data-inline-edit]')) return;
-        if (target instanceof HTMLElement && target.isContentEditable) return;
-        e.preventDefault();
-        handleRemoveArrow(activeSelectedArrow.sourceId, activeSelectedArrow.targetId);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [activeSelectedArrow, handleRemoveArrow]);
-
-  const highlightedTaskIds = useMemo(() => {
-    if (!activeSelectedArrow) return undefined;
-    return new Set([activeSelectedArrow.sourceId, activeSelectedArrow.targetId]);
-  }, [activeSelectedArrow]);
 
   const hasScheduledContent =
     unifiedRows.length > 0 ||
@@ -1444,6 +1387,105 @@ export default function GanttChart({
       density,
     ],
   );
+
+  const nonIssueRowLabels = useMemo(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0) return undefined;
+    const map = new Map<string, string>();
+    for (const r of unifiedRows) {
+      if (r.kind !== 'issue') map.set(r.rowKey, r.title);
+    }
+    return map;
+  }, [isProjectScope, projectRelations, unifiedRows]);
+
+  const projectDependencyEdges = useMemo(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0) return [];
+    return resolveProjectDependencyEdges(
+      compact({
+        projectRelations,
+        bars: chartLayout.bars,
+        projectHiddenInto,
+        rowLabels: nonIssueRowLabels,
+      }),
+    );
+  }, [isProjectScope, projectRelations, chartLayout.bars, projectHiddenInto, nonIssueRowLabels]);
+
+  const dependencyEdges = useMemo(() => {
+    if (milestoneEdges.length === 0 && projectDependencyEdges.length === 0) return issueDependencyEdges;
+    return [...issueDependencyEdges, ...milestoneEdges, ...projectDependencyEdges];
+  }, [issueDependencyEdges, milestoneEdges, projectDependencyEdges]);
+
+  // A selection only stays active while its dependency is still drawn (including rolled-up edges on
+  // collapsed parents). Otherwise nothing stays dimmed or highlighted for a missing arrow.
+  const activeSelectedArrow = useMemo(() => {
+    if (!selectedArrow) return null;
+    return dependencyEdges.some(
+      (e) =>
+        e.kind !== 'milestone' &&
+        e.sourceId === selectedArrow.sourceId &&
+        e.targetId === selectedArrow.targetId &&
+        (selectedArrow.kind === undefined || (e.kind ?? 'issue') === selectedArrow.kind),
+    )
+      ? selectedArrow
+      : null;
+  }, [selectedArrow, dependencyEdges]);
+
+  useEffect(() => {
+    if (selectedArrow && !activeSelectedArrow) setSelectedArrow(null);
+  }, [selectedArrow, activeSelectedArrow]);
+
+  useEffect(() => {
+    if (!activeSelectedArrow) return;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-arrow-hit-target]')) return;
+      setSelectedArrow(null);
+    };
+    document.addEventListener('click', onDocClick);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+    };
+  }, [activeSelectedArrow]);
+
+  const handleRemoveArrow = useCallback(
+    (sourceId: string, targetId: string) => {
+      const edge = dependencyEdges.find(
+        (e) => e.sourceId === sourceId && e.targetId === targetId && (e.kind ?? 'issue') === 'issue',
+      );
+      if (!edge || edge.readOnly) return;
+      setSelectedArrow(null);
+      for (const m of edge.members) {
+        void onRemoveRelation(m.sourceId, m.targetId);
+      }
+    },
+    [dependencyEdges, onRemoveRelation],
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        setSelectedArrow(null);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.defaultPrevented && activeSelectedArrow) {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('input, textarea, select, [contenteditable="true"], [data-inline-edit]')) return;
+        if (target instanceof HTMLElement && target.isContentEditable) return;
+        if (activeSelectedArrow.kind === 'project' || activeSelectedArrow.kind === 'milestone') return;
+        e.preventDefault();
+        handleRemoveArrow(activeSelectedArrow.sourceId, activeSelectedArrow.targetId);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeSelectedArrow, handleRemoveArrow]);
+
+  const highlightedTaskIds = useMemo(() => {
+    if (!activeSelectedArrow) return undefined;
+    return new Set([activeSelectedArrow.sourceId, activeSelectedArrow.targetId]);
+  }, [activeSelectedArrow]);
 
   const lastFrozenOffset =
     stickyColumnInfo.lastFrozenKey !== null ? stickyColumnInfo.offsets[stickyColumnInfo.lastFrozenKey] : undefined;

@@ -108,6 +108,7 @@ export default function GanttView({
     initiativesById,
     projectNodes,
     projectsById,
+    projectRelations,
     activeScope,
     preferredInitiativePath,
     selectScope,
@@ -119,6 +120,7 @@ export default function GanttView({
     allExpanded,
     rows,
     hiddenInto,
+    projectHiddenInto,
     memberProjectIds,
     unloadedProjectIds,
     loadedPrimaryTasks,
@@ -644,6 +646,8 @@ export default function GanttView({
           rows={rows}
           expandedRowKeys={expandedRowKeys}
           hiddenInto={hiddenInto}
+          projectRelations={projectRelations}
+          projectHiddenInto={projectHiddenInto}
           onToggleExpand={toggleExpanded}
           expandableRowCount={expandableRowCount}
           allExpanded={allExpanded}

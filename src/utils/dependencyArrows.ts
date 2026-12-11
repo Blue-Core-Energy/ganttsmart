@@ -1,4 +1,5 @@
-import type { GanttRowItem, Task } from '@/types';
+import type { GanttRowItem, ProjectRelationNode, Task } from '@/types';
+import { compact } from './compact';
 import { BAR_HEIGHT, ROW_HEIGHT } from './ganttLayout';
 
 /** Horizontal run leaving a source bar */
@@ -221,13 +222,25 @@ export function buildMilestoneArrowStem(path: string, toX: number): string {
 }
 
 export function formatArrowTooltip(arrow: {
+  kind?: DependencyEdgeKind;
   sourceId: string;
   targetId: string;
+  sourceLabel?: string;
+  targetLabel?: string;
+  readOnly?: boolean;
   violated: boolean;
   conflictCount: number;
   crossProject: boolean;
   members: Array<{ sourceId: string; targetId: string }>;
 }): string {
+  if (arrow.kind === 'project') {
+    const src = arrow.sourceLabel || arrow.sourceId;
+    const dst = arrow.targetLabel || arrow.targetId;
+    if (arrow.members.length > 1) {
+      return `${arrow.members.length} project dependencies: ${src} → ${dst} (read-only)`;
+    }
+    return `${src} blocks ${dst} (read-only)`;
+  }
   const members = arrow.members.length > 0 ? arrow.members : [{ sourceId: arrow.sourceId, targetId: arrow.targetId }];
   const crossSuffix = arrow.crossProject ? ' · Cross-project' : '';
   if (members.length > 1) {
@@ -1421,14 +1434,20 @@ export type DependencyEdgeKind = 'issue' | 'project' | 'milestone';
 export interface DependencyEdge {
   /** Discriminant distinguishing issue blocking, project links, and milestone assignments (defaults to `'issue'`). */
   kind?: DependencyEdgeKind;
-  /** Id of the task whose bar the arrow leaves — a collapsed ancestor when the real source is hidden */
+  /** Id of the task/bar whose bar the arrow leaves — a collapsed ancestor when the real source is hidden */
   sourceId: string;
-  /** Id of the task whose bar the arrow enters — a collapsed ancestor when the real target is hidden */
+  /** Id of the task/bar whose bar the arrow enters — a collapsed ancestor when the real target is hidden */
   targetId: string;
-  /** The task-level dependencies this arrow stands for (more than one when several roll up together) */
+  /** The underlying dependencies this arrow stands for (more than one when several roll up together) */
   members: Array<{ sourceId: string; targetId: string }>;
-  /** True when any member involves a cross-project task */
+  /** True when any member involves a cross-project task or project-level relation */
   crossProject: boolean;
+  /** Human-readable label for the visible source endpoint (used on project/initiative edges) */
+  sourceLabel?: string;
+  /** Human-readable label for the visible target endpoint (used on project/initiative edges) */
+  targetLabel?: string;
+  /** True when the dependency is read-only in GanttSmart (e.g. project relations) */
+  readOnly?: boolean;
 }
 
 /**
@@ -1472,10 +1491,11 @@ export function resolveDependencyEdges(
     const targetId = hiddenInto.get(blocked.id) ?? blocked.id;
     if (sourceId === targetId) return;
 
-    const key = `${sourceId}->${targetId}`;
+    const kind: DependencyEdgeKind = 'issue';
+    const key = `${kind}:${sourceId}->${targetId}`;
     let edge = edges.get(key);
     if (!edge) {
-      edge = { sourceId, targetId, members: [], crossProject: false };
+      edge = { kind, sourceId, targetId, members: [], crossProject: false };
       edges.set(key, edge);
     }
     if (!edge.members.some((m) => m.sourceId === blocker.id && m.targetId === blocked.id)) {
@@ -1500,6 +1520,166 @@ export function resolveDependencyEdges(
       const blocker = taskById.get(blockerId);
       if (!blocker) continue;
       recordRelation(blocker, task);
+    }
+  }
+
+  return [...edges.values()];
+}
+
+export interface ResolveProjectDependencyEdgesOptions {
+  projectRelations: readonly ProjectRelationNode[];
+  bars: readonly BarRect[];
+  projectHiddenInto?: ReadonlyMap<string, string>;
+  rowLabels?: ReadonlyMap<string, string>;
+  projectsById?: ReadonlyMap<string, { name: string }>;
+  initiativesById?: ReadonlyMap<string, { name: string }>;
+  /** How to resolve shared projects appearing under multiple expanded initiatives (defaults to `'nearest'`). */
+  fanOutMode?: 'nearest' | 'all';
+}
+
+function projectIdFromBarRowKey(rowKey: string): string | null {
+  const lastSlash = rowKey.lastIndexOf('/');
+  const lastSeg = lastSlash === -1 ? rowKey : rowKey.slice(lastSlash + 1);
+  return lastSeg.startsWith('proj:') ? lastSeg.slice(5) : null;
+}
+
+function initiativeIdFromBarRowKey(rowKey: string): string | null {
+  const lastSlash = rowKey.lastIndexOf('/');
+  const lastSeg = lastSlash === -1 ? rowKey : rowKey.slice(lastSlash + 1);
+  return lastSeg.startsWith('init:') ? lastSeg.slice(5) : null;
+}
+
+/**
+ * Resolve read-only finish-to-start (`end` -> `start`) project-to-project dependency edges.
+ * Projects inside collapsed initiatives roll up via `projectHiddenInto`, self-loops are suppressed,
+ * and shared projects visible under multiple expanded initiatives pick the nearest/shared-container
+ * pair by `sharedRowKeyPrefixDepth` + minimum vertical distance (unless `fanOutMode === 'all'`).
+ */
+export function resolveProjectDependencyEdges({
+  projectRelations,
+  bars,
+  projectHiddenInto,
+  rowLabels,
+  projectsById,
+  initiativesById,
+  fanOutMode = 'nearest',
+}: ResolveProjectDependencyEdgesOptions): DependencyEdge[] {
+  if (projectRelations.length === 0 || bars.length === 0) return [];
+
+  const barsByRowKey = new Map<string, BarRect>();
+  const barsByProjectId = new Map<string, BarRect[]>();
+  for (const bar of bars) {
+    if (!isValidBarRect(bar)) continue;
+    if (!barsByRowKey.has(bar.rowKey)) {
+      barsByRowKey.set(bar.rowKey, bar);
+    }
+    const pid = projectIdFromBarRowKey(bar.rowKey);
+    if (pid) {
+      let list = barsByProjectId.get(pid);
+      if (!list) {
+        list = [];
+        barsByProjectId.set(pid, list);
+      }
+      list.push(bar);
+    }
+  }
+
+  const resolveEndpointLabel = (barKey: string, hiddenAnchor: string | undefined, projectId: string): string => {
+    const fromRows = rowLabels?.get(barKey);
+    if (fromRows) return fromRows;
+    if (hiddenAnchor) {
+      const initId = initiativeIdFromBarRowKey(hiddenAnchor);
+      const initName = initId ? initiativesById?.get(initId)?.name : undefined;
+      if (initName) return initName;
+    }
+    return projectsById?.get(projectId)?.name ?? barKey;
+  };
+
+  const edges = new Map<string, DependencyEdge>();
+
+  const recordEdge = (
+    sourceBar: BarRect,
+    targetBar: BarRect,
+    rel: ProjectRelationNode,
+    srcHidden: string | undefined,
+    dstHidden: string | undefined,
+  ) => {
+    const sourceId = sourceBar.rowKey;
+    const targetId = targetBar.rowKey;
+    if (sourceId === targetId) return;
+
+    const kind: DependencyEdgeKind = 'project';
+    const key = `${kind}:${sourceId}->${targetId}`;
+    let edge = edges.get(key);
+    if (!edge) {
+      edge = compact({
+        kind,
+        sourceId,
+        targetId,
+        members: [],
+        crossProject: true,
+        sourceLabel: resolveEndpointLabel(sourceId, srcHidden, rel.projectId),
+        targetLabel: resolveEndpointLabel(targetId, dstHidden, rel.relatedProjectId),
+        readOnly: true,
+      });
+      edges.set(key, edge);
+    }
+    const memberSrc = `proj:${rel.projectId}`;
+    const memberDst = `proj:${rel.relatedProjectId}`;
+    if (!edge.members.some((m) => m.sourceId === memberSrc && m.targetId === memberDst)) {
+      edge.members.push({ sourceId: memberSrc, targetId: memberDst });
+    }
+  };
+
+  for (const rel of projectRelations) {
+    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
+    if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
+
+    const srcHidden = projectHiddenInto?.get(`proj:${rel.projectId}`) ?? projectHiddenInto?.get(rel.projectId);
+    const dstHidden =
+      projectHiddenInto?.get(`proj:${rel.relatedProjectId}`) ?? projectHiddenInto?.get(rel.relatedProjectId);
+    const srcAnchor = srcHidden ?? `proj:${rel.projectId}`;
+    const dstAnchor = dstHidden ?? `proj:${rel.relatedProjectId}`;
+    if (srcAnchor === dstAnchor) continue;
+
+    const srcExact = srcHidden ? barsByRowKey.get(srcHidden) : undefined;
+    const dstExact = dstHidden ? barsByRowKey.get(dstHidden) : undefined;
+    const srcCandidates = srcHidden ? (srcExact ? [srcExact] : []) : (barsByProjectId.get(rel.projectId) ?? []);
+    const dstCandidates = dstHidden ? (dstExact ? [dstExact] : []) : (barsByProjectId.get(rel.relatedProjectId) ?? []);
+    if (srcCandidates.length === 0 || dstCandidates.length === 0) continue;
+
+    if (fanOutMode === 'all') {
+      for (const s of srcCandidates) {
+        for (const d of dstCandidates) {
+          if (s.rowKey !== d.rowKey) {
+            recordEdge(s, d, rel, srcHidden, dstHidden);
+          }
+        }
+      }
+      continue;
+    }
+
+    let bestSource: BarRect | undefined;
+    let bestTarget: BarRect | undefined;
+    let bestDepth = -1;
+    let bestDist = Infinity;
+
+    for (const s of srcCandidates) {
+      for (const d of dstCandidates) {
+        if (s.rowKey === d.rowKey) continue;
+        const depth = sharedRowKeyPrefixDepth(s.rowKey, d.rowKey);
+        const dist = Math.abs(s.centerY - d.centerY);
+        if (depth > bestDepth || (depth === bestDepth && dist < bestDist)) {
+          bestDepth = depth;
+          bestDist = dist;
+          bestSource = s;
+          bestTarget = d;
+        }
+      }
+    }
+
+    if (bestSource && bestTarget) {
+      recordEdge(bestSource, bestTarget, rel, srcHidden, dstHidden);
     }
   }
 

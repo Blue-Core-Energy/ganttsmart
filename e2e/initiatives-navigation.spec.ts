@@ -450,4 +450,94 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
 
     expect(errors).toEqual([]);
   });
+
+  test('renders read-only finish-to-start project dependency arrows, rolls up onto collapsed initiatives, and ignores Delete (IT-226)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await mockInitiativeWorkspace(page, {
+      projectRelations: [
+        {
+          id: 'prel-fs',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          // Non-FS relation must be ignored
+          id: 'prel-ss',
+          projectId: 'proj-core',
+          relatedProjectId: 'proj-ops-mvp',
+          anchorType: 'start',
+          relatedAnchorType: 'start',
+        },
+      ],
+    });
+
+    await page.goto('/app?initiative=init-root');
+
+    // Expand Operations Software so Ops MVP and Shared Core are both visible
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
+    await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toBeVisible();
+
+    const projectArrow = (from: string, to: string) =>
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-source="${from}"][data-arrow-target="${to}"]`);
+
+    await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveCount(1);
+    await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveAttribute(
+      'stroke-dasharray',
+      '4 3',
+    );
+    await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveAttribute(
+      'data-read-only',
+      'true',
+    );
+    // Non-FS start->start relation is NOT rendered
+    await expect(projectArrow('proj:proj-core', 'init:init-ops/proj:proj-ops-mvp')).toHaveCount(0);
+
+    // Clicking / selecting the project arrow highlights both endpoints and carries read-only ARIA label
+    const hitTarget = page.locator(
+      'svg path[data-arrow-kind="project"][data-arrow-hit-target="init:init-ops/proj:proj-ops-mvp->proj:proj-core"]',
+    );
+    await expect(hitTarget).toHaveAttribute('aria-label', 'Project dependency: Ops MVP blocks Shared Core (read-only)');
+    const clickPoint = await hitTarget.evaluate((el) => {
+      const path = el as unknown as SVGPathElement;
+      const scroller = document.getElementById('gantt-export-target');
+      const frozenWidth = Array.from(
+        document.querySelectorAll<HTMLElement>('#gantt-export-target thead th[data-frozen="true"]'),
+      ).reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+      const mid = path.getPointAtLength(path.getTotalLength() / 2);
+      if (scroller) {
+        const visibleTimelineWidth = Math.max(100, scroller.clientWidth - frozenWidth);
+        scroller.scrollLeft = Math.max(0, mid.x - frozenWidth - visibleTimelineWidth / 2);
+      }
+      const matrix = path.getScreenCTM();
+      if (!matrix) throw new Error('Missing CTM');
+      return { x: mid.x * matrix.a + matrix.e, y: mid.y * matrix.d + matrix.f };
+    });
+    await page.mouse.click(clickPoint.x, clickPoint.y);
+
+    await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveAttribute(
+      'data-selected',
+      'true',
+    );
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toHaveAttribute(
+      'data-highlighted',
+      'true',
+    );
+    await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toHaveAttribute('data-highlighted', 'true');
+
+    // Delete & Backspace are safe no-ops on read-only project arrows
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Backspace');
+    await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveCount(1);
+
+    // Collapsing Operations Software rolls the project arrow up onto init:init-ops -> proj:proj-core
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(projectArrow('init:init-ops', 'proj:proj-core')).toHaveCount(1);
+
+    expect(errors).toEqual([]);
+  });
 });

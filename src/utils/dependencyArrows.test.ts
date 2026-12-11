@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeTask } from '@/test/factories';
-import type { Task } from '@/types';
+import { makeProject, makeTask } from '@/test/factories';
+import type { ProjectRelationNode, Task } from '@/types';
 import {
   ARROW_DIRECT_MIN_GAP,
   ARROW_LANE_MAX_DEVIATION,
@@ -14,9 +14,11 @@ import {
   buildArrowGeometry,
   buildArrowPath,
   buildBarRectIndex,
+  formatArrowTooltip,
   isValidBarRect,
   resolveBarPair,
   resolveDependencyEdges,
+  resolveProjectDependencyEdges,
   routeDependencyArrows,
   type ArrowEndpoints,
   type BarRect,
@@ -1358,5 +1360,176 @@ describe('vertical arrow entry (IT-279)', () => {
     const ratio = elapsedLarge / Math.max(elapsedSmall, 2);
     expect(ratio).toBeLessThan(30);
     expect(elapsedLarge).toBeLessThan(1000);
+  });
+});
+
+describe('resolveProjectDependencyEdges (IT-226)', () => {
+  const bar = (rowKey: string, top: number, left = 100, right = 300): BarRect => ({
+    rowKey,
+    id: rowKey,
+    left,
+    right,
+    top,
+    bottom: top + 24,
+    centerY: top + 12,
+    connectable: false,
+  });
+
+  const rel = (
+    id: string,
+    projectId: string,
+    relatedProjectId: string,
+    anchorType: ProjectRelationNode['anchorType'] = 'end',
+    relatedAnchorType: ProjectRelationNode['relatedAnchorType'] = 'start',
+  ): ProjectRelationNode => ({
+    id,
+    projectId,
+    relatedProjectId,
+    anchorType,
+    relatedAnchorType,
+    projectMilestoneId: null,
+    relatedProjectMilestoneId: null,
+  });
+
+  it('filters strictly to finish-to-start (end -> start) and ignores other anchor combinations', () => {
+    const bars = [bar('proj:p1', 40), bar('proj:p2', 100, 360, 560), bar('proj:p3', 160, 360, 560)];
+    const projectRelations = [
+      rel('r-fs', 'p1', 'p2', 'end', 'start'),
+      rel('r-ss', 'p1', 'p3', 'start', 'start'),
+      rel('r-ee', 'p1', 'p3', 'end', 'end'),
+      rel('r-sf', 'p1', 'p3', 'start', 'end'),
+      rel('r-ms1', 'p1', 'p3', 'end', 'milestone'),
+      rel('r-ms2', 'p1', 'p3', 'milestone', 'start'),
+      rel('r-self', 'p1', 'p1', 'end', 'start'),
+    ];
+    const projectsById = new Map([
+      ['p1', makeProject({ id: 'p1', name: 'Alpha' })],
+      ['p2', makeProject({ id: 'p2', name: 'Beta' })],
+      ['p3', makeProject({ id: 'p3', name: 'Gamma' })],
+    ]);
+
+    const edges = resolveProjectDependencyEdges({ projectRelations, bars, projectsById });
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1',
+      targetId: 'proj:p2',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p2' }],
+      crossProject: true,
+      sourceLabel: 'Alpha',
+      targetLabel: 'Beta',
+      readOnly: true,
+    });
+  });
+
+  it('rolls up hidden projects onto collapsed initiative bars via projectHiddenInto, merges duplicates, and drops self-loops', () => {
+    const bars = [bar('init:init-ops', 40), bar('proj:p3', 120, 360, 560)];
+    const projectHiddenInto = new Map([
+      ['proj:p1', 'init:init-ops'],
+      ['proj:p2', 'init:init-ops'],
+    ]);
+    const projectRelations = [
+      rel('r-internal', 'p1', 'p2'), // both inside init-ops -> suppressed self-loop
+      rel('r-out-1', 'p1', 'p3'),
+      rel('r-out-2', 'p2', 'p3'),
+    ];
+    const rowLabels = new Map([
+      ['init:init-ops', 'Operations Software'],
+      ['proj:p3', 'Shared Core'],
+    ]);
+
+    const edges = resolveProjectDependencyEdges({
+      projectRelations,
+      bars,
+      projectHiddenInto,
+      rowLabels,
+    });
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toEqual({
+      kind: 'project',
+      sourceId: 'init:init-ops',
+      targetId: 'proj:p3',
+      members: [
+        { sourceId: 'proj:p1', targetId: 'proj:p3' },
+        { sourceId: 'proj:p2', targetId: 'proj:p3' },
+      ],
+      crossProject: true,
+      sourceLabel: 'Operations Software',
+      targetLabel: 'Shared Core',
+      readOnly: true,
+    });
+    expect(
+      formatArrowTooltip({
+        ...at(edges, 0),
+        violated: false,
+        conflictCount: 0,
+      }),
+    ).toBe('2 project dependencies: Operations Software → Shared Core (read-only)');
+  });
+
+  it('resolves shared projects under multiple expanded initiatives using nearest shared-container pair (and supports fanOutMode: all)', () => {
+    const bars = [
+      bar('init:init-a/proj:p-shared', 40),
+      bar('init:init-b/proj:p-shared', 200),
+      bar('init:init-b/proj:p-target', 250, 360, 560),
+    ];
+    const projectRelations = [rel('r-shared', 'p-shared', 'p-target')];
+    const rowLabels = new Map([
+      ['init:init-a/proj:p-shared', 'Shared Core'],
+      ['init:init-b/proj:p-shared', 'Shared Core'],
+      ['init:init-b/proj:p-target', 'Target Ops'],
+    ]);
+
+    const nearest = resolveProjectDependencyEdges({
+      projectRelations,
+      bars,
+      rowLabels,
+    });
+    expect(nearest).toHaveLength(1);
+    expect(nearest[0]?.sourceId).toBe('init:init-b/proj:p-shared');
+    expect(nearest[0]?.targetId).toBe('init:init-b/proj:p-target');
+    expect(
+      formatArrowTooltip({
+        ...at(nearest, 0),
+        violated: false,
+        conflictCount: 0,
+      }),
+    ).toBe('Shared Core blocks Target Ops (read-only)');
+
+    const all = resolveProjectDependencyEdges({
+      projectRelations,
+      bars,
+      rowLabels,
+      fanOutMode: 'all',
+    });
+    expect(all.map((e) => `${e.sourceId}->${e.targetId}`)).toEqual([
+      'init:init-a/proj:p-shared->init:init-b/proj:p-target',
+      'init:init-b/proj:p-shared->init:init-b/proj:p-target',
+    ]);
+  });
+
+  it('keeps issue and project edge kinds homogeneous so they never merge on identical endpoints', () => {
+    const tasks: Task[] = [
+      makeTask({ id: 'OPS-1', blocks: ['CORE-1'], projectId: 'p1' }),
+      makeTask({ id: 'CORE-1', blockedBy: ['OPS-1'], projectId: 'p3' }),
+    ];
+    const issueEdges = resolveDependencyEdges(
+      tasks,
+      new Map([
+        ['OPS-1', 'init:init-ops'],
+        ['CORE-1', 'proj:p3'],
+      ]),
+    );
+    const projectEdges = resolveProjectDependencyEdges({
+      projectRelations: [rel('r1', 'p1', 'p3')],
+      bars: [bar('init:init-ops', 40), bar('proj:p3', 120, 360, 560)],
+      projectHiddenInto: new Map([['proj:p1', 'init:init-ops']]),
+    });
+    const combined = [...issueEdges, ...projectEdges];
+    expect(combined).toHaveLength(2);
+    expect(combined.map((e) => `${e.kind ?? 'issue'}:${e.sourceId}->${e.targetId}`)).toEqual([
+      'issue:init:init-ops->proj:p3',
+      'project:init:init-ops->proj:p3',
+    ]);
   });
 });

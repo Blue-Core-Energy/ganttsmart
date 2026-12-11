@@ -58,7 +58,7 @@ export default memo(function Legend() {
         </div>
         <div className="flex items-center gap-2 text-[12px] text-text-secondary font-medium">
           <ArrowSwatch color="var(--color-cross-project)" dasharray="4 3" />
-          <span>Cross-project</span>
+          <span>Cross-project / Project</span>
         </div>
         <div className="flex items-center gap-2 text-[12px] text-text-secondary font-medium">
           <svg width="22" height="10" viewBox="0 0 22 10" fill="none" className="shrink-0" aria-hidden="true">

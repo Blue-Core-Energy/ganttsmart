@@ -47,6 +47,7 @@ export interface DescendantDateSpan {
 export interface WorkspaceTreeResult {
   rows: GanttRowItem[];
   hiddenInto: Map<string, string>;
+  projectHiddenInto: Map<string, string>;
   memberProjectIds: Set<string>;
   unloadedProjectIds: string[];
   /** Loaded primary tasks within the active scope (for dependency resolution & stats) */
@@ -619,6 +620,7 @@ export function buildWorkspaceTreeRows({
 }): WorkspaceTreeResult {
   const hasSort = Boolean(sortRules && sortRules.length > 0);
   const hiddenInto = new Map<string, string>();
+  const projectHiddenInto = new Map<string, string>();
   const memberProjectIds = getMemberProjectIds(activeScope, initiativesById, projectsById);
   const unloadedProjectIds: string[] = [];
   const loadedPrimaryTasks: Task[] = [];
@@ -662,6 +664,7 @@ export function buildWorkspaceTreeRows({
       return {
         rows: [],
         hiddenInto,
+        projectHiddenInto,
         memberProjectIds,
         unloadedProjectIds,
         loadedPrimaryTasks,
@@ -719,6 +722,7 @@ export function buildWorkspaceTreeRows({
     return {
       rows,
       hiddenInto,
+      projectHiddenInto,
       memberProjectIds,
       unloadedProjectIds,
       loadedPrimaryTasks,
@@ -740,6 +744,8 @@ export function buildWorkspaceTreeRows({
     if (visited.has(initiativeId)) return;
     visited.add(initiativeId);
     for (const proj of childProjectsByInit.get(initiativeId) ?? []) {
+      const projBarKey = `proj:${proj.id}`;
+      if (!projectHiddenInto.has(projBarKey)) projectHiddenInto.set(projBarKey, anchorBarId);
       const loaded = tasksByProjectId.get(proj.id);
       if (loaded) {
         for (const t of loaded.tasks) {
@@ -980,18 +986,24 @@ export function buildWorkspaceTreeRows({
   );
 
   // In multi-parent hierarchies (e.g. a shared project under a collapsed initiative and an expanded one),
-  // any issue that is actually visible in `rows` must never be rerouted to a collapsed sibling anchor.
+  // any issue or project that is actually visible in `rows` must never be rerouted to a collapsed sibling anchor.
   const visibleTaskIds = new Set<string>();
+  const visibleProjectKeys = new Set<string>();
   for (const r of rows) {
     if (r.kind === 'issue') visibleTaskIds.add(r.id);
+    else if (r.kind === 'project' && r.projectId) visibleProjectKeys.add(`proj:${r.projectId}`);
   }
   for (const id of visibleTaskIds) {
     hiddenInto.delete(id);
+  }
+  for (const pk of visibleProjectKeys) {
+    projectHiddenInto.delete(pk);
   }
 
   return {
     rows,
     hiddenInto,
+    projectHiddenInto,
     memberProjectIds,
     unloadedProjectIds,
     loadedPrimaryTasks,
