@@ -932,4 +932,112 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('expands and collapses all milestones and nested subtasks in Project view and disables while filtering (IT-291)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await blockFonts(page);
+    await bootApp(page);
+
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Expand All Roadmap' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Expand All Roadmap',
+            startDate: isoOffsetDays(-5),
+            targetDate: isoOffsetDays(30),
+            milestones: [
+              {
+                id: 'ms-1',
+                name: 'Alpha Gate',
+                description: 'First gate',
+                targetDate: isoOffsetDays(10),
+                sortOrder: 1,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'EXP-1',
+                title: 'Parent Assembly',
+                dueDate: isoOffsetDays(12),
+                parent: null,
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'EXP-2',
+                title: 'Child Sub-assembly',
+                dueDate: isoOffsetDays(8),
+                parent: { id: 'uuid-1', identifier: 'EXP-1' },
+              }),
+              gqlIssue({
+                id: 'uuid-3',
+                identifier: 'EXP-3',
+                title: 'Grandchild Bolt',
+                dueDate: isoOffsetDays(6),
+                parent: { id: 'uuid-2', identifier: 'EXP-2' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'EXP-1',
+                relations: { nodes: [] },
+                children: { nodes: [{ id: 'uuid-2', completedAt: null, state: { name: 'Todo', type: 'unstarted' } }] },
+              },
+              {
+                id: 'uuid-2',
+                identifier: 'EXP-2',
+                relations: { nodes: [] },
+                children: { nodes: [{ id: 'uuid-3', completedAt: null, state: { name: 'Todo', type: 'unstarted' } }] },
+              },
+            ],
+          },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+
+    const expandAllBtn = page.getByTestId('expand-collapse-all');
+    await expect(expandAllBtn).toBeVisible();
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Expand all rows');
+    await expect(expandAllBtn).toBeEnabled();
+    await expect(page.locator('tr[data-milestone-subrow]')).toHaveCount(0);
+    await expect(page.locator('tr[data-task-id]')).toHaveCount(1);
+
+    // Click Expand All -> expands MILESTONES + EXP-1 + EXP-2, revealing milestone sub-row, EXP-2, and EXP-3
+    await expandAllBtn.click();
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Collapse all rows');
+    await expect(page.locator('tr[data-milestone-subrow="ms-1"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="EXP-2"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="EXP-3"]')).toBeVisible();
+
+    // Filtering disables the header button while keeping matches expanded
+    const search = page.getByPlaceholder('Search tasks…');
+    await search.fill('Grandchild');
+    await expect(expandAllBtn).toBeDisabled();
+    await search.fill('');
+    await expect(expandAllBtn).toBeEnabled();
+
+    // Click Collapse All -> collapses MILESTONES and subtasks back
+    await expandAllBtn.click();
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Expand all rows');
+    await expect(page.locator('tr[data-milestone-subrow]')).toHaveCount(0);
+    await expect(page.locator('tr[data-task-id]')).toHaveCount(1);
+
+    expect(errors).toEqual([]);
+  });
 });

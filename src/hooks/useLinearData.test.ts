@@ -4255,6 +4255,200 @@ describe('IT-196 useLinearData hardening', () => {
     expect(result.current.rows.map((r) => r.id)).toEqual([proj.slugId?.toUpperCase() || 'PROJ', 'ENG-2', 'ENG-1']);
     expect(toastMocks.toast).not.toHaveBeenCalled();
   });
+
+  it('expandAll and collapseAll expand/collapse __milestones__ + parent issues in Project scope (IT-291)', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Parent', projectId: 'proj-1' }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Child', parentId: 'ENG-1', projectId: 'proj-1' }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', title: 'Flat', projectId: 'proj-1' }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [{ id: 'm-1', name: 'Beta', targetDate: '2026-04-01' }],
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-1'));
+    expect(result.current.expandableRowCount).toBe(2); // __milestones__ + ENG-1
+    expect(result.current.allExpanded).toBe(false);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-3']);
+
+    act(() => {
+      result.current.expandAll();
+    });
+    expect(result.current.allExpanded).toBe(true);
+    expect(result.current.expandedRowKeys.has('__milestones__')).toBe(true);
+    expect(result.current.expandedRowKeys.has('ENG-1')).toBe(true);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+
+    act(() => {
+      result.current.collapseAll();
+    });
+    expect(result.current.allExpanded).toBe(false);
+    expect(result.current.expandedRowKeys.size).toBe(0);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-3']);
+  });
+
+  it('expandAll in Initiative scope loads unloaded projects, auto-expands newly loaded parent issues, and guards against scope switch & manual collapse (IT-291)', async () => {
+    const initRoot = makeInitiative({ id: 'init-root', name: 'Root' });
+    const initSub = makeInitiative({ id: 'init-sub', name: 'Sub', parentInitiativeId: 'init-root' });
+    const projA = makeProject({ id: 'proj-a', name: 'Project A', initiativeIds: ['init-sub'] });
+    const projB = makeProject({ id: 'proj-b', name: 'Project B', initiativeIds: ['init-root'] });
+
+    mockLinear.fetchInitiatives.mockResolvedValue([initRoot, initSub]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([projA, projB]);
+
+    let resolveProjA!: (v: unknown) => void;
+    let resolveProjB!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementation((pid: string) => {
+      if (pid === 'proj-a') {
+        return new Promise((resolve) => {
+          resolveProjA = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveProjB = resolve;
+      });
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'initiative', value: 'init-root' }));
+    expect(result.current.unloadedProjectIds.sort()).toEqual(['proj-a', 'proj-b']);
+    expect(result.current.allExpanded).toBe(false);
+
+    // 1. Trigger expandAll -> expands known initiatives/projects immediately & starts loadingAllProjects
+    act(() => {
+      result.current.expandAll();
+    });
+    expect(result.current.loadingAllProjects).toBe(true);
+    expect(result.current.expandedRowKeys.has('init:init-sub')).toBe(true);
+    expect(result.current.expandedRowKeys.has('init:init-sub/proj:proj-a')).toBe(true);
+    expect(result.current.expandedRowKeys.has('proj:proj-b')).toBe(true);
+
+    // Resolve unloaded projects (proj-a has parent A-1 -> A-2; proj-b has parent B-1 -> B-2)
+    await act(async () => {
+      resolveProjA({
+        tasks: [
+          makeTask({ id: 'A-1', uuid: 'u-a1', title: 'A Parent', projectId: 'proj-a' }),
+          makeTask({ id: 'A-2', uuid: 'u-a2', title: 'A Child', parentId: 'A-1', projectId: 'proj-a' }),
+        ],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project A',
+        milestones: [],
+      });
+      resolveProjB({
+        tasks: [
+          makeTask({ id: 'B-1', uuid: 'u-b1', title: 'B Parent', projectId: 'proj-b' }),
+          makeTask({ id: 'B-2', uuid: 'u-b2', title: 'B Child', parentId: 'B-1', projectId: 'proj-b' }),
+        ],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project B',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(result.current.loadingAllProjects).toBe(false);
+    expect(result.current.allExpanded).toBe(true);
+    expect(result.current.expandedRowKeys.has('init:init-sub/proj:proj-a/A-1')).toBe(true);
+    expect(result.current.expandedRowKeys.has('proj:proj-b/B-1')).toBe(true);
+    expect(result.current.rows.some((r) => r.id === 'A-2')).toBe(true);
+    expect(result.current.rows.some((r) => r.id === 'B-2')).toBe(true);
+
+    // Collapse all clears everything
+    act(() => {
+      result.current.collapseAll();
+    });
+    expect(result.current.expandedRowKeys.size).toBe(0);
+    expect(result.current.allExpanded).toBe(false);
+
+    // 2. Scope switch mid-load cancels expandAllPendingRef so old scope results don't auto-expand in new scope
+    const projC = makeProject({ id: 'proj-c', name: 'Project C', initiativeIds: [] });
+    mockLinear.fetchProjectDirectory.mockResolvedValue([projA, projB, projC]);
+    let resolveProjC!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveProjC = resolve;
+        }),
+    );
+
+    await act(async () => {
+      result.current.refresh();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    act(() => {
+      result.current.selectScope({ kind: 'none', id: '' });
+    });
+    act(() => {
+      result.current.expandAll();
+    });
+    expect(result.current.loadingAllProjects).toBe(true);
+
+    // Switch to workspace scope mid-load, then resolve proj-c
+    act(() => {
+      result.current.selectScope({ kind: 'workspace', id: '' });
+    });
+    await act(async () => {
+      resolveProjC({
+        tasks: [
+          makeTask({ id: 'C-1', uuid: 'u-c1', title: 'C Parent', projectId: 'proj-c' }),
+          makeTask({ id: 'C-2', uuid: 'u-c2', title: 'C Child', parentId: 'C-1', projectId: 'proj-c' }),
+        ],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project C',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.expandedRowKeys.size).toBe(0);
+
+    // 3. Manual collapseAll mid-load cancels expandAllPendingRef
+    const projD = makeProject({ id: 'proj-d', name: 'Project D', initiativeIds: [] });
+    mockLinear.fetchProjectDirectory.mockResolvedValue([projD]);
+    let resolveProjD!: (v: unknown) => void;
+    mockLinear.fetchIssues.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveProjD = resolve;
+        }),
+    );
+    await act(async () => {
+      result.current.refresh();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    act(() => {
+      result.current.selectScope({ kind: 'none', id: '' });
+    });
+    act(() => {
+      result.current.expandAll();
+    });
+    act(() => {
+      result.current.collapseAll();
+    });
+    await act(async () => {
+      resolveProjD({
+        tasks: [
+          makeTask({ id: 'D-1', uuid: 'u-d1', title: 'D Parent', projectId: 'proj-d' }),
+          makeTask({ id: 'D-2', uuid: 'u-d2', title: 'D Child', parentId: 'D-1', projectId: 'proj-d' }),
+        ],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project D',
+        milestones: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.expandedRowKeys.size).toBe(0);
+  });
 });
 
 describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {
