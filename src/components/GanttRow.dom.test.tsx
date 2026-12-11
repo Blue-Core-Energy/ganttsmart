@@ -874,3 +874,119 @@ describe('GanttRow numeric duration editor (IT-284)', () => {
     expect(onRescheduleRangeRow).toHaveBeenNthCalledWith(3, unschedProject, '2026-05-13', '2026-05-09');
   });
 });
+
+describe('GanttRow Critical Path highlighting (IT-287)', () => {
+  let table: HTMLTableElement | null = null;
+  let tbody: HTMLTableSectionElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    table = document.createElement('table');
+    tbody = document.createElement('tbody');
+    table.appendChild(tbody);
+    document.body.appendChild(table);
+    root = createRoot(tbody);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.unmount();
+    });
+    root = null;
+    table?.remove();
+    table = null;
+    tbody = null;
+    vi.unstubAllGlobals();
+  });
+
+  const defaultRowInlineEdit: RowInlineEditHandlers = {
+    loadWorkflowStates: vi.fn(() => Promise.resolve([])),
+    loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+    loadProjectStatuses: vi.fn(() => Promise.resolve([])),
+    setStatus: vi.fn(() => Promise.resolve()),
+    setAssignee: vi.fn(() => Promise.resolve()),
+    renameRow: vi.fn(() => Promise.resolve()),
+  };
+
+  const baseProps = {
+    today: new Date('2026-05-10T00:00:00'),
+    geometry: createTimelineGeometry({
+      chartStart: new Date('2026-05-01T00:00:00'),
+      totalDays: 30,
+      dayWidth: 20,
+      timeScale: 'day',
+      fixedColsWidth: 0,
+      today: new Date('2026-05-10T00:00:00'),
+    }),
+    visibleColumns: DEFAULT_VISIBLE_COLUMNS,
+    colWidths: DEFAULT_COLUMN_WIDTHS,
+    onRescheduleRow: vi.fn(() => Promise.resolve()),
+    onRescheduleStartRow: vi.fn(() => Promise.resolve()),
+    onRescheduleRangeRow: vi.fn(() => Promise.resolve()),
+    rowInlineEdit: defaultRowInlineEdit,
+    onMilestoneMouseDown: vi.fn(),
+    onMilestoneClick: vi.fn(),
+    onMilestoneKeyReschedule: vi.fn(),
+    onConnectStart: vi.fn(),
+    onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
+    onRemoveRelation: vi.fn(() => Promise.resolve()),
+    onReorder: vi.fn(),
+  };
+
+  it('applies ring-2 ring-accent and border-l-accent to critical rows while using opaque bar-dimmed (no opacity-*) on non-critical rows', async () => {
+    const critRow = makeRow({
+      rowKey: 'ENG-1',
+      id: 'ENG-1',
+      uuid: 'u-1',
+      title: 'Critical Task',
+      status: 'In Progress',
+      statusType: 'started',
+      startDate: '2026-05-04',
+      due: '2026-05-15',
+    });
+    const dimmedRow = makeRow({
+      rowKey: 'ENG-2',
+      id: 'ENG-2',
+      uuid: 'u-2',
+      title: 'Slack Task',
+      status: 'In Progress',
+      statusType: 'started',
+      startDate: '2026-05-04',
+      due: '2026-05-12',
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow {...baseProps} row={critRow} isCritical={true} isDimmedByCriticalPath={false} />
+          <GanttRow {...baseProps} row={dimmedRow} isCritical={false} isDimmedByCriticalPath={true} />
+        </>,
+      );
+    });
+
+    const critTr = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-1"]');
+    const critBar = tbody?.querySelector<HTMLElement>('[data-task-bar="ENG-1"]');
+    const critFirstTd = critTr?.querySelector<HTMLTableCellElement>('td:first-child');
+    expect(critTr?.getAttribute('data-critical')).toBe('true');
+    expect(critFirstTd?.className).toContain('border-l-critical');
+    expect(critBar?.className).toContain('ring-2');
+    expect(critBar?.className).toContain('ring-critical');
+    expect(critBar?.className).toContain('bar-in-progress');
+    expect(critBar?.className).not.toContain('bar-dimmed');
+
+    const dimmedTr = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-2"]');
+    const dimmedBar = tbody?.querySelector<HTMLElement>('[data-task-bar="ENG-2"]');
+    const dimmedTitle = dimmedTr?.querySelector<HTMLElement>('[data-task-title="ENG-2"]');
+    expect(dimmedTr?.getAttribute('data-critical-dimmed')).toBe('true');
+    expect(dimmedTr?.className).not.toContain('opacity-40');
+    expect(dimmedTitle?.className).toContain('text-text-secondary');
+    expect(dimmedBar?.getAttribute('data-critical-dimmed')).toBe('true');
+    expect(dimmedBar?.className).toContain('bar-dimmed');
+    expect(dimmedBar?.className).toContain('text-white');
+    expect(dimmedBar?.className).not.toContain('bar-in-progress');
+    expect(dimmedBar?.className).not.toMatch(/\bopacity-\d+/);
+  });
+});

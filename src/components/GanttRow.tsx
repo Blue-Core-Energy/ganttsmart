@@ -104,6 +104,10 @@ export interface GanttRowProps {
   isSorted?: boolean;
   isExternalReadOnly?: boolean;
   isHighlighted?: boolean;
+  /** Whether this row is on the zero-float critical path (Critical Path mode ON) */
+  isCritical?: boolean;
+  /** Whether this row is dimmed by Critical Path mode (Critical Path mode ON and not critical) */
+  isDimmedByCriticalPath?: boolean;
   connectHighlight?: 'valid' | 'cycle' | undefined;
   /** Nesting level under parent rows (0 = top level) */
   depth?: number;
@@ -161,6 +165,8 @@ const GanttRow = memo(function GanttRow({
   isSorted = false,
   isExternalReadOnly = false,
   isHighlighted = false,
+  isCritical = false,
+  isDimmedByCriticalPath = false,
   connectHighlight,
   depth: depthProp,
   childCount: childCountProp,
@@ -1128,7 +1134,7 @@ const GanttRow = memo(function GanttRow({
                 ) : (
                   <div
                     data-task-title={cellAttrId}
-                    className={`min-w-0 flex-auto ${titleSizeCls} font-medium truncate text-text-primary ${isDone ? 'line-through' : ''}`}
+                    className={`min-w-0 flex-auto ${titleSizeCls} font-medium truncate ${isDimmedByCriticalPath ? 'text-text-secondary' : 'text-text-primary'} ${isDone ? 'line-through' : ''}`}
                     title={item.title}
                     onDoubleClick={
                       canInlineEdit
@@ -1744,6 +1750,8 @@ const GanttRow = memo(function GanttRow({
       data-task-done={isDone ? 'true' : undefined}
       data-external-task={item.isExternal ? 'true' : undefined}
       data-highlighted={isHighlighted ? 'true' : undefined}
+      data-critical={isCritical ? 'true' : undefined}
+      data-critical-dimmed={isDimmedByCriticalPath ? 'true' : undefined}
       className={`group group/row transition-[background-color,border-color] duration-150 [&>td:not(:last-child)>*]:transition-opacity [&>td:not(:last-child)>*]:duration-150 hover:bg-accent/[0.03] ${rowTintCls} focus-within:bg-accent/[0.04] ${isRowDragging ? '[&>td:not(:last-child)>*]:opacity-40' : isDone ? '[&>td:not(:last-child)>*]:opacity-65 hover:[&>td:not(:last-child)>*]:opacity-100 focus-within:[&>td:not(:last-child)>*]:opacity-100' : ''} ${dropIndicatorCls}`}
       tabIndex={0}
       role="row"
@@ -1895,7 +1903,7 @@ const GanttRow = memo(function GanttRow({
               key === 'task' ? 'px-3.5' : 'px-3'
             } ${isSticky ? 'sticky z-[6]' : ''} ${
               isFirstCol
-                ? `border-l-2 ${isHighlighted ? 'border-l-accent' : item.isExternal ? 'border-l-accent/45' : 'border-l-transparent'} group-hover:border-l-accent group-focus-within:border-l-accent`
+                ? `border-l-2 ${isHighlighted ? 'border-l-accent' : isCritical ? 'border-l-critical' : item.isExternal ? 'border-l-accent/45' : 'border-l-transparent'} group-hover:border-l-accent group-focus-within:border-l-accent`
                 : ''
             } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
             style={{
@@ -1958,16 +1966,20 @@ const GanttRow = memo(function GanttRow({
                 data-non-issue-bar={!isIssueRow ? 'true' : undefined}
                 data-external-bar={item.isExternal ? 'true' : undefined}
                 data-highlighted={isHighlighted ? 'true' : undefined}
+                data-critical={isCritical ? 'true' : undefined}
+                data-critical-dimmed={isDimmedByCriticalPath ? 'true' : undefined}
                 data-connect-cycle={connectHighlight === 'cycle' ? 'true' : undefined}
                 className={`gantt-bar pointer-events-auto absolute rounded-[4px] top-0 flex items-center ${barIsNarrow ? 'justify-center' : 'justify-start pl-2.5'} text-[11px] font-semibold leading-none text-white z-[2] min-w-[20px] transition-[filter,box-shadow,opacity] duration-150 hover:brightness-115 ${
                   connectHighlight === 'cycle'
                     ? 'ring-2 ring-urgent ring-offset-1 ring-offset-bg-card brightness-105 shadow-lg'
                     : connectHighlight === 'valid' || isHighlighted
                       ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-card brightness-110 shadow-lg'
-                      : isConnecting
-                        ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent'
-                        : ''
-                } ${scheduleStateClass(barState)} ${
+                      : isCritical
+                        ? 'ring-2 ring-critical ring-offset-1 ring-offset-bg-primary shadow-md'
+                        : isConnecting
+                          ? 'ring-2 ring-accent/40 ring-offset-1 ring-offset-transparent'
+                          : ''
+                } ${isDimmedByCriticalPath ? 'bar-dimmed' : scheduleStateClass(barState)} ${
                   isRowDragging ? 'opacity-40' : isAnyDrag ? '!transition-none opacity-80' : ''
                 } ${canDragDue || canDragStart ? (isMoving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
                 style={{

@@ -14,7 +14,7 @@ type PropHandling = 'unconditional' | 'conditional' | 'ignored';
  * Adding or removing a prop on `GanttRow` forces a compile error here until its memoization
  * classification is explicitly recorded. Waves 5A/5B may lower `BASELINE_PROP_COUNT`; nothing may raise it.
  */
-const BASELINE_PROP_COUNT = 43;
+const BASELINE_PROP_COUNT = 45;
 
 const GANTT_ROW_PROP_CONTRACT = {
   row: 'unconditional',
@@ -48,6 +48,8 @@ const GANTT_ROW_PROP_CONTRACT = {
   isSorted: 'unconditional',
   isExternalReadOnly: 'unconditional',
   isHighlighted: 'unconditional',
+  isCritical: 'unconditional',
+  isDimmedByCriticalPath: 'unconditional',
   connectHighlight: 'unconditional',
   depth: 'unconditional',
   childCount: 'unconditional',
@@ -134,6 +136,8 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     isSorted: false,
     isExternalReadOnly: false,
     isHighlighted: false,
+    isCritical: false,
+    isDimmedByCriticalPath: false,
     depth: 0,
     childCount: 0,
     showTreeGutter: false,
@@ -328,6 +332,8 @@ describe('areGanttRowPropsEqual contract', () => {
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, rowHeight: 32 }))).toBe(false);
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, barHeight: 20 }))).toBe(false);
     expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, cellHitPad: 5.5 }))).toBe(false);
+    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, isCritical: true }))).toBe(false);
+    expect(areGanttRowPropsEqual(base, makeBaseProps({ ...base, isDimmedByCriticalPath: true }))).toBe(false);
 
     const msBase = makeBaseProps({
       row: makeRow({

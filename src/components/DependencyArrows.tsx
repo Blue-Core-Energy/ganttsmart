@@ -60,6 +60,10 @@ interface Props {
   rowHeight?: number;
   /** Active bar height in px for gutter lane clearance (defaults to BAR_HEIGHT). */
   barHeight?: number;
+  /** Edges along the zero-float critical path (`sourceId->targetId`) */
+  criticalEdgeKeys?: ReadonlySet<string> | undefined;
+  /** Whether Critical Path highlighting mode is active */
+  showCriticalPath?: boolean;
 }
 
 interface Arrow extends DependencyArrowEdge {
@@ -73,8 +77,10 @@ interface Arrow extends DependencyArrowEdge {
 interface ArrowPathProps {
   arrow: RoutedDependencyArrow & Arrow;
   normalColor: string;
+  criticalColor: string;
   isSelected: boolean;
   isHighlighted: boolean;
+  isCritical: boolean;
   onSelectArrow?: ((sourceId: string, targetId: string) => void) | undefined;
   onRemoveArrow?: ((sourceId: string, targetId: string) => void) | undefined;
 }
@@ -82,8 +88,10 @@ interface ArrowPathProps {
 function ArrowPathItem({
   arrow: a,
   normalColor,
+  criticalColor,
   isSelected,
   isHighlighted,
+  isCritical,
   onSelectArrow,
   onRemoveArrow,
 }: ArrowPathProps) {
@@ -134,21 +142,23 @@ function ArrowPathItem({
     );
   }
 
-  const color = a.violated ? '#f97316' : a.crossProject ? '#8b5cf6' : normalColor;
+  const color = a.violated ? '#f97316' : a.crossProject ? '#8b5cf6' : isCritical ? criticalColor : normalColor;
 
   // Solid subtle stroke for normal dependencies; dashed for violated and cross-project
   const strokeDasharray = a.violated ? '8 4' : a.crossProject ? '4 3' : undefined;
   const strokeWidth = isSelected
-    ? a.violated
+    ? isCritical || a.violated
       ? 3
       : 2.5
-    : isHighlighted
-      ? a.violated
-        ? 2.5
-        : 2
-      : a.violated
-        ? 2
-        : 1.5;
+    : isCritical
+      ? 2.5
+      : isHighlighted
+        ? a.violated
+          ? 2.5
+          : 2
+        : a.violated
+          ? 2
+          : 1.5;
 
   const { stemPath, headPath } = buildArrowGeometry(a.path, a.toX, a.toY, a.entrySide ?? 'left');
   const tooltip = formatArrowTooltip(a);
@@ -210,6 +220,7 @@ function ArrowPathItem({
         data-cross-project={a.crossProject ? 'true' : undefined}
         data-selected={isSelected ? 'true' : undefined}
         data-highlighted={isHighlighted ? 'true' : undefined}
+        data-critical={isCritical ? 'true' : undefined}
         className="pointer-events-none transition-[stroke-width] duration-150"
       />
       {/* Explicit triangle arrowhead */}
@@ -281,6 +292,8 @@ export default memo(function DependencyArrows({
   isConnecting = false,
   rowHeight,
   barHeight,
+  criticalEdgeKeys,
+  showCriticalPath = false,
 }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [isLightTheme, setIsLightTheme] = useState(readIsLightTheme);
@@ -344,6 +357,7 @@ export default memo(function DependencyArrows({
   }, [containerRef, hoveredTaskId]);
 
   const normalColor = isLightTheme ? NORMAL_ARROW_COLOR_LIGHT : NORMAL_ARROW_COLOR_DARK;
+  const criticalColor = isLightTheme ? '#e11d48' : '#f43f5e';
 
   const effectiveTimelineLeft = timelineLeft ?? fixedColsWidth;
   const minX = effectiveTimelineLeft !== undefined ? effectiveTimelineLeft + 2 : undefined;
@@ -448,17 +462,29 @@ export default memo(function DependencyArrows({
     [selectedArrow, hasHoveredArrows, matchesHoveredBar],
   );
 
+  const isArrowCritical = useCallback(
+    (a: Arrow): boolean => {
+      if (!showCriticalPath || !criticalEdgeKeys || criticalEdgeKeys.size === 0) return false;
+      if (criticalEdgeKeys.has(`${a.sourceId}->${a.targetId}`)) return true;
+      return a.members.some((m) => criticalEdgeKeys.has(`${m.sourceId}->${m.targetId}`));
+    },
+    [showCriticalPath, criticalEdgeKeys],
+  );
+
   const { backgroundArrows, foregroundArrows } = useMemo(() => {
     const bg: (RoutedDependencyArrow & Arrow)[] = [];
     const fg: (RoutedDependencyArrow & Arrow)[] = [];
     for (const a of arrows) {
-      if (isArrowFocused(a)) fg.push(a);
+      const promote = hasActiveFocus ? isArrowFocused(a) : isArrowCritical(a);
+      if (promote) fg.push(a);
       else bg.push(a);
     }
     return { backgroundArrows: bg, foregroundArrows: fg };
-  }, [arrows, isArrowFocused]);
+  }, [arrows, hasActiveFocus, isArrowFocused, isArrowCritical]);
 
   if (arrows.length === 0) return null;
+
+  const backgroundOpacity = hasActiveFocus ? 0.15 : showCriticalPath ? 0.18 : 0.72;
 
   const svgWidth = Math.max(0, contentWidth ?? size.width);
   const svgHeight = Math.max(0, contentHeight ?? size.height);
@@ -489,14 +515,16 @@ export default memo(function DependencyArrows({
       <g clipPath={shouldClip ? `url(#${clipId})` : undefined}>
         {/* Non-focused arrows share a single group opacity so overlapping segments never double-darken */}
         {backgroundArrows.length > 0 && (
-          <g data-arrow-group="background" opacity={hasActiveFocus ? 0.15 : 0.72}>
+          <g data-arrow-group="background" opacity={backgroundOpacity}>
             {backgroundArrows.map((a) => (
               <ArrowPathItem
                 key={`${a.kind}:${a.sourceId}->${a.targetId}`}
                 arrow={a}
                 normalColor={normalColor}
+                criticalColor={criticalColor}
                 isSelected={false}
                 isHighlighted={false}
+                isCritical={false}
                 onSelectArrow={onSelectArrow}
                 onRemoveArrow={onRemoveArrow}
               />
@@ -510,13 +538,16 @@ export default memo(function DependencyArrows({
             selectedArrow.sourceId === a.sourceId &&
             selectedArrow.targetId === a.targetId,
           );
+          const isCritical = isArrowCritical(a);
           return (
             <ArrowPathItem
               key={`${a.kind}:${a.sourceId}->${a.targetId}`}
               arrow={a}
               normalColor={normalColor}
+              criticalColor={criticalColor}
               isSelected={isSelected}
-              isHighlighted={!isSelected}
+              isHighlighted={hasActiveFocus && !isSelected}
+              isCritical={isCritical}
               onSelectArrow={onSelectArrow}
               onRemoveArrow={onRemoveArrow}
             />

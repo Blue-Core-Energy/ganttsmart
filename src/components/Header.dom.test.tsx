@@ -791,11 +791,13 @@ describe('Header Legend popover (IT-210)', () => {
 
     const buttons = Array.from(container?.querySelectorAll('button') ?? []);
     const feedbackIdx = buttons.findIndex((b) => b.getAttribute('aria-label') === 'Feedback');
+    const criticalPathIdx = buttons.findIndex((b) => b.getAttribute('data-testid') === 'critical-path-toggle');
     const legendIdx = buttons.findIndex((b) => b.getAttribute('data-testid') === 'legend-button');
     const accountIdx = buttons.findIndex((b) => b.getAttribute('aria-label') === 'Account');
 
     expect(feedbackIdx).toBeGreaterThan(-1);
-    expect(legendIdx).toBe(feedbackIdx + 1);
+    expect(criticalPathIdx).toBe(feedbackIdx + 1);
+    expect(legendIdx).toBe(criticalPathIdx + 1);
     expect(accountIdx).toBe(legendIdx + 1);
 
     const legendBtn = buttons[legendIdx];
@@ -889,6 +891,41 @@ describe('Header Legend popover (IT-210)', () => {
     expect(document.querySelector('[role="dialog"][aria-label="Chart legend"]')).toBeNull();
     expect(legendBtn.getAttribute('aria-expanded')).toBe('false');
     expect(accountBtn.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('renders Critical Path toggle immediately before Legend with aria-pressed and active accent styling', async () => {
+    const onToggleCriticalPath = vi.fn();
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Header {...headerProps} showCriticalPath={false} onToggleCriticalPath={onToggleCriticalPath} />);
+    });
+
+    const toggle = container?.querySelector<HTMLButtonElement>('[data-testid="critical-path-toggle"]') ?? null;
+    expect(toggle).not.toBeNull();
+    if (!toggle) return;
+
+    expect(toggle.getAttribute('type')).toBe('button');
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.hasAttribute('data-export-hide')).toBe(true);
+    expect(toggle.textContent).toContain('Critical Path');
+    expect(toggle.className).toContain('text-text-secondary');
+    expect(toggle.className).not.toContain('critical-toggle-active');
+    expect(toggle.querySelector('svg.lucide-route')).not.toBeNull();
+
+    await act(async () => {
+      await Promise.resolve();
+      toggle.click();
+    });
+    expect(onToggleCriticalPath).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Header {...headerProps} showCriticalPath={true} onToggleCriticalPath={onToggleCriticalPath} />);
+    });
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle.className).toContain('critical-toggle-active');
+    expect(toggle.className).toContain('text-critical');
   });
 });
 
