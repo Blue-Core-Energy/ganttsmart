@@ -4532,6 +4532,110 @@ describe('IT-196 useLinearData hardening', () => {
     expect(remounted.result.current.sortRules).toEqual([]);
     expect(localStorage.getItem('linear_sort_proj-1')).toBeNull();
   });
+
+  it('supports additive Shift+Click sort cycling, setSortRules validation/deduping, and partial column-hide reconciliation (IT-296)', async () => {
+    const t1 = makeTask({
+      id: 'ENG-1',
+      uuid: 'u-1',
+      title: 'Alpha',
+      priorityVal: 2,
+      due: '2026-03-20',
+      projectId: 'proj-1',
+    });
+    const t2 = makeTask({
+      id: 'ENG-2',
+      uuid: 'u-2',
+      title: 'Beta',
+      priorityVal: 2,
+      due: '2026-03-05',
+      projectId: 'proj-1',
+    });
+    const t3 = makeTask({
+      id: 'ENG-3',
+      uuid: 'u-3',
+      title: 'Gamma',
+      priorityVal: 1,
+      due: '2026-03-30',
+      projectId: 'proj-1',
+    });
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [t1, t2, t3],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(undefined, 'proj-1'));
+
+    // Additive toggleSort appends new rule as asc
+    act(() => {
+      result.current.toggleSort('priority', false);
+      result.current.toggleSort('due', true);
+    });
+    expect(result.current.sortRules).toEqual([
+      { key: 'priority', direction: 'asc' },
+      { key: 'due', direction: 'asc' },
+    ]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-3', 'ENG-2', 'ENG-1']);
+
+    // Additive toggleSort on existing asc rule flips it to desc in place
+    act(() => {
+      result.current.toggleSort('due', true);
+    });
+    expect(result.current.sortRules).toEqual([
+      { key: 'priority', direction: 'asc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-3', 'ENG-1', 'ENG-2']);
+
+    // Additive toggleSort on existing asc rule flips it to desc in place, and a second Shift+Click removes it
+    act(() => {
+      result.current.toggleSort('priority', true);
+    });
+    expect(result.current.sortRules).toEqual([
+      { key: 'priority', direction: 'desc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+    act(() => {
+      result.current.toggleSort('priority', true);
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'due', direction: 'desc' }]);
+
+    // Plain click when other columns are sorted replaces with single asc rule
+    act(() => {
+      result.current.toggleSort('priority', true);
+      result.current.toggleSort('due', false);
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'due', direction: 'asc' }]);
+
+    // setSortRules validates, dedupes keys, and persists per-scope
+    act(() => {
+      result.current.setSortRules([
+        { key: 'priority', direction: 'asc' },
+        { key: 'due', direction: 'desc' },
+        { key: 'priority', direction: 'desc' },
+      ]);
+    });
+    expect(result.current.sortRules).toEqual([
+      { key: 'priority', direction: 'asc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+    expect(JSON.parse(localStorage.getItem('linear_sort_proj-1') ?? 'null')).toEqual([
+      { key: 'priority', direction: 'asc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+
+    // Partial column hide preserves remaining visible sort rules in order
+    act(() => {
+      result.current.reconcileSortColumns(['id', 'task', 'due']);
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'due', direction: 'desc' }]);
+    expect(JSON.parse(localStorage.getItem('linear_sort_proj-1') ?? 'null')).toEqual([
+      { key: 'due', direction: 'desc' },
+    ]);
+  });
 });
 
 describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {

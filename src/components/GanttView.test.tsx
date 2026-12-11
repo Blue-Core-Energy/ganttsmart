@@ -136,6 +136,7 @@ function buildHookReturn(filters: Filters, deferredFilters: Filters) {
     removeRelation: noopAsync,
     reorderTask: noop,
     sortRules: [],
+    setSortRules: noop,
     toggleSort: noop,
     clearSort: noop,
     reconcileSortColumns: noop,

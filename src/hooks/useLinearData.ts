@@ -172,21 +172,26 @@ function loadCustomOrder(scopeKey: string): string[] {
   }
 }
 
+function normalizeSortRules(rules: unknown): SortRule[] {
+  if (!Array.isArray(rules)) return [];
+  const seen = new Set<ColumnKey>();
+  const out: SortRule[] = [];
+  for (const r of rules) {
+    if (!r || typeof r !== 'object') continue;
+    const { key, direction } = r as { key?: unknown; direction?: unknown };
+    if (!isValidColumnKey(key) || (direction !== 'asc' && direction !== 'desc') || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, direction });
+  }
+  return out;
+}
+
 /** Read the persisted column sort rules for a scope. */
 function loadSortRules(scopeKey: string): SortRule[] {
   if (!scopeKey) return [];
   try {
     const raw = localStorage.getItem(sortRulesKey(scopeKey));
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set<ColumnKey>();
-    return parsed.filter((r): r is SortRule => {
-      if (!r || typeof r !== 'object') return false;
-      const { key, direction } = r as { key?: unknown; direction?: unknown };
-      if (!isValidColumnKey(key) || (direction !== 'asc' && direction !== 'desc') || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return raw ? normalizeSortRules(JSON.parse(raw)) : [];
   } catch {
     return [];
   }
@@ -449,14 +454,14 @@ export function useLinearData(
 
   const orderKey = scopeOrderKey(activeScope);
   const [customOrder, setCustomOrder] = useState<string[]>(() => loadCustomOrder(orderKey));
-  const [sortRules, setSortRules] = useState<SortRule[]>(() => loadSortRules(orderKey));
+  const [sortRules, setSortRulesState] = useState<SortRule[]>(() => loadSortRules(orderKey));
   const sortRulesRef = useLatestRef(sortRules);
 
   const syncSortForScope = useCallback(
     (key: string) => {
       const loaded = loadSortRules(key);
       sortRulesRef.current = loaded;
-      setSortRules(loaded);
+      setSortRulesState(loaded);
     },
     [sortRulesRef],
   );
@@ -470,15 +475,42 @@ export function useLinearData(
     (next: SortRule[]) => {
       sortRulesRef.current = next;
       saveSortRules(scopeOrderKey(activeScopeRef.current), next);
-      setSortRules(next);
+      setSortRulesState(next);
     },
     [activeScopeRef, sortRulesRef],
   );
 
+  const setSortRules = useCallback(
+    (rules: SortRule[]) => {
+      applySortRules(normalizeSortRules(rules));
+    },
+    [applySortRules],
+  );
+
   const toggleSort = useCallback(
-    (key: ColumnKey, _additive = false) => {
-      const dir = sortRulesRef.current.find((r) => r.key === key)?.direction;
-      applySortRules(!dir ? [{ key, direction: 'asc' }] : dir === 'asc' ? [{ key, direction: 'desc' }] : []);
+    (key: ColumnKey, additive = false) => {
+      const current = sortRulesRef.current;
+      if (!additive) {
+        const hasOtherColumns = current.some((r) => r.key !== key);
+        const dir = current.find((r) => r.key === key)?.direction;
+        if (hasOtherColumns || !dir) {
+          applySortRules([{ key, direction: 'asc' }]);
+        } else if (dir === 'asc') {
+          applySortRules([{ key, direction: 'desc' }]);
+        } else {
+          applySortRules([]);
+        }
+        return;
+      }
+
+      const idx = current.findIndex((r) => r.key === key);
+      if (idx === -1) {
+        applySortRules([...current, { key, direction: 'asc' }]);
+      } else if (current[idx]?.direction === 'asc') {
+        applySortRules(current.map((r, i) => (i === idx ? { key: r.key, direction: 'desc' } : r)));
+      } else {
+        applySortRules(current.filter((_, i) => i !== idx));
+      }
     },
     [applySortRules, sortRulesRef],
   );
@@ -3921,6 +3953,7 @@ export function useLinearData(
     removeRelation,
     reorderTask,
     sortRules,
+    setSortRules,
     toggleSort,
     clearSort,
     reconcileSortColumns,

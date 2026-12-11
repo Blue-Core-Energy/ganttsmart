@@ -57,6 +57,7 @@ import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
   computeStickyColumnOffsets,
   getColumnDef,
+  getColumnLabel,
   loadColumnWidths,
   loadVisibleColumns,
   MAX_COLUMN_WIDTH,
@@ -2243,14 +2244,15 @@ export default function GanttChart({
                         ? 'Click a date cell to edit, or filter by date range. Dashed ~ dates fall back to the parent project or child dates.'
                         : null;
 
-                const sortRule = sortRules?.find((r) => r.key === key);
-                const colLabel = key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label;
+                const sortIndex = sortRules ? sortRules.findIndex((r) => r.key === key) : -1;
+                const sortRule = sortIndex >= 0 ? sortRules?.[sortIndex] : undefined;
+                const isMultiSort = (sortRules?.length ?? 0) > 1;
+                const colLabel = getColumnLabel(key, isProjectScope);
                 const canShowUnsortedHint = effectiveColWidths[key] >= 90;
+                const dirWord = sortRule?.direction === 'asc' ? 'ascending' : 'descending';
                 const sortAriaLabel = sortRule
-                  ? sortRule.direction === 'asc'
-                    ? `Sort by ${colLabel}, currently ascending`
-                    : `Sort by ${colLabel}, currently descending`
-                  : `Sort by ${colLabel}`;
+                  ? `Sort by ${colLabel}, ${isMultiSort ? `${dirWord} (priority ${sortIndex + 1})` : dirWord}; Shift+click to multi-sort`
+                  : `Sort by ${colLabel}${(sortRules?.length ?? 0) > 0 ? '; Shift+click to add' : ''}`;
 
                 const sortTriggerClass = `${
                   key === 'task' ? 'shrink-0' : 'flex-1 min-w-0'
@@ -2279,26 +2281,49 @@ export default function GanttChart({
                       e.stopPropagation();
                       onToggleSort?.(key, e.shiftKey);
                     }}
+                    onKeyDown={(e) => {
+                      if (e.shiftKey && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onToggleSort?.(key, true);
+                      }
+                    }}
                     className={sortTriggerClass}
                   >
                     <span className={key === 'task' ? 'shrink-0' : 'truncate'}>{colLabel}</span>
                     {sortRule ? (
-                      sortRule.direction === 'asc' ? (
-                        <ArrowUp size={11} strokeWidth={1.5} className="shrink-0 text-accent-text" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown
-                          size={11}
-                          strokeWidth={1.5}
-                          className="shrink-0 text-accent-text"
-                          aria-hidden="true"
-                        />
-                      )
+                      <span className="inline-flex items-center gap-0.5 shrink-0">
+                        {sortRule.direction === 'asc' ? (
+                          <ArrowUp
+                            size={11}
+                            strokeWidth={1.5}
+                            className="shrink-0 text-accent-text"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ArrowDown
+                            size={11}
+                            strokeWidth={1.5}
+                            className="shrink-0 text-accent-text"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {isMultiSort && (
+                          <span
+                            data-sort-priority={sortIndex + 1}
+                            aria-hidden="true"
+                            className="text-[11px] font-mono font-bold tabular-nums leading-none text-accent-text bg-accent/15 rounded px-1"
+                          >
+                            {sortIndex + 1}
+                          </span>
+                        )}
+                      </span>
                     ) : canShowUnsortedHint ? (
                       <ArrowUpDown
                         size={11}
                         strokeWidth={1.5}
                         data-export-hide
-                        className="shrink-0 text-text-muted/70 opacity-0 group-hover/th:opacity-100 transition-opacity print:hidden"
+                        className="shrink-0 text-text-muted/70 opacity-0 group-hover/th:opacity-100 group-focus-within/th:opacity-100 transition-opacity print:hidden"
                         aria-hidden="true"
                       />
                     ) : null}

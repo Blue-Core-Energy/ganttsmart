@@ -2044,68 +2044,50 @@ const GanttRow = memo(function GanttRow({
               {/* Bi-directional connection dots — outside bar div to avoid overflow:hidden clipping (issues only) */}
               {canConnect && !isDone && !isAnyDrag && (
                 <>
-                  <InfoTooltip
-                    content="Drag onto another task bar to mark it as blocking this issue in Linear."
-                    placement="top"
-                    disabled={isConnecting || isAnyDrag}
-                  >
-                    {({ onMouseDown: tipMouseDown, ...tipProps }) => (
-                      <div
-                        role="button"
-                        tabIndex={-1}
-                        data-connect-dot="blockedBy"
-                        aria-label="Add blocker (drag to another task)"
-                        {...tipProps}
-                        className="absolute w-[18px] h-[24px] flex items-center justify-center pointer-events-auto cursor-crosshair z-[4] top-1/2 -translate-y-1/2 transition-opacity opacity-0 group-hover/row:opacity-100 group-hover/bar:opacity-100 hover:!opacity-100"
-                        style={{ left: -16 }}
-                        onMouseDown={(e) => {
-                          tipMouseDown();
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onConnectStart(item.id, 'blockedBy', e);
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-                        }}
-                      >
-                        <span className="w-[10px] h-[10px] rounded-full bg-accent border-2 border-bg-card shadow-sm transition-transform hover:scale-125" />
-                      </div>
-                    )}
-                  </InfoTooltip>
-                  <InfoTooltip
-                    content="Drag onto another task bar to mark this issue as blocking it in Linear."
-                    placement="top"
-                    disabled={isConnecting || isAnyDrag}
-                  >
-                    {({ onMouseDown: tipMouseDown, ...tipProps }) => (
-                      <div
-                        role="button"
-                        tabIndex={-1}
-                        data-connect-dot="blocks"
-                        aria-label="Add blocked task (drag to another task)"
-                        {...tipProps}
-                        className="absolute w-[18px] h-[24px] flex items-center justify-center pointer-events-auto cursor-crosshair z-[4] top-1/2 -translate-y-1/2 transition-opacity opacity-0 group-hover/row:opacity-100 group-hover/bar:opacity-100 hover:!opacity-100"
-                        style={{ left: barDisplay.visualWidth + 4 }}
-                        onMouseDown={(e) => {
-                          tipMouseDown();
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onConnectStart(item.id, 'blocks', e);
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-                        }}
-                      >
-                        <span className="w-[10px] h-[10px] rounded-full bg-accent border-2 border-bg-card shadow-sm transition-transform hover:scale-125" />
-                      </div>
-                    )}
-                  </InfoTooltip>
+                  {(
+                    [
+                      {
+                        dir: 'blockedBy' as const,
+                        tip: 'Drag onto another task bar to mark it as blocking this issue in Linear.',
+                        label: 'Add blocker (drag to another task)',
+                        left: -16,
+                      },
+                      {
+                        dir: 'blocks' as const,
+                        tip: 'Drag onto another task bar to mark this issue as blocking it in Linear.',
+                        label: 'Add blocked task (drag to another task)',
+                        left: barDisplay.visualWidth + 4,
+                      },
+                    ] as const
+                  ).map(({ dir, tip, label, left }) => (
+                    <InfoTooltip key={dir} content={tip} placement="top" disabled={isConnecting || isAnyDrag}>
+                      {({ onMouseDown: tipMouseDown, ...tipProps }) => (
+                        <div
+                          role="button"
+                          tabIndex={-1}
+                          data-connect-dot={dir}
+                          aria-label={label}
+                          {...tipProps}
+                          className="absolute w-[18px] h-[24px] flex items-center justify-center pointer-events-auto cursor-crosshair z-[4] top-1/2 -translate-y-1/2 transition-opacity opacity-0 group-hover/row:opacity-100 group-hover/bar:opacity-100 hover:!opacity-100"
+                          style={{ left }}
+                          onMouseDown={(e) => {
+                            tipMouseDown();
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onConnectStart(item.id, dir, e);
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+                          }}
+                        >
+                          <span className="w-[10px] h-[10px] rounded-full bg-accent border-2 border-bg-card shadow-sm transition-transform hover:scale-125" />
+                        </div>
+                      )}
+                    </InfoTooltip>
+                  ))}
                 </>
               )}
             </div>

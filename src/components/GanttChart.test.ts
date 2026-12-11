@@ -3924,6 +3924,23 @@ describe('GanttChart column header sorting (IT-288)', () => {
         await Promise.resolve();
       });
       expect(onToggleSort).toHaveBeenCalledWith('due', false);
+
+      // Shift+Click and Shift+Enter pass additive = true
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>('[data-sort-trigger="assignee"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+        await Promise.resolve();
+      });
+      expect(onToggleSort).toHaveBeenCalledWith('assignee', true);
+
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>('[data-sort-trigger="status"]')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(onToggleSort).toHaveBeenCalledWith('status', true);
     } finally {
       await act(async () => {
         await Promise.resolve();
@@ -3932,5 +3949,51 @@ describe('GanttChart column header sorting (IT-288)', () => {
       host.remove();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('renders 1-based priority badges when multiple sortRules are active and omits them for single sort (IT-296)', () => {
+    const singleHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          selectedColumns: ['id', 'task', 'priority', 'due'],
+          sortRules: [{ key: 'priority', direction: 'asc' }],
+          onToggleSort: vi.fn(),
+        }),
+      ),
+    );
+    expect(singleHtml).not.toContain('data-sort-priority=');
+
+    const multiHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          selectedColumns: ['id', 'task', 'priority', 'due'],
+          sortRules: [
+            { key: 'priority', direction: 'asc' },
+            { key: 'due', direction: 'desc' },
+          ],
+          onToggleSort: vi.fn(),
+        }),
+      ),
+    );
+    const prioTh = multiHtml.match(/<th[^>]*data-column-key="priority"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+    const dueTh = multiHtml.match(/<th[^>]*data-column-key="due"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+    expect(prioTh).toContain('aria-sort="ascending"');
+    expect(prioTh).toContain('data-sort-priority="1"');
+    expect(dueTh).toContain('aria-sort="descending"');
+    expect(dueTh).toContain('data-sort-priority="2"');
   });
 });

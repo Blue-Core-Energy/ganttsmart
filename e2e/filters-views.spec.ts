@@ -1958,4 +1958,142 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('stacks multi-column sort via Shift+Click and edits, reorders, persists, and clears rules via Sort Builder (IT-296)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Multi-Sort Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Multi-Sort Project',
+            startDate: isoOffsetDays(-10),
+            targetDate: null,
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-1',
+                title: 'High late',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(20),
+                priority: 2,
+                assignee: { name: 'Bob' },
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'ENG-2',
+                title: 'High early',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(5),
+                priority: 2,
+                assignee: { name: 'Alice' },
+              }),
+              gqlIssue({
+                id: 'uuid-3',
+                identifier: 'ENG-3',
+                title: 'Urgent middle',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(12),
+                priority: 1,
+                assignee: { name: 'Charlie' },
+              }),
+              gqlIssue({
+                id: 'uuid-4',
+                identifier: 'ENG-4',
+                title: 'Unscheduled high',
+                priority: 2,
+                assignee: { name: 'Dana' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              { id: 'uuid-1', identifier: 'ENG-1', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-2', identifier: 'ENG-2', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-3', identifier: 'ENG-3', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-4', identifier: 'ENG-4', relations: { nodes: [] }, children: { nodes: [] } },
+            ],
+          },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+    const rowIds = () =>
+      page
+        .locator('tbody tr[data-task-id]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-task-id') ?? ''));
+
+    await expect(page.locator('tr[data-task-id="ENG-1"]')).toBeVisible();
+
+    // Enable Priority column via ColumnPicker so we can Shift+Click Priority + Due
+    await page.getByRole('button', { name: 'Choose columns' }).click();
+    const picker = page.getByRole('group', { name: 'Columns' });
+    await picker.getByRole('checkbox', { name: 'Priority' }).check();
+    await page.keyboard.press('Escape');
+
+    // 1. Click Priority -> single sort (no priority badge yet), then Shift+Click Due -> multi-sort badges 1 & 2
+    const prioTrigger = page.locator('[data-sort-trigger="priority"]');
+    const dueTrigger = page.locator('[data-sort-trigger="due"]');
+    await prioTrigger.click();
+    await expect(prioTrigger.locator('[data-sort-priority]')).toHaveCount(0);
+
+    await dueTrigger.click({ modifiers: ['Shift'] });
+    await expect(prioTrigger.locator('[data-sort-priority="1"]')).toHaveText('1');
+    await expect(dueTrigger.locator('[data-sort-priority="2"]')).toHaveText('2');
+    // Priority asc (Urgent ENG-3, then High: ENG-2 due+5, ENG-1 due+20, ENG-4 unscheduled last)
+    expect(await rowIds()).toEqual(['ENG-3', 'ENG-2', 'ENG-1', 'ENG-4']);
+
+    // FilterBar chip reflects active multi-sort
+    const sortChip = page.getByTestId('sort-builder-trigger');
+    await expect(sortChip).toContainText('Sorted: Priority ↑, Due ↑');
+
+    // 2. Shift+Click Due again -> flips Due to descending in place while keeping Priority 1 & Due 2
+    await dueTrigger.click({ modifiers: ['Shift'] });
+    await expect(dueTrigger.locator('[data-sort-priority="2"]')).toHaveText('2');
+    await expect(sortChip).toContainText('Sorted: Priority ↑, Due ↓');
+    expect(await rowIds()).toEqual(['ENG-3', 'ENG-1', 'ENG-2', 'ENG-4']);
+
+    // 3. Open Sort Builder popover -> reorder level 2 (Due ↓) above level 1 (Priority ↑)
+    await sortChip.click();
+    const builder = page.getByRole('dialog', { name: 'Sort schedule' });
+    await expect(builder).toBeVisible();
+    await builder.getByRole('button', { name: 'Move level 2 up' }).click();
+    await expect(dueTrigger.locator('[data-sort-priority="1"]')).toHaveText('1');
+    await expect(prioTrigger.locator('[data-sort-priority="2"]')).toHaveText('2');
+    // Due desc first: ENG-1 (+20), ENG-3 (+12), ENG-2 (+5), ENG-4 (unscheduled still last)
+    expect(await rowIds()).toEqual(['ENG-1', 'ENG-3', 'ENG-2', 'ENG-4']);
+
+    // Add a 3rd sort level via "+ Add sort level", then flip its direction, then remove it
+    await builder.getByRole('button', { name: '+ Add sort level' }).click();
+    await expect(builder.locator('[data-sort-rule]')).toHaveCount(3);
+    await builder.getByRole('button', { name: 'Remove level 3' }).click();
+    await expect(builder.locator('[data-sort-rule]')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(builder).toHaveCount(0);
+
+    // 4. Reload persists multi-column sort rules & badges
+    await page.reload();
+    await expect(dueTrigger.locator('[data-sort-priority="1"]')).toHaveText('1');
+    await expect(prioTrigger.locator('[data-sort-priority="2"]')).toHaveText('2');
+    expect(await rowIds()).toEqual(['ENG-1', 'ENG-3', 'ENG-2', 'ENG-4']);
+
+    // 5. Quick clear × chip clears all sort rules
+    await page.getByTestId('clear-sort-chip').click();
+    await expect(page.getByTestId('sort-builder-trigger')).toHaveText('Sort');
+    await expect(page.locator('[data-sort-priority]')).toHaveCount(0);
+    await expect(page.locator('th[data-column-key="due"]')).toHaveAttribute('aria-sort', 'none');
+
+    expect(errors).toEqual([]);
+  });
 });

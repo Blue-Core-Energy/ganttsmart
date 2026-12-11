@@ -93,6 +93,10 @@ export function getColumnDef(key: ColumnKey): ColumnDef {
   return def;
 }
 
+export function getColumnLabel(key: ColumnKey, isProjectScope = true): string {
+  return key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label;
+}
+
 /** Keep a selection valid: known keys only, canonical order, task always present. */
 export function normalizeVisibleColumns(keys: unknown): ColumnKey[] {
   if (!Array.isArray(keys)) return [...DEFAULT_VISIBLE_COLUMNS];

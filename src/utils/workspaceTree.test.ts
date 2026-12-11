@@ -1088,5 +1088,83 @@ describe('workspaceTree', () => {
       });
       expect(res.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-2']);
     });
+
+    it('applies multi-rule sibling tie-breaking at each hierarchy level (IT-296)', () => {
+      const p1 = makeTask({
+        id: 'ENG-10',
+        uuid: 'u-10',
+        title: 'Parent',
+        priorityVal: 2,
+        due: '2026-06-20',
+        projectId: 'proj-ops',
+      });
+      const c1 = makeTask({
+        id: 'ENG-12',
+        uuid: 'u-12',
+        title: 'Child same due higher id',
+        parentId: 'ENG-10',
+        priorityVal: 2,
+        due: '2026-06-05',
+        projectId: 'proj-ops',
+      });
+      const c2 = makeTask({
+        id: 'ENG-11',
+        uuid: 'u-11',
+        title: 'Child same due lower id',
+        parentId: 'ENG-10',
+        priorityVal: 2,
+        due: '2026-06-05',
+        projectId: 'proj-ops',
+      });
+      const cUrgent = makeTask({
+        id: 'ENG-13',
+        uuid: 'u-13',
+        title: 'Child urgent late due',
+        parentId: 'ENG-10',
+        priorityVal: 1,
+        due: '2026-06-15',
+        projectId: 'proj-ops',
+      });
+      const p2 = makeTask({
+        id: 'ENG-2',
+        uuid: 'u-2',
+        title: 'Top same priority earlier due',
+        priorityVal: 2,
+        due: '2026-06-10',
+        projectId: 'proj-ops',
+      });
+      const p3 = makeTask({
+        id: 'ENG-1',
+        uuid: 'u-1',
+        title: 'Top urgent later due',
+        priorityVal: 1,
+        due: '2026-06-25',
+        projectId: 'proj-ops',
+      });
+
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map([['proj-ops', makeLoaded([p1, c1, c2, cUrgent, p2, p3])]]),
+        expandedRowKeys: new Set(['ENG-10']),
+        customOrder: [],
+        filters: defaultFilters,
+        sortRules: [
+          { key: 'priority', direction: 'asc' },
+          { key: 'due', direction: 'asc' },
+          { key: 'id', direction: 'asc' },
+        ],
+      });
+
+      expect(res.rows.map((r) => [r.id, r.depth])).toEqual([
+        ['ENG-1', 0],
+        ['ENG-2', 0],
+        ['ENG-10', 0],
+        ['ENG-13', 1],
+        ['ENG-11', 1],
+        ['ENG-12', 1],
+      ]);
+    });
   });
 });

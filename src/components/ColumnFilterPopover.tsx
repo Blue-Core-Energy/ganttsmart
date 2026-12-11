@@ -66,6 +66,12 @@ function handleListboxNavigation(e: React.KeyboardEvent, listboxEl: HTMLElement 
 }
 
 const VIEWPORT_MARGIN = 8;
+const POPOVER_CARD_CLS =
+  'z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left print:hidden';
+const CLEAR_LINK_CLS =
+  'text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted';
+const OPTION_BASE_CLS =
+  'flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors text-left hover:bg-bg-hover';
 
 function CheckIcon() {
   return <Check size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
@@ -211,7 +217,7 @@ function AssigneeFilterPopover({
       role="dialog"
       aria-label="Filter by assignee"
       data-popover="filter-assignee"
-      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left print:hidden"
+      className={POPOVER_CARD_CLS}
     >
       <div className="flex items-center justify-between pb-1 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Assignee</span>
@@ -223,7 +229,7 @@ function AssigneeFilterPopover({
               onClear();
               onClose(true);
             }}
-            className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
+            className={CLEAR_LINK_CLS}
           >
             Clear
           </button>
@@ -273,9 +279,7 @@ function AssigneeFilterPopover({
             onClear();
             onClose(true);
           }}
-          className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors text-left hover:bg-bg-hover ${
-            !selected ? 'text-accent bg-accent/10' : 'text-text-primary'
-          }`}
+          className={`${OPTION_BASE_CLS} ${!selected ? 'text-accent bg-accent/10' : 'text-text-primary'}`}
         >
           <span className="inline-flex items-center gap-2 truncate">
             <UsersIcon />
@@ -296,9 +300,7 @@ function AssigneeFilterPopover({
                 onSelect(a);
                 onClose(true);
               }}
-              className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors text-left hover:bg-bg-hover ${
-                isSelected ? 'text-accent bg-accent/10' : 'text-text-primary'
-              }`}
+              className={`${OPTION_BASE_CLS} ${isSelected ? 'text-accent bg-accent/10' : 'text-text-primary'}`}
             >
               <span className="inline-flex items-center gap-2 truncate">
                 <Avatar name={a} size="sm" />
@@ -376,7 +378,7 @@ function StatusFilterPopover({
       role="dialog"
       aria-label="Filter by status"
       data-popover="filter-status"
-      className="z-[100] w-[220px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-2.5 flex flex-col gap-2 normal-case tracking-normal text-left print:hidden"
+      className={POPOVER_CARD_CLS}
     >
       <div className="flex items-center justify-between pb-1 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Status</span>
@@ -388,7 +390,7 @@ function StatusFilterPopover({
               onReset();
               onClose(true);
             }}
-            className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
+            className={CLEAR_LINK_CLS}
           >
             Reset
           </button>
@@ -413,9 +415,7 @@ function StatusFilterPopover({
             onSelectStatus('');
             onClose(true);
           }}
-          className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors text-left hover:bg-bg-hover ${
-            !selectedStatus ? 'text-accent bg-accent/10' : 'text-text-primary'
-          }`}
+          className={`${OPTION_BASE_CLS} ${!selectedStatus ? 'text-accent bg-accent/10' : 'text-text-primary'}`}
         >
           <span className="inline-flex items-center gap-2 truncate">
             <StatusIcon type="unstarted" color={statusDotColorFor('unstarted')} size={13} />
@@ -437,9 +437,7 @@ function StatusFilterPopover({
                 onSelectStatus(s);
                 onClose(true);
               }}
-              className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors text-left hover:bg-bg-hover ${
-                isSelected ? 'text-accent bg-accent/10' : 'text-text-primary'
-              }`}
+              className={`${OPTION_BASE_CLS} ${isSelected ? 'text-accent bg-accent/10' : 'text-text-primary'}`}
             >
               <span className="inline-flex items-center gap-2 truncate">
                 <StatusIcon type={sType} color={statusDotColorFor(sType)} size={13} />
@@ -584,12 +582,7 @@ function DateRangeFilterPopover({
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-primary/60">
         <span className="text-xs font-semibold text-text-primary">Date range</span>
         {hasRange && (
-          <button
-            type="button"
-            onClick={handleClear}
-            aria-label="Clear date range filter"
-            className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
-          >
+          <button type="button" onClick={handleClear} aria-label="Clear date range filter" className={CLEAR_LINK_CLS}>
             Clear
           </button>
         )}

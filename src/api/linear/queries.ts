@@ -122,28 +122,7 @@ export async function fetchInitiatives(): Promise<InitiativeNode[]> {
     DIRECTORY_MAX_PAGES,
     async (after) => {
       const data = await gql<{ initiatives?: PageConnection<RawInitiativeNode> }>(
-        `query InitiativesDirectory($after: String) {
-          initiatives(first: ${DIRECTORY_PAGE_SIZE}, after: $after) {
-            nodes {
-              id
-              slugId
-              name
-              description
-              content
-              url
-              status
-              health
-              priority
-              targetDate
-              targetDateResolution
-              completedAt
-              archivedAt
-              parentInitiative { id }
-              owner { id name }
-            }
-            pageInfo { hasNextPage endCursor }
-          }
-        }`,
+        `query InitiativesDirectory($after: String) { initiatives(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description content url status health priority targetDate targetDateResolution completedAt archivedAt parentInitiative { id } owner { id name } } pageInfo { hasNextPage endCursor } } }`,
         { after },
       );
       return data.initiatives;
@@ -209,29 +188,7 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
     DIRECTORY_MAX_PAGES,
     async (after) => {
       const data = await gql<{ projects?: PageConnection<RawProjectDirectoryNode> }>(
-        `query ProjectDirectory($after: String) {
-          projects(first: ${DIRECTORY_PAGE_SIZE}, after: $after) {
-            nodes {
-              id
-              slugId
-              name
-              description
-              url
-              startDate
-              startDateResolution
-              targetDate
-              targetDateResolution
-              priority
-              completedAt
-              canceledAt
-              archivedAt
-              status { id name type }
-              lead { id name }
-              initiatives(first: 20) { nodes { id } }
-            }
-            pageInfo { hasNextPage endCursor }
-          }
-        }`,
+        `query ProjectDirectory($after: String) { projects(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description url startDate startDateResolution targetDate targetDateResolution priority completedAt canceledAt archivedAt status { id name type } lead { id name } initiatives(first: 20) { nodes { id } } } pageInfo { hasNextPage endCursor } } }`,
         { after },
       );
       return data.projects;
@@ -271,40 +228,15 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
 
 export async function fetchProjectStatuses(): Promise<ProjectStatus[]> {
   const data = await gql<{ projectStatuses?: { nodes?: ProjectStatus[] } }>(
-    `query ProjectStatuses {
-      projectStatuses(first: 100) {
-        nodes {
-          id
-          name
-          type
-          position
-          color
-        }
-      }
-    }`,
+    `query ProjectStatuses { projectStatuses(first: 100) { nodes { id name type position color } } }`,
   );
   const nodes = data.projectStatuses?.nodes ?? [];
   return [...nodes].sort((a, b) => a.position - b.position);
 }
 
-export const SCHEDULE_COMMENTS_QUERY = `query ScheduleComments($ids: [ID!]!) {
-  issues(first: ${SCHEDULE_COMMENT_BATCH_SIZE}, filter: { id: { in: $ids } }) {
-    nodes {
-      id
-      updatedAt
-      ${SCHEDULE_COMMENTS_FIELDS}
-    }
-  }
-}`;
+export const SCHEDULE_COMMENTS_QUERY = `query ScheduleComments($ids: [ID!]!) { issues(first: ${SCHEDULE_COMMENT_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id updatedAt ${SCHEDULE_COMMENTS_FIELDS} } } }`;
 
-export const ISSUE_SCHEDULE_QUERY = `query IssueSchedule($id: String!) {
-  issue(id: $id) {
-    description
-    dueDate
-    updatedAt
-    ${SCHEDULE_COMMENTS_FIELDS}
-  }
-}`;
+export const ISSUE_SCHEDULE_QUERY = `query IssueSchedule($id: String!) { issue(id: $id) { description dueDate updatedAt ${SCHEDULE_COMMENTS_FIELDS} } }`;
 
 interface IssueScheduleSource {
   comment: ParsedScheduleComment | null;
@@ -353,28 +285,9 @@ async function fetchScheduleSources(
 
 const EXTERNAL_PROJECT_BATCH_SIZE = 25;
 
-const MILESTONE_FIELDS = `
-  id
-  name
-  description
-  targetDate
-  sortOrder
-  createdAt
-  updatedAt
-`;
+const MILESTONE_FIELDS = 'id name description targetDate sortOrder createdAt updatedAt';
 
-export const EXTERNAL_PROJECT_MILESTONES_QUERY = `query ExternalProjectMilestones($ids: [ID!]!) {
-  projects(first: ${EXTERNAL_PROJECT_BATCH_SIZE}, filter: { id: { in: $ids } }) {
-    nodes {
-      id
-      startDate
-      targetDate
-      projectMilestones(first: 100) {
-        nodes {${MILESTONE_FIELDS}}
-      }
-    }
-  }
-}`;
+export const EXTERNAL_PROJECT_MILESTONES_QUERY = `query ExternalProjectMilestones($ids: [ID!]!) { projects(first: ${EXTERNAL_PROJECT_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id startDate targetDate projectMilestones(first: 100) { nodes {${MILESTONE_FIELDS}} } } } }`;
 
 interface MilestoneNode {
   id: string;
@@ -462,57 +375,18 @@ export function fetchProjectMilestonesBatch(
   return fetchExternalProjectMilestones(projectIds, { throwOnError: true });
 }
 
-const PROJECT_ISSUE_FIELDS = `
-  id
-  identifier
-  title
-  description
-  dueDate
-  url
-  priority
-  state { name type }
-  createdAt
-  completedAt
-  canceledAt
-  assignee { id name }
-  team { id }
-  projectMilestone { id }
-  parent { identifier }
-`;
+const PROJECT_ISSUE_FIELDS =
+  'id identifier title description dueDate url priority state { name type } createdAt completedAt canceledAt assignee { id name } team { id } projectMilestone { id } parent { identifier }';
 
 const PROJECT_ISSUES_MAX_PAGES = 20;
 export const ISSUE_DETAILS_BATCH_SIZE = 25;
 const ISSUE_DETAILS_CHILD_PAGE_SIZE = 50;
 const ISSUE_DETAILS_MAX_PAGES = 20;
 
-const RELATED_ISSUE_FIELDS = `
-  id
-  identifier
-  title
-  description
-  dueDate
-  url
-  priority
-  completedAt
-  canceledAt
-  state { name type }
-  assignee { id name }
-  team { id }
-  projectMilestone { id }
-  project {
-    id
-    name
-    startDate
-    targetDate
-  }
-`;
+const RELATED_ISSUE_FIELDS =
+  'id identifier title description dueDate url priority completedAt canceledAt state { name type } assignee { id name } team { id } projectMilestone { id } project { id name startDate targetDate }';
 
-const ISSUE_CHILD_FIELDS = `
-  id
-  completedAt
-  canceledAt
-  state { name type }
-`;
+const ISSUE_CHILD_FIELDS = 'id completedAt canceledAt state { name type }';
 
 interface IssueScalarSource {
   id: string;
@@ -570,24 +444,7 @@ export async function fetchIssues(
   warnings: string[];
 }> {
   const data = await gql(
-    `query($id: String!) {
-      project(id: $id) {
-        name
-        startDate
-        targetDate
-        projectMilestones(first: 100) {
-          nodes {${MILESTONE_FIELDS}}
-        }
-        issues(first: 250, filter: { completedAt: { null: true }, canceledAt: { null: true } }) {
-          nodes {${PROJECT_ISSUE_FIELDS}}
-          pageInfo { hasNextPage endCursor }
-        }
-        doneIssues: issues(first: 100, filter: { completedAt: { null: false }, canceledAt: { null: true } }) {
-          nodes {${PROJECT_ISSUE_FIELDS}}
-          pageInfo { hasNextPage endCursor }
-        }
-      }
-    }`,
+    `query($id: String!) { project(id: $id) { name startDate targetDate projectMilestones(first: 100) { nodes {${MILESTONE_FIELDS}} } issues(first: 250, filter: { completedAt: { null: true }, canceledAt: { null: true } }) { nodes {${PROJECT_ISSUE_FIELDS}} pageInfo { hasNextPage endCursor } } doneIssues: issues(first: 100, filter: { completedAt: { null: false }, canceledAt: { null: true } }) { nodes {${PROJECT_ISSUE_FIELDS}} pageInfo { hasNextPage endCursor } } } }`,
     { id: projectId },
   );
 
@@ -823,25 +680,7 @@ export async function fetchIssues(
             } | null>;
           };
         }>(
-          `query($ids: [ID!]!) {
-            issues(first: ${ISSUE_DETAILS_BATCH_SIZE}, filter: { id: { in: $ids } }) {
-              nodes {
-                id
-                identifier
-                relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) {
-                  nodes {
-                    type
-                    relatedIssue {${RELATED_ISSUE_FIELDS}}
-                  }
-                  pageInfo { hasNextPage endCursor }
-                }
-                children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) {
-                  nodes {${ISSUE_CHILD_FIELDS}}
-                  pageInfo { hasNextPage endCursor }
-                }
-              }
-            }
-          }`,
+          `query($ids: [ID!]!) { issues(first: ${ISSUE_DETAILS_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id identifier relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes { type relatedIssue {${RELATED_ISSUE_FIELDS}} } pageInfo { hasNextPage endCursor } } children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes {${ISSUE_CHILD_FIELDS}} pageInfo { hasNextPage endCursor } } } } }`,
           { ids: batchIds },
         );
 
@@ -1125,35 +964,7 @@ export async function fetchIssues(
   };
 }
 
-export const ISSUE_BY_IDENTIFIER_QUERY = `query IssueByIdentifier($identifier: String!) {
-  issue(id: $identifier) {
-    id
-    identifier
-    title
-    description
-    dueDate
-    updatedAt
-    url
-    priority
-    completedAt
-    canceledAt
-    state { name type }
-    assignee { id name }
-    team { id }
-    projectMilestone { id }
-    parent { identifier }
-    project {
-      id
-      name
-      startDate
-      targetDate
-      projectMilestones(first: 100) {
-        nodes {${MILESTONE_FIELDS}}
-      }
-    }
-    ${SCHEDULE_COMMENTS_FIELDS}
-  }
-}`;
+export const ISSUE_BY_IDENTIFIER_QUERY = `query IssueByIdentifier($identifier: String!) { issue(id: $identifier) { id identifier title description dueDate updatedAt url priority completedAt canceledAt state { name type } assignee { id name } team { id } projectMilestone { id } parent { identifier } project { id name startDate targetDate projectMilestones(first: 100) { nodes {${MILESTONE_FIELDS}} } } ${SCHEDULE_COMMENTS_FIELDS} } }`;
 
 interface IssueByIdentifierNode {
   id: string;

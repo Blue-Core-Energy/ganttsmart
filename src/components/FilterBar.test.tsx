@@ -302,4 +302,155 @@ describe('FilterBar', () => {
     });
     expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('inline editing directly in Linear');
   });
+
+  it('renders Sort chip and Sort Builder popover for adding, changing, flipping, reordering, removing, and clearing sort rules (IT-296)', async () => {
+    const onSortRulesChange = vi.fn();
+
+    // 1. Unsorted state shows compact "Sort" trigger and no clear chip
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <FilterBar
+          filters={baseFilters}
+          onFiltersChange={vi.fn()}
+          sortRules={[]}
+          visibleColumns={['id', 'task', 'priority', 'due']}
+          onSortRulesChange={onSortRulesChange}
+        />,
+      );
+    });
+
+    const trigger = container?.querySelector<HTMLButtonElement>('[data-testid="sort-builder-trigger"]') ?? null;
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain('Sort');
+    expect(container?.querySelector('[data-testid="clear-sort-chip"]')).toBeNull();
+
+    // Open Sort Builder popover -> focuses first interactive control
+    await act(async () => {
+      trigger?.click();
+      await import('./SortBuilderPopover');
+      await Promise.resolve();
+    });
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Sort schedule"]');
+    expect(dialog).not.toBeNull();
+    const addBtn = Array.from(dialog?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === '+ Add sort level',
+    );
+    expect(addBtn).toBeDefined();
+    expect(document.activeElement).toBe(addBtn);
+
+    // Click "+ Add sort level" -> adds first visible column ('id', 'asc')
+    await act(async () => {
+      addBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([{ key: 'id', direction: 'asc' }]);
+
+    // Escape closes popover and restores focus to trigger
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // 2. Render with 2 active rules -> shows "Sorted: ..." chip + quick clear button
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <FilterBar
+          filters={baseFilters}
+          onFiltersChange={vi.fn()}
+          sortRules={[
+            { key: 'priority', direction: 'asc' },
+            { key: 'due', direction: 'desc' },
+          ]}
+          visibleColumns={['id', 'task', 'priority', 'due']}
+          onSortRulesChange={onSortRulesChange}
+        />,
+      );
+    });
+    expect(container?.querySelector('[data-testid="sort-builder-trigger"]')?.textContent).toContain(
+      'Sorted: Priority ↑, Due ↓',
+    );
+    const clearChip = container?.querySelector<HTMLButtonElement>('[data-testid="clear-sort-chip"]');
+    expect(clearChip).not.toBeNull();
+
+    // Open popover and exercise column swap, direction flip, move up/down, remove, and Clear sort
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sort-builder-trigger"]')?.click();
+      await Promise.resolve();
+    });
+    const openDialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Sort schedule"]');
+    expect(openDialog).not.toBeNull();
+
+    // Select 'due' for level 1 -> swaps cleanly with level 2 ('priority')
+    const select1 = openDialog?.querySelector<HTMLSelectElement>('select[aria-label="Sort level 1 column"]');
+    expect(select1).not.toBeNull();
+    await act(async () => {
+      if (select1) {
+        select1.value = 'due';
+        select1.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'due', direction: 'asc' },
+      { key: 'priority', direction: 'desc' },
+    ]);
+
+    // Flip level 1 direction
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('[data-sort-rule-dir="priority"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'priority', direction: 'desc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+
+    // Move level 2 up
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('button[aria-label="Move level 2 up"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'due', direction: 'desc' },
+      { key: 'priority', direction: 'asc' },
+    ]);
+
+    // Remove level 1
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('button[aria-label="Remove level 1"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([{ key: 'due', direction: 'desc' }]);
+
+    // Clear sort button inside popover
+    onSortRulesChange.mockClear();
+    const clearBtn = Array.from(openDialog?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === 'Clear sort',
+    );
+    await act(async () => {
+      clearBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([]);
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Quick clear × chip also clears directly and restores focus to trigger
+    onSortRulesChange.mockClear();
+    clearChip?.focus();
+    await act(async () => {
+      clearChip?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([]);
+    expect(document.activeElement).toBe(trigger);
+  });
 });
