@@ -62,6 +62,10 @@ function buildHookReturn(filters: Filters, deferredFilters: Filters) {
     selectScope: noop,
     expandedRowKeys: new Set(),
     toggleExpanded: noop,
+    expandAll: noop,
+    collapseAll: noop,
+    expandableRowCount: 0,
+    allExpanded: false,
     rows: [],
     hiddenInto: new Map(),
     memberProjectIds: new Set(),
@@ -212,5 +216,9 @@ describe('GanttView deferredFilters alignment (IT-250)', () => {
     expect(nextProps?.ignoreCollapsed).toBe(true);
     expect(nextProps?.deferredFilters).toBe(caughtUpDeferred);
     expect(nextProps?.filters).toBe(liveFilters);
+    expect(nextProps?.expandableRowCount).toBe(mockHookReturn['expandableRowCount']);
+    expect(nextProps?.allExpanded).toBe(mockHookReturn['allExpanded']);
+    expect(nextProps?.onExpandAll).toBe(mockHookReturn['expandAll']);
+    expect(nextProps?.onCollapseAll).toBe(mockHookReturn['collapseAll']);
   });
 });

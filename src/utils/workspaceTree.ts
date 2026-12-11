@@ -430,6 +430,153 @@ function initiativeToRow(
   };
 }
 
+function groupProjectsByInitiative(
+  projectsById: ReadonlyMap<string, ProjectNode>,
+  initiativesById: ReadonlyMap<string, InitiativeNode>,
+): { childProjectsByInit: Map<string, ProjectNode[]>; standaloneProjects: ProjectNode[] } {
+  const childProjectsByInit = new Map<string, ProjectNode[]>();
+  const standaloneProjects: ProjectNode[] = [];
+  for (const proj of projectsById.values()) {
+    const linkedInits = proj.initiativeIds.filter((id) => initiativesById.has(id));
+    if (linkedInits.length === 0) {
+      standaloneProjects.push(proj);
+    } else {
+      for (const initId of linkedInits) {
+        let list = childProjectsByInit.get(initId);
+        if (!list) {
+          list = [];
+          childProjectsByInit.set(initId, list);
+        }
+        list.push(proj);
+      }
+    }
+  }
+  return { childProjectsByInit, standaloneProjects };
+}
+
+/**
+ * Collect all expandable `rowKey`s in the active scope (`'__milestones__'` + parent issues in Project scope;
+ * initiatives + projects + loaded parent issues in Workspace/Initiative/None scope), matching `buildWorkspaceTreeRows`
+ * filter and visibility rules.
+ */
+export function collectExpandableRowKeys({
+  activeScope,
+  initiativesById,
+  projectsById,
+  tasksByProjectId,
+  filters,
+  hasMilestones,
+}: {
+  activeScope: ActiveScope;
+  initiativesById: ReadonlyMap<string, InitiativeNode>;
+  projectsById: ReadonlyMap<string, ProjectNode>;
+  tasksByProjectId: ReadonlyMap<string, LoadedProjectTasks>;
+  filters: Filters;
+  hasMilestones?: boolean;
+}): Set<string> {
+  const keys = new Set<string>();
+  const filtersActive = hasActiveRowFilters(filters);
+
+  if (activeScope.kind === 'project') {
+    if (!activeScope.id) return keys;
+    const proj = projectsById.get(activeScope.id);
+    if (hasMilestones ?? (proj?.milestones.length ?? 0) > 0) {
+      keys.add('__milestones__');
+    }
+    const loaded = tasksByProjectId.get(activeScope.id);
+    if (!loaded) return keys;
+    const combinedLocal =
+      loaded.unscheduledTasks.length > 0 ? [...loaded.tasks, ...loaded.unscheduledTasks] : loaded.tasks;
+    const hierarchy = buildTaskHierarchy(filterTasks(combinedLocal, filters));
+    for (const t of hierarchy.tasks) {
+      if ((hierarchy.childIdsById.get(t.id)?.length ?? 0) > 0) {
+        keys.add(t.id);
+      }
+    }
+    return keys;
+  }
+
+  const { roots: topLevelInits, childrenByParent: childInitsByParent } = buildInitiativeHierarchy(initiativesById);
+  const { childProjectsByInit, standaloneProjects } = groupProjectsByInitiative(projectsById, initiativesById);
+  const spanMemo = filtersActive ? new Map<string, DescendantDateSpan>() : null;
+
+  const collectProject = (proj: ProjectNode, parentRowKey: string): boolean => {
+    const rowKey = parentRowKey ? `${parentRowKey}/proj:${proj.id}` : `proj:${proj.id}`;
+    const loaded = tasksByProjectId.get(proj.id);
+    const parentIssueKeys: string[] = [];
+    let hasMatchingIssues = false;
+
+    if (loaded) {
+      const combinedLocal =
+        loaded.unscheduledTasks.length > 0 ? [...loaded.tasks, ...loaded.unscheduledTasks] : loaded.tasks;
+      const filteredIssues = filterTasks(combinedLocal, filters);
+      hasMatchingIssues = filteredIssues.length > 0;
+      const hierarchy = buildTaskHierarchy(filteredIssues);
+      for (const t of hierarchy.tasks) {
+        if ((hierarchy.childIdsById.get(t.id)?.length ?? 0) > 0) {
+          parentIssueKeys.push(`${rowKey}/${t.id}`);
+        }
+      }
+    }
+
+    if (filtersActive) {
+      const baseRow = projectToRow(proj, rowKey, 0, false, false, loaded);
+      if (!matchesFilters(baseRow, filters, { searchFields: ROW_SEARCH_FIELDS }) && !hasMatchingIssues) {
+        return false;
+      }
+    }
+
+    keys.add(rowKey);
+    for (const k of parentIssueKeys) keys.add(k);
+    return true;
+  };
+
+  const collectInitiative = (init: InitiativeNode, parentRowKey: string, visited: Set<string>): boolean => {
+    if (visited.has(init.id)) return false;
+    const nextVisited = new Set(visited);
+    nextVisited.add(init.id);
+
+    const rowKey = parentRowKey ? `${parentRowKey}/init:${init.id}` : `init:${init.id}`;
+    const childInits = childInitsByParent.get(init.id) ?? [];
+    const childProjs = childProjectsByInit.get(init.id) ?? [];
+    const directChildCount = childInits.length + childProjs.length;
+
+    let anyChildMatched = false;
+    for (const sub of childInits) {
+      if (collectInitiative(sub, rowKey, nextVisited)) anyChildMatched = true;
+    }
+    for (const proj of childProjs) {
+      if (collectProject(proj, rowKey)) anyChildMatched = true;
+    }
+
+    if (filtersActive && spanMemo) {
+      const span = computeDescendantDateSpan(init.id, initiativesById, projectsById, spanMemo);
+      const baseRow = initiativeToRow(init, rowKey, 0, directChildCount, 0, false, span);
+      if (!matchesFilters(baseRow, filters, { searchFields: ROW_SEARCH_FIELDS }) && !anyChildMatched) {
+        return false;
+      }
+    }
+
+    if (directChildCount > 0) {
+      keys.add(rowKey);
+    }
+    return true;
+  };
+
+  const visitedRoots = new Set<string>(activeScope.kind === 'initiative' ? [activeScope.id] : []);
+  if (activeScope.kind === 'workspace') {
+    for (const init of topLevelInits) collectInitiative(init, '', visitedRoots);
+    for (const proj of standaloneProjects) collectProject(proj, '');
+  } else if (activeScope.kind === 'none') {
+    for (const proj of standaloneProjects) collectProject(proj, '');
+  } else {
+    for (const init of childInitsByParent.get(activeScope.id) ?? []) collectInitiative(init, '', visitedRoots);
+    for (const proj of childProjectsByInit.get(activeScope.id) ?? []) collectProject(proj, '');
+  }
+
+  return keys;
+}
+
 /**
  * Build the flat visible `GanttRowItem[]` tree and unscheduled drawer list for any `ActiveScope`.
  * Implements the `selected level - 1` default collapse rule and multi-level `hiddenInto` arrow roll-ups.
@@ -563,24 +710,7 @@ export function buildWorkspaceTreeRows({
   // ---- Initiative / Workspace Scope ----
   const spanMemo = new Map<string, DescendantDateSpan>();
   const { roots: topLevelInits, childrenByParent: childInitsByParent } = buildInitiativeHierarchy(initiativesById);
-
-  const childProjectsByInit = new Map<string, ProjectNode[]>();
-  const standaloneProjects: ProjectNode[] = [];
-  for (const proj of projectsById.values()) {
-    const linkedInits = proj.initiativeIds.filter((id) => initiativesById.has(id));
-    if (linkedInits.length === 0) {
-      standaloneProjects.push(proj);
-    } else {
-      for (const initId of linkedInits) {
-        let list = childProjectsByInit.get(initId);
-        if (!list) {
-          list = [];
-          childProjectsByInit.set(initId, list);
-        }
-        list.push(proj);
-      }
-    }
-  }
+  const { childProjectsByInit, standaloneProjects } = groupProjectsByInitiative(projectsById, initiativesById);
   standaloneProjects.sort((a, b) => a.name.localeCompare(b.name));
   for (const list of childProjectsByInit.values()) {
     list.sort((a, b) => a.name.localeCompare(b.name));

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { makeFilters, makeInitiative, makeProject, makeTask as buildTask } from '@/test/factories';
+import { makeFilters, makeInitiative, makeMilestone, makeProject, makeTask as buildTask } from '@/test/factories';
 import type { InitiativeNode, Task } from '@/types';
 import {
   buildBreadcrumbSegments,
   buildWorkspaceTreeRows,
+  collectExpandableRowKeys,
   computeDescendantDateSpan,
   getInitiativeSearchSubtitle,
   getMemberProjectIds,
@@ -755,6 +756,170 @@ describe('workspaceTree', () => {
       expect(childTargetInitRow?.isDuePlaceholder).toBeUndefined();
       expect(childTargetInitRow?.isDueImplicit).toBe(true);
       expect(childTargetInitRow?.due).toBe('2025-06-01');
+    });
+  });
+
+  describe('collectExpandableRowKeys (IT-291)', () => {
+    it('collects __milestones__ (when milestones exist) and parent issues in Project scope, respecting filters', () => {
+      const projWithMs = makeProject({
+        id: 'proj-ms',
+        name: 'Project With MS',
+        milestones: [makeMilestone({ id: 'ms-1', name: 'Beta' })],
+      });
+      const projs = new Map(projectsById);
+      projs.set(projWithMs.id, projWithMs);
+
+      const parent = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Parent', projectId: 'proj-ms' });
+      const child = makeTask({
+        id: 'ENG-2',
+        uuid: 'u-2',
+        title: 'Done Child',
+        parentId: 'ENG-1',
+        status: 'Done',
+        statusType: 'completed',
+        projectId: 'proj-ms',
+      });
+      const nestedParent = makeTask({ id: 'ENG-3', uuid: 'u-3', title: 'Active Parent', projectId: 'proj-ms' });
+      const nestedChild = makeTask({
+        id: 'ENG-4',
+        uuid: 'u-4',
+        title: 'Active Child',
+        parentId: 'ENG-3',
+        projectId: 'proj-ms',
+      });
+      const leaf = makeTask({ id: 'ENG-5', uuid: 'u-5', title: 'Leaf', projectId: 'proj-ms' });
+
+      const tasksByProjectId = new Map([
+        ['proj-ms', makeLoaded([parent, child, nestedParent, nestedChild, leaf])],
+        ['proj-ops', makeLoaded([makeTask({ id: 'OPS-1', uuid: 'u-ops-1', title: 'Flat', projectId: 'proj-ops' })])],
+      ]);
+
+      const keys = collectExpandableRowKeys({
+        activeScope: { kind: 'project', id: 'proj-ms' },
+        initiativesById,
+        projectsById: projs,
+        tasksByProjectId,
+        filters: defaultFilters,
+      });
+      expect([...keys].sort()).toEqual(['ENG-1', 'ENG-3', '__milestones__']);
+
+      // Hiding completed tasks drops ENG-1 because its only child is Done
+      const activeOnlyKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'project', id: 'proj-ms' },
+        initiativesById,
+        projectsById: projs,
+        tasksByProjectId,
+        filters: { ...defaultFilters, showCompleted: false },
+      });
+      expect([...activeOnlyKeys].sort()).toEqual(['ENG-3', '__milestones__']);
+
+      // Project with 0 milestones and 0 parent issues yields empty set
+      const emptyKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById: projs,
+        tasksByProjectId,
+        filters: defaultFilters,
+      });
+      expect(emptyKeys.size).toBe(0);
+    });
+
+    it('collects initiatives (non-empty only), projects (loaded & unloaded), and loaded parent issues across Workspace/Initiative/None scopes', () => {
+      const parentIssue = makeTask({ id: 'OPS-1', uuid: 'u-ops-1', title: 'Parent OPS', projectId: 'proj-ops' });
+      const childIssue = makeTask({
+        id: 'OPS-2',
+        uuid: 'u-ops-2',
+        title: 'Child OPS',
+        parentId: 'OPS-1',
+        projectId: 'proj-ops',
+      });
+      const sharedParent = makeTask({ id: 'CORE-1', uuid: 'u-core-1', title: 'Parent Core', projectId: 'proj-shared' });
+      const sharedChild = makeTask({
+        id: 'CORE-2',
+        uuid: 'u-core-2',
+        title: 'Child Core',
+        parentId: 'CORE-1',
+        projectId: 'proj-shared',
+      });
+      const soloParent = makeTask({ id: 'SOLO-1', uuid: 'u-solo-1', title: 'Solo Parent', projectId: 'proj-solo' });
+      const soloChild = makeTask({
+        id: 'SOLO-2',
+        uuid: 'u-solo-2',
+        title: 'Solo Child',
+        parentId: 'SOLO-1',
+        projectId: 'proj-solo',
+      });
+
+      const tasksByProjectId = new Map([
+        ['proj-ops', makeLoaded([parentIssue, childIssue])],
+        ['proj-shared', makeLoaded([sharedParent, sharedChild])],
+        ['proj-solo', makeLoaded([soloParent, soloChild])],
+      ]);
+
+      // Initiative scope (init-root): init-empty has 0 children so omitted; shared project under both paths collected
+      const initKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        filters: defaultFilters,
+      });
+      expect([...initKeys].sort()).toEqual([
+        'init:init-ops',
+        'init:init-ops/proj:proj-ops',
+        'init:init-ops/proj:proj-ops/OPS-1',
+        'init:init-ops/proj:proj-shared',
+        'init:init-ops/proj:proj-shared/CORE-1',
+        'proj:proj-shared',
+        'proj:proj-shared/CORE-1',
+      ]);
+
+      // Workspace scope includes init:init-root and standalone proj:proj-solo
+      const wsKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'workspace', id: '' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map([['proj-ops', makeLoaded([parentIssue, childIssue])]]),
+        filters: defaultFilters,
+      });
+      expect(wsKeys.has('init:init-root')).toBe(true);
+      expect(wsKeys.has('init:init-root/init:init-ops/proj:proj-ops/OPS-1')).toBe(true);
+      expect(wsKeys.has('proj:proj-solo')).toBe(true);
+      expect(wsKeys.has('init:init-root/init:init-empty')).toBe(false);
+
+      // None scope only includes standalone projects and their parent issues
+      const noneKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'none', id: '' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        filters: defaultFilters,
+      });
+      expect([...noneKeys].sort()).toEqual(['proj:proj-solo', 'proj:proj-solo/SOLO-1']);
+
+      // Search filter matching only the leaf child omits the filtered-out parent issue
+      const leafMatchKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        filters: { ...defaultFilters, search: 'Child OPS' },
+      });
+      expect([...leafMatchKeys].sort()).toEqual(['init:init-ops', 'init:init-ops/proj:proj-ops']);
+
+      // Search filter matching both parent and child preserves the expandable parent key in matching branch
+      const filteredKeys = collectExpandableRowKeys({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        filters: { ...defaultFilters, search: 'OPS' },
+      });
+      expect([...filteredKeys].sort()).toEqual([
+        'init:init-ops',
+        'init:init-ops/proj:proj-ops',
+        'init:init-ops/proj:proj-ops/OPS-1',
+      ]);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Calendar, ChevronRight, CircleAlert, Funnel, Search, X } from 'lucide-react';
+import { Calendar, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, Funnel, Search, X } from 'lucide-react';
 import type {
   ActiveScope,
   DayOff,
@@ -141,6 +141,10 @@ interface Props {
   expandedRowKeys?: ReadonlySet<string>;
   hiddenInto?: ReadonlyMap<string, string>;
   onToggleExpand?: (rowKey: string) => void;
+  expandableRowCount?: number;
+  allExpanded?: boolean;
+  onExpandAll?: () => void;
+  onCollapseAll?: () => void;
   onSetTaskMilestone?: (taskUuid: string, milestoneId: string | null) => Promise<boolean>;
   onRescheduleRow: (row: GanttRowItem, newDueDate: string) => Promise<unknown>;
   onRescheduleStartRow: (row: GanttRowItem, newStartDate: string | null) => Promise<unknown>;
@@ -284,6 +288,10 @@ export default function GanttChart({
   expandedRowKeys: propExpandedRowKeys,
   hiddenInto: propHiddenInto,
   onToggleExpand,
+  expandableRowCount,
+  allExpanded,
+  onExpandAll,
+  onCollapseAll,
   onSetTaskMilestone,
   onRescheduleRow,
   onRescheduleStartRow,
@@ -2105,6 +2113,27 @@ export default function GanttChart({
     );
   };
 
+  const effectiveExpandableCount =
+    expandableRowCount ??
+    unifiedRows.filter((r) => r.isExpandable).length + (hasMilestoneHeader && allOrderedMilestones.length > 0 ? 1 : 0);
+  const effectiveAllExpanded =
+    allExpanded ??
+    (effectiveExpandableCount > 0 &&
+      unifiedRows.every((r) => !r.isExpandable || r.isExpanded) &&
+      (!hasMilestoneHeader || allOrderedMilestones.length === 0 || milestonesExpanded));
+  const expandAllDisabled = loadingAllProjects || ignoreCollapsed || effectiveExpandableCount === 0;
+  const expandAllTitle = loadingAllProjects
+    ? 'Loading project issues…'
+    : ignoreCollapsed
+      ? 'Active filters keep matching rows expanded'
+      : effectiveExpandableCount === 0
+        ? 'No expandable rows'
+        : effectiveAllExpanded
+          ? 'Collapse all rows'
+          : !isProjectScope && unloadedProjectCount > 0
+            ? 'Expand all rows (loads unloaded projects)'
+            : 'Expand all rows';
+
   const thBase =
     'h-[52px] text-[11px] font-bold uppercase tracking-[0.07em] text-text-muted text-left border-b-2 border-border-primary bg-bg-header relative select-none border-r border-border-primary';
 
@@ -2188,6 +2217,40 @@ export default function GanttChart({
                           visible={selectedColumns}
                           onChange={changeVisibleColumns}
                         />
+                      )}
+                      {key === 'task' && (
+                        <button
+                          type="button"
+                          data-testid="expand-collapse-all"
+                          data-export-hide
+                          aria-label={effectiveAllExpanded ? 'Collapse all rows' : 'Expand all rows'}
+                          aria-busy={loadingAllProjects}
+                          title={expandAllTitle}
+                          disabled={expandAllDisabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (effectiveAllExpanded) onCollapseAll?.();
+                            else onExpandAll?.();
+                          }}
+                          className={`inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                            expandAllDisabled
+                              ? 'opacity-40 disabled:cursor-default text-text-muted'
+                              : effectiveAllExpanded
+                                ? 'text-accent-text hover:bg-bg-hover cursor-pointer'
+                                : 'text-text-muted/70 hover:text-text-primary hover:bg-bg-hover cursor-pointer'
+                          }`}
+                        >
+                          {loadingAllProjects ? (
+                            <span
+                              className="inline-block w-3 h-3 border-[1.5px] border-border-secondary border-t-accent rounded-full animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : effectiveAllExpanded ? (
+                            <ChevronsDownUp size={13} strokeWidth={1.5} aria-hidden="true" />
+                          ) : (
+                            <ChevronsUpDown size={13} strokeWidth={1.5} aria-hidden="true" />
+                          )}
+                        </button>
                       )}
                       {key === 'task' && filters && onFiltersChange && (
                         <div

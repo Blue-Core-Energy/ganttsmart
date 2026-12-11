@@ -417,4 +417,37 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
 
     expect(errors).toEqual([]);
   });
+
+  test('expands all initiatives, lazy-loads unloaded projects, auto-expands parent issues, and collapses all in Initiative view (IT-291)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    const { projectIssueFetches } = await mockInitiativeWorkspace(page);
+
+    await page.goto('/app?initiative=I-7');
+
+    await expect(page.locator('tr[data-row-key="init:init-ops"]')).toBeVisible();
+    await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="OPS-2"]')).toHaveCount(0);
+    await expect.poll(() => projectIssueFetches).toEqual([]);
+
+    const expandAllBtn = page.getByTestId('expand-collapse-all');
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Expand all rows');
+    await expect(expandAllBtn).toHaveAttribute('title', 'Expand all rows (loads unloaded projects)');
+
+    await expandAllBtn.click();
+    await expect.poll(() => [...projectIssueFetches].sort()).toEqual(['proj-core', 'proj-ops-mvp']);
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toBeVisible();
+    await expect(page.locator('tr[data-task-id="OPS-2"]')).toBeVisible();
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Collapse all rows');
+
+    await expandAllBtn.click();
+    await expect(expandAllBtn).toHaveAttribute('aria-label', 'Expand all rows');
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toHaveCount(0);
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toHaveCount(0);
+    await expect(page.locator('tr[data-task-id="OPS-2"]')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });

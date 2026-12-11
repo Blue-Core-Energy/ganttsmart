@@ -3482,3 +3482,223 @@ describe('GanttChart loading view (IT-292 Concept B)', () => {
     expect(html).not.toContain('<table');
   });
 });
+
+describe('GanttChart Expand All / Collapse All header control (IT-291)', () => {
+  it('renders collapsed, expanded, loading, filter-disabled, and zero-expandable states with click & stopPropagation', async () => {
+    const baseFilters = makeFilters();
+
+    // 1. Collapsed / mixed state in non-project scope with unloaded projects
+    const collapsedHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [],
+          unscheduledTasks: [],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          activeScope: { kind: 'initiative', id: 'init-1' },
+          rows: [
+            makeRow({
+              rowKey: 'proj:p-1',
+              kind: 'project',
+              id: 'PROJ',
+              uuid: 'p-1',
+              title: 'Alpha Project',
+              isExpandable: true,
+              isExpanded: false,
+              projectId: 'p-1',
+              projectName: 'Alpha Project',
+            }),
+          ],
+          expandableRowCount: 1,
+          allExpanded: false,
+          unloadedProjectCount: 2,
+          filters: baseFilters,
+          onFiltersChange: vi.fn(),
+        }),
+      ),
+    );
+    const collapsedBtn =
+      collapsedHtml.match(/<button[^>]*data-testid="expand-collapse-all"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(collapsedBtn).toContain('aria-label="Expand all rows"');
+    expect(collapsedBtn).toContain('title="Expand all rows (loads unloaded projects)"');
+    expect(collapsedBtn).not.toContain('disabled=""');
+    expect(collapsedBtn).toContain('lucide-chevrons-up-down');
+
+    // 2. All expanded state
+    const expandedHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          expandableRowCount: 1,
+          allExpanded: true,
+        }),
+      ),
+    );
+    const expandedBtn =
+      expandedHtml.match(/<button[^>]*data-testid="expand-collapse-all"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(expandedBtn).toContain('aria-label="Collapse all rows"');
+    expect(expandedBtn).toContain('title="Collapse all rows"');
+    expect(expandedBtn).toContain('text-accent-text');
+    expect(expandedBtn).toContain('lucide-chevrons-down-up');
+
+    // 3. Loading state
+    const loadingHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          expandableRowCount: 1,
+          allExpanded: false,
+          loadingAllProjects: true,
+        }),
+      ),
+    );
+    const loadingBtn =
+      loadingHtml.match(/<button[^>]*data-testid="expand-collapse-all"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(loadingBtn).toContain('aria-busy="true"');
+    expect(loadingBtn).toContain('disabled=""');
+    expect(loadingBtn).toContain('animate-spin');
+    expect(loadingBtn).not.toContain('lucide-chevrons');
+
+    // 4. Filter-locked (ignoreCollapsed) and zero-expandable disabled states
+    const filterLockedHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          expandableRowCount: 1,
+          allExpanded: false,
+          ignoreCollapsed: true,
+        }),
+      ),
+    );
+    const filterLockedBtn =
+      filterLockedHtml.match(/<button[^>]*data-testid="expand-collapse-all"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(filterLockedBtn).toContain('disabled=""');
+    expect(filterLockedBtn).toContain('title="Active filters keep matching rows expanded"');
+
+    const zeroExpandableHtml = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+        }),
+      ),
+    );
+    const zeroBtn =
+      zeroExpandableHtml.match(/<button[^>]*data-testid="expand-collapse-all"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(zeroBtn).toContain('disabled=""');
+    expect(zeroBtn).toContain('title="No expandable rows"');
+
+    // 5. Click fires onExpandAll / onCollapseAll and stops propagation
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onExpandAll = vi.fn();
+    const onCollapseAll = vi.fn();
+    const wrapperClick = vi.fn();
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            'div',
+            { onClick: wrapperClick },
+            createElement(
+              GanttChart,
+              withRows({
+                tasks: [makeTask()],
+                unscheduledTasks: [],
+                milestones: [baseMilestone],
+                loading: false,
+                error: '',
+                dayWidth: 28,
+                expandableRowCount: 1,
+                allExpanded: false,
+                onExpandAll,
+                onCollapseAll,
+              }),
+            ),
+          ),
+        );
+      });
+
+      const btn = host.querySelector<HTMLButtonElement>(
+        'th[data-column-key="task"] [data-testid="expand-collapse-all"]',
+      );
+      expect(btn).not.toBeNull();
+      await act(async () => {
+        btn?.click();
+        await Promise.resolve();
+      });
+      expect(onExpandAll).toHaveBeenCalledTimes(1);
+      expect(onCollapseAll).not.toHaveBeenCalled();
+      expect(wrapperClick).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            'div',
+            { onClick: wrapperClick },
+            createElement(
+              GanttChart,
+              withRows({
+                tasks: [makeTask()],
+                unscheduledTasks: [],
+                milestones: [baseMilestone],
+                loading: false,
+                error: '',
+                dayWidth: 28,
+                expandableRowCount: 1,
+                allExpanded: true,
+                onExpandAll,
+                onCollapseAll,
+              }),
+            ),
+          ),
+        );
+      });
+
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-testid="expand-collapse-all"]')?.click();
+        await Promise.resolve();
+      });
+      expect(onCollapseAll).toHaveBeenCalledTimes(1);
+      expect(wrapperClick).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});

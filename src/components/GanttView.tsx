@@ -4,7 +4,6 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import FilterBar from '@/components/FilterBar';
 import GanttChart from '@/components/GanttChart';
 import Header from '@/components/Header';
-import Onboarding from '@/components/Onboarding';
 import { toastError, toastReload, toastSuccess } from '@/components/toastStore';
 import {
   closeDetailPanel,
@@ -53,6 +52,7 @@ import { useLatestRef } from '@/utils/useLatestRef';
 const DetailPanel = lazy(() => import('@/components/DetailPanel'));
 const MilestonePanel = lazy(() => import('@/components/MilestonePanel'));
 const DaysOffDialog = lazy(() => import('@/components/DaysOffDialog'));
+const Onboarding = lazy(() => import('@/components/Onboarding'));
 
 const EMPTY_EXTERNAL_PROJECTS: ProjectSummary[] = [];
 const EMPTY_TASKS: Task[] = [];
@@ -107,6 +107,10 @@ export default function GanttView({
     selectScope,
     expandedRowKeys,
     toggleExpanded,
+    expandAll,
+    collapseAll,
+    expandableRowCount,
+    allExpanded,
     rows,
     hiddenInto,
     memberProjectIds,
@@ -515,7 +519,18 @@ export default function GanttView({
       <a href="#main-content" className="skip-link">
         Skip to schedule
       </a>
-      {showOnboarding && <Onboarding onComplete={completeOnboarding} />}
+      {showOnboarding && (
+        <ErrorBoundary
+          fallback={null}
+          onError={() => {
+            setShowOnboarding(false);
+          }}
+        >
+          <Suspense fallback={null}>
+            <Onboarding onComplete={completeOnboarding} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       <Header
         projectName={projectName}
@@ -604,6 +619,10 @@ export default function GanttView({
           expandedRowKeys={expandedRowKeys}
           hiddenInto={hiddenInto}
           onToggleExpand={toggleExpanded}
+          expandableRowCount={expandableRowCount}
+          allExpanded={allExpanded}
+          onExpandAll={expandAll}
+          onCollapseAll={collapseAll}
           onSetTaskMilestone={setTaskMilestone}
           onRescheduleRow={rescheduleNode}
           onRescheduleStartRow={rescheduleNodeStart}

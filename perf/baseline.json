@@ -121,28 +121,36 @@
         "gzip": 5119
       },
       "DaysOffDialog.js": {
-        "raw": 6649,
-        "gzip": 2248
+        "raw": 6688,
+        "gzip": 2263
       },
       "DetailPanel.js": {
-        "raw": 16115,
-        "gzip": 4110
+        "raw": 16120,
+        "gzip": 4111
       },
       "FeedbackDialog.js": {
-        "raw": 12817,
-        "gzip": 3671
+        "raw": 12856,
+        "gzip": 3686
       },
       "GanttView.js": {
-        "raw": 348350,
-        "gzip": 94592
+        "raw": 347452,
+        "gzip": 93759
       },
       "MilestonePanel.js": {
         "raw": 5901,
         "gzip": 2306
       },
+      "ModalDialog.js": {
+        "raw": 2617,
+        "gzip": 1275
+      },
       "NotFound.js": {
         "raw": 1063,
         "gzip": 490
+      },
+      "Onboarding.js": {
+        "raw": 3826,
+        "gzip": 1735
       },
       "compact.js": {
         "raw": 117,
@@ -181,8 +189,8 @@
         "gzip": 127767
       },
       "lucide.js": {
-        "raw": 10466,
-        "gzip": 4040
+        "raw": 10776,
+        "gzip": 4135
       },
       "purify.es.js": {
         "raw": 30470,

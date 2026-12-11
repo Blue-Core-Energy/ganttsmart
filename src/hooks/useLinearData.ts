@@ -2,6 +2,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -84,7 +85,7 @@ import { compact } from '@/utils/compact';
 import { normalizeInitiativeStatusType, normalizeProjectStatusType } from '@/utils/scheduleState';
 import { applyCustomOrder, filterTasks, hasActiveRowFilters, isTaskDone, reorderWithinHierarchy } from '@/utils/tasks';
 import { useLatestRef } from '@/utils/useLatestRef';
-import { buildWorkspaceTreeRows, type LoadedProjectTasks } from '@/utils/workspaceTree';
+import { buildWorkspaceTreeRows, collectExpandableRowKeys, type LoadedProjectTasks } from '@/utils/workspaceTree';
 import { applyWorkflowStateToTask, findWorkflowStateForTask } from '@/utils/workflowStates';
 
 const POLL_INTERVAL_MS = 30_000; // 30 seconds
@@ -363,6 +364,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const tasksByProjectIdRef = useLatestRef(tasksByProjectId);
   const loadingProjectIdsRef = useLatestRef(loadingProjectIds);
   const loadingAllScopeKeyRef = useRef<string | null>(null);
+  const expandAllPendingRef = useRef<string | null>(null);
   const inFlightProjectFetchesRef = useRef<
     Map<string, { promise: Promise<FetchIssuesResult>; seq: number; startEpoch: number; startedWithPending: boolean }>
   >(new Map());
@@ -487,6 +489,28 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
 
   const activeLoaded = selectedProjectId ? tasksByProjectId.get(selectedProjectId) : undefined;
   const memberProjectIdsRef = useLatestRef(treeResult.memberProjectIds);
+  const deferredFiltersRef = useLatestRef(deferredFilters);
+  const unloadedProjectIdsRef = useLatestRef(treeResult.unloadedProjectIds);
+
+  const expandableRowKeys = useMemo(
+    () =>
+      collectExpandableRowKeys({
+        activeScope,
+        initiativesById,
+        projectsById,
+        tasksByProjectId,
+        filters: deferredFilters,
+      }),
+    [activeScope, initiativesById, projectsById, tasksByProjectId, deferredFilters],
+  );
+  const expandableRowCount = expandableRowKeys.size;
+  const allExpanded = useMemo(() => {
+    if (expandableRowCount === 0) return false;
+    for (const key of expandableRowKeys) {
+      if (!expandedRowKeys.has(key)) return false;
+    }
+    return true;
+  }, [expandableRowKeys, expandableRowCount, expandedRowKeys]);
 
   const externalProjects = useMemo(() => {
     if (activeScope.kind === 'project') {
@@ -1364,6 +1388,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       dayWidthRef.current = nextDayWidth;
       setDayWidthState(nextDayWidth);
       loadingAllScopeKeyRef.current = null;
+      expandAllPendingRef.current = null;
       setLoadingAllProjects(false);
       saveSelectedScope(normalized);
       setFilters({
@@ -1417,6 +1442,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const toggleExpanded = useCallback(
     (rowKey: string) => {
       const currentlyExpanded = expandedRowKeysRef.current.has(rowKey);
+      if (currentlyExpanded) {
+        expandAllPendingRef.current = null;
+      }
       setExpandedRowKeys((prev) => {
         const next = new Set(prev);
         if (!next.delete(rowKey)) next.add(rowKey);
@@ -1487,6 +1515,68 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     tasksByProjectIdRef,
     handleAuthExpired,
   ]);
+
+  const collapseAll = useCallback(() => {
+    expandAllPendingRef.current = null;
+    setExpandedRowKeys(new Set());
+  }, []);
+
+  const expandAll = useCallback(() => {
+    const scope = activeScopeRef.current;
+    const originScopeKey = scopeKeyString(scope);
+    const freshKeys = collectExpandableRowKeys({
+      activeScope: scope,
+      initiativesById: initiativesByIdRef.current,
+      projectsById: projectsByIdRef.current,
+      tasksByProjectId: tasksByProjectIdRef.current,
+      filters: deferredFiltersRef.current,
+    });
+    setExpandedRowKeys(freshKeys);
+
+    if (scope.kind !== 'project') {
+      const remainingUnloaded = unloadedProjectIdsRef.current.filter((pid) => !tasksByProjectIdRef.current.has(pid));
+      if (remainingUnloaded.length > 0 || loadingAllScopeKeyRef.current === originScopeKey) {
+        expandAllPendingRef.current = originScopeKey;
+        if (remainingUnloaded.length > 0) {
+          void loadAllScopeProjects();
+        }
+        return;
+      }
+    }
+    expandAllPendingRef.current = null;
+  }, [
+    activeScopeRef,
+    initiativesByIdRef,
+    projectsByIdRef,
+    tasksByProjectIdRef,
+    deferredFiltersRef,
+    unloadedProjectIdsRef,
+    loadAllScopeProjects,
+  ]);
+
+  useLayoutEffect(() => {
+    const originScopeKey = scopeKeyString(activeScope);
+    if (expandAllPendingRef.current !== originScopeKey) {
+      if (expandAllPendingRef.current !== null) {
+        expandAllPendingRef.current = null;
+      }
+      return;
+    }
+    setExpandedRowKeys((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const key of expandableRowKeys) {
+        if (!next.has(key)) {
+          next.add(key);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    if (!loadingAllProjects) {
+      expandAllPendingRef.current = null;
+    }
+  }, [activeScope, expandableRowKeys, loadingAllProjects]);
 
   const applyInitialScopeFromDirectory = useCallback(
     async (loadedInits: InitiativeNode[], loadedProjs: ProjectNode[], showSpinner: boolean): Promise<void> => {
@@ -3644,6 +3734,10 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     selectScope,
     expandedRowKeys,
     toggleExpanded,
+    expandAll,
+    collapseAll,
+    expandableRowCount,
+    allExpanded,
     rows: treeResult.rows,
     hiddenInto: treeResult.hiddenInto,
     memberProjectIds: treeResult.memberProjectIds,
