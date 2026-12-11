@@ -9,7 +9,7 @@ import { formatIsoDate, parseIsoLocal } from '@/utils/date';
 interface Props {
   taskId: string;
   kind: 'due' | 'start';
-  cellAttr?: 'due' | 'start' | 'duration' | 'none';
+  cellAttr?: 'due' | 'start' | 'none';
   /** Current date, YYYY-MM-DD or null */
   value: string | null;
   title: string;
@@ -74,13 +74,7 @@ export default function SingleDatePicker({
 
   const isDue = kind === 'due';
   const attrKind = cellAttr ?? kind;
-  const triggerLabel =
-    ariaLabel ??
-    (cellAttr === 'duration'
-      ? `Set start date to calculate duration for ${taskId}`
-      : isDue
-        ? `Edit due date for ${taskId}`
-        : `Edit start date for ${taskId}`);
+  const triggerLabel = ariaLabel ?? (isDue ? `Edit due date for ${taskId}` : `Edit start date for ${taskId}`);
   const popoverLabel = popoverLabelOverride ?? (isDue ? `Due date for ${taskId}` : `Start date for ${taskId}`);
   const popoverKind = isDue ? 'due-date' : 'start-date';
   const triggerTitle = title.includes('click to')
@@ -102,7 +96,6 @@ export default function SingleDatePicker({
             disabled={disabled}
             data-due-cell={attrKind === 'due' ? taskId : undefined}
             data-start-cell={attrKind === 'start' ? taskId : undefined}
-            data-duration-cell={attrKind === 'duration' ? taskId : undefined}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-label={triggerLabel}

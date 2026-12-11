@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeRow as buildRow } from '@/test/factories';
-import type { GanttRowItem, RowInlineEditHandlers } from '@/types';
+import { makeRow as buildRow, makeTask } from '@/test/factories';
+import type { GanttRowItem, RowInlineEditHandlers, Task } from '@/types';
 import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS } from '@/utils/scheduleColumns';
 import { createTimelineGeometry } from '@/utils/timelineGeometry';
 import GanttRow from './GanttRow';
@@ -524,5 +524,338 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     });
     expect(onRescheduleRangeRow).toHaveBeenCalledTimes(1);
     expect(onRescheduleRangeRow).toHaveBeenLastCalledWith(projRow, '2026-05-11', '2026-05-09');
+  });
+});
+
+describe('GanttRow numeric duration editor (IT-284)', () => {
+  let table: HTMLTableElement | null = null;
+  let tbody: HTMLTableSectionElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    table = document.createElement('table');
+    tbody = document.createElement('tbody');
+    table.appendChild(tbody);
+    document.body.appendChild(table);
+    root = createRoot(tbody);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.unmount();
+    });
+    root = null;
+    table?.remove();
+    table = null;
+    tbody = null;
+    vi.unstubAllGlobals();
+  });
+
+  const defaultRowInlineEdit: RowInlineEditHandlers = {
+    loadWorkflowStates: vi.fn(() => Promise.resolve([])),
+    loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+    loadProjectStatuses: vi.fn(() => Promise.resolve([])),
+    setStatus: vi.fn(() => Promise.resolve()),
+    setAssignee: vi.fn(() => Promise.resolve()),
+    renameRow: vi.fn(() => Promise.resolve()),
+  };
+
+  const baseProps = {
+    today: new Date('2026-05-11T00:00:00'), // Monday
+    geometry: createTimelineGeometry({
+      chartStart: new Date('2026-05-01T00:00:00'),
+      totalDays: 30,
+      dayWidth: 20,
+      timeScale: 'day',
+      fixedColsWidth: 0,
+      today: new Date('2026-05-11T00:00:00'),
+    }),
+    visibleColumns: ['id', 'task', 'start', 'due', 'duration'] as typeof DEFAULT_VISIBLE_COLUMNS,
+    colWidths: DEFAULT_COLUMN_WIDTHS,
+    onRescheduleRow: vi.fn(() => Promise.resolve()),
+    onRescheduleStartRow: vi.fn(() => Promise.resolve()),
+    onRescheduleRangeRow: vi.fn(() => Promise.resolve()),
+    rowInlineEdit: defaultRowInlineEdit,
+    onMilestoneMouseDown: vi.fn(),
+    onMilestoneClick: vi.fn(),
+    onMilestoneKeyReschedule: vi.fn(),
+    onConnectStart: vi.fn(),
+    onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
+    onRemoveRelation: vi.fn(() => Promise.resolve()),
+    onReorder: vi.fn(),
+  };
+
+  async function enterDuration(
+    rowEl: HTMLTableRowElement,
+    id: string,
+    value: string,
+    key: 'Enter' | 'Escape' = 'Enter',
+  ) {
+    const btn = rowEl.querySelector<HTMLButtonElement>(`button[data-duration-cell="${id}"]`);
+    expect(btn).not.toBeNull();
+    if (!btn) return;
+    await act(async () => {
+      await Promise.resolve();
+      btn.click();
+    });
+    expect(document.querySelector('[data-popover="start-date"]')).toBeNull();
+    const input = rowEl.querySelector<HTMLInputElement>('input[data-inline-edit="duration"]');
+    expect(input).not.toBeNull();
+    if (!input) return;
+    await act(async () => {
+      await Promise.resolve();
+      Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+  }
+
+  it('commits forward due date when startDate is set and rejects 0, negative, float, and non-numeric inputs', async () => {
+    const onRescheduleRow = vi.fn(() => Promise.resolve());
+    const onRescheduleStartRow = vi.fn(() => Promise.resolve());
+    const onRescheduleRangeRow = vi.fn(() => Promise.resolve());
+    const row = makeRow({
+      rowKey: 'ENG-1',
+      id: 'ENG-1',
+      uuid: 'uuid-1',
+      startDate: '2026-05-11', // Mon
+      due: '2026-05-13', // Wed (3 workdays)
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow
+          {...baseProps}
+          row={row}
+          onRescheduleRow={onRescheduleRow}
+          onRescheduleStartRow={onRescheduleStartRow}
+          onRescheduleRangeRow={onRescheduleRangeRow}
+        />,
+      );
+    });
+
+    const tr = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-1"]') ?? null;
+    expect(tr).not.toBeNull();
+    if (!tr) return;
+
+    for (const invalid of ['0', '-5', '2.5', 'abc', '']) {
+      await enterDuration(tr, 'ENG-1', invalid);
+      expect(onRescheduleRow).not.toHaveBeenCalled();
+      expect(onRescheduleStartRow).not.toHaveBeenCalled();
+      expect(onRescheduleRangeRow).not.toHaveBeenCalled();
+    }
+
+    // Valid duration with trailing 'd': 6 workdays from Mon May 11 -> Mon May 18
+    await enterDuration(tr, 'ENG-1', '6d');
+    expect(onRescheduleRow).toHaveBeenCalledTimes(1);
+    expect(onRescheduleRow).toHaveBeenCalledWith(row, '2026-05-18');
+  });
+
+  it('never opens SingleDatePicker when startDate is missing and backward-computes startDate from due', async () => {
+    const onRescheduleRow = vi.fn(() => Promise.resolve());
+    const onRescheduleStartRow = vi.fn(() => Promise.resolve());
+    const onRescheduleRangeRow = vi.fn(() => Promise.resolve());
+
+    const explicitDueRow = makeRow({
+      rowKey: 'ENG-2',
+      id: 'ENG-2',
+      uuid: 'uuid-2',
+      startDate: null,
+      due: '2026-05-15', // Fri
+      isDueImplicit: false,
+    });
+    const implicitDueRow = makeRow({
+      rowKey: 'ENG-3',
+      id: 'ENG-3',
+      uuid: 'uuid-3',
+      startDate: null,
+      due: '2026-05-15', // Fri
+      isDueImplicit: true,
+    });
+    const projectDueOnlyRow = makeRow({
+      kind: 'project',
+      rowKey: 'proj:p-1',
+      id: 'P-1',
+      uuid: 'p-1',
+      startDate: null,
+      due: '2026-05-15',
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow
+            {...baseProps}
+            row={explicitDueRow}
+            onRescheduleRow={onRescheduleRow}
+            onRescheduleStartRow={onRescheduleStartRow}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+          <GanttRow
+            {...baseProps}
+            row={implicitDueRow}
+            onRescheduleRow={onRescheduleRow}
+            onRescheduleStartRow={onRescheduleStartRow}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+          <GanttRow
+            {...baseProps}
+            row={projectDueOnlyRow}
+            onRescheduleRow={onRescheduleRow}
+            onRescheduleStartRow={onRescheduleStartRow}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+        </>,
+      );
+    });
+
+    const tr2 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-2"]') ?? null;
+    const tr3 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-3"]') ?? null;
+    const trP = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="proj:p-1"]') ?? null;
+    expect(tr2).not.toBeNull();
+    expect(tr3).not.toBeNull();
+    expect(trP).not.toBeNull();
+    if (!tr2 || !tr3 || !trP) return;
+
+    // Explicit due: 5 workdays ending Fri May 15 -> Mon May 11 via onRescheduleStartRow
+    await enterDuration(tr2, 'ENG-2', '5');
+    expect(onRescheduleStartRow).toHaveBeenCalledTimes(1);
+    expect(onRescheduleStartRow).toHaveBeenLastCalledWith(explicitDueRow, '2026-05-11');
+
+    // Implicit due: 6 workdays ending Fri May 15 -> Fri May 08 via onRescheduleRangeRow(due, start)
+    await enterDuration(tr3, 'ENG-3', '6');
+    expect(onRescheduleRangeRow).toHaveBeenCalledTimes(1);
+    expect(onRescheduleRangeRow).toHaveBeenLastCalledWith(implicitDueRow, '2026-05-15', '2026-05-08');
+
+    // Project due-only: 5 calendar days ending Fri May 15 -> Mon May 11 via onRescheduleStartRow
+    await enterDuration(trP, 'proj:p-1', '5');
+    expect(onRescheduleStartRow).toHaveBeenCalledTimes(2);
+    expect(onRescheduleStartRow).toHaveBeenLastCalledWith(projectDueOnlyRow, '2026-05-11');
+  });
+
+  it('schedules unscheduled rows from latest active scheduled blocker (or today) via triggerRescheduleRange', async () => {
+    const onRescheduleRangeRow = vi.fn(() => Promise.resolve());
+
+    const activeBlocker = makeTask({
+      id: 'ENG-10',
+      uuid: 'uuid-10',
+      due: '2026-05-15', // Fri -> next workday is Mon May 18
+      statusType: 'started',
+    });
+    const doneBlocker = makeTask({
+      id: 'ENG-11',
+      uuid: 'uuid-11',
+      due: '2026-05-29',
+      statusType: 'completed',
+      completedAt: '2026-05-10',
+    });
+    const unscheduledBlocker = makeTask({
+      id: 'ENG-12',
+      uuid: 'uuid-12',
+      due: '2026-05-29',
+      isUnscheduled: true,
+    });
+    const canceledBlocker = makeTask({
+      id: 'ENG-13',
+      uuid: 'uuid-13',
+      due: '2026-06-05',
+      statusType: 'canceled',
+    });
+    const duplicateBlocker = makeTask({
+      id: 'ENG-14',
+      uuid: 'uuid-14',
+      due: '2026-06-12',
+      statusType: 'duplicate',
+    });
+    const taskMap = new Map<string, Task>([
+      [activeBlocker.id, activeBlocker],
+      [doneBlocker.id, doneBlocker],
+      [unscheduledBlocker.id, unscheduledBlocker],
+      [canceledBlocker.id, canceledBlocker],
+      [duplicateBlocker.id, duplicateBlocker],
+    ]);
+
+    const unschedWithBlocker = makeRow({
+      rowKey: 'ENG-20',
+      id: 'ENG-20',
+      uuid: 'uuid-20',
+      startDate: null,
+      due: '',
+      isUnscheduled: true,
+      blockedBy: ['ENG-10', 'ENG-11', 'ENG-12', 'ENG-13', 'ENG-14'],
+    });
+    const unschedNoBlocker = makeRow({
+      rowKey: 'ENG-21',
+      id: 'ENG-21',
+      uuid: 'uuid-21',
+      startDate: null,
+      due: '',
+      isUnscheduled: true,
+    });
+    const unschedProject = makeRow({
+      kind: 'project',
+      rowKey: 'proj:p-2',
+      id: 'P-2',
+      uuid: 'p-2',
+      startDate: null,
+      due: '',
+      isUnscheduled: true,
+    });
+
+    const weekendToday = new Date('2026-05-09T00:00:00'); // Sat -> snaps to Mon May 11
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow
+            {...baseProps}
+            today={weekendToday}
+            row={unschedWithBlocker}
+            getTaskByIdMap={() => taskMap}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+          <GanttRow
+            {...baseProps}
+            today={weekendToday}
+            row={unschedNoBlocker}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+          <GanttRow
+            {...baseProps}
+            today={weekendToday}
+            row={unschedProject}
+            onRescheduleRangeRow={onRescheduleRangeRow}
+          />
+        </>,
+      );
+    });
+
+    const tr20 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-20"]') ?? null;
+    const tr21 = tbody?.querySelector<HTMLTableRowElement>('tr[data-task-id="ENG-21"]') ?? null;
+    const trP2 = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="proj:p-2"]') ?? null;
+    expect(tr20).not.toBeNull();
+    expect(tr21).not.toBeNull();
+    expect(trP2).not.toBeNull();
+    if (!tr20 || !tr21 || !trP2) return;
+
+    // Issue with active blocker Fri May 15 -> Mon May 18 + 3 workdays -> Wed May 20
+    await enterDuration(tr20, 'ENG-20', '3');
+    expect(onRescheduleRangeRow).toHaveBeenNthCalledWith(1, unschedWithBlocker, '2026-05-20', '2026-05-18');
+
+    // Issue with no active blocker on Sat May 09 -> Mon May 11 + 5 workdays -> Fri May 15
+    await enterDuration(tr21, 'ENG-21', '5');
+    expect(onRescheduleRangeRow).toHaveBeenNthCalledWith(2, unschedNoBlocker, '2026-05-15', '2026-05-11');
+
+    // Unscheduled project anchors directly to today (Sat May 09) + 5 calendar days -> Wed May 13
+    await enterDuration(trP2, 'proj:p-2', '5');
+    expect(onRescheduleRangeRow).toHaveBeenNthCalledWith(3, unschedProject, '2026-05-13', '2026-05-09');
   });
 });

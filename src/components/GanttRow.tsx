@@ -26,6 +26,8 @@ import {
   MAX_DURATION_WORKDAYS,
   moveTaskDatesPreservingWorkdays,
   parseIsoLocal,
+  snapToWorkday,
+  subtractWorkdaysInclusive,
 } from '@/utils/date';
 import { resolveBarDrag, resolveBarStartBaseDate } from '@/utils/barDrag';
 import { buildNonWorkSpans, calendarFor } from '@/utils/daysOff';
@@ -44,6 +46,7 @@ import {
 import { isTaskDone } from '@/utils/tasks';
 import { isMilestoneLabelFlipped, type TimelineGeometry } from '@/utils/timelineGeometry';
 import { findWorkflowStateForTask, sortWorkflowStatesForMenu } from '@/utils/workflowStates';
+import { isIgnoredTask } from '@/utils/issues';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import type { ActiveBarDrag } from './DependencyArrows';
 import CellMenu, { type CellMenuOption } from './CellMenu';
@@ -193,6 +196,7 @@ const GanttRow = memo(function GanttRow({
   const isDone = isTaskDone(item);
   const pCls = priorityClass(item.priorityVal);
   const hasDueDate = Boolean(item.due) && !item.isUnscheduled;
+  const hasRealDue = hasDueDate && !item.isDuePlaceholder && !item.isUnscheduledExternal;
   const dueDate = useMemo(
     () => (item.due && !item.isUnscheduled ? parseIsoLocal(item.due) : null),
     [item.due, item.isUnscheduled],
@@ -202,7 +206,7 @@ const GanttRow = memo(function GanttRow({
 
   const hasStartDate = !!item.startDate;
   const itemStartDate = useMemo(() => (item.startDate ? parseIsoLocal(item.startDate) : null), [item.startDate]);
-  const canEditDuration = canDragDue && hasStartDate;
+  const canEditDuration = canDragDue && !item.isUnscheduledExternal;
 
   const includeYear = multiYear || geometry.chartStart.getFullYear() !== today.getFullYear();
   const todayYear = today.getFullYear();
@@ -220,12 +224,12 @@ const GanttRow = memo(function GanttRow({
   );
   const workdays = useMemo(
     () =>
-      itemStartDate && dueDate
+      itemStartDate && dueDate && hasRealDue
         ? isIssueRow
           ? countWorkdaysInclusive(itemStartDate, dueDate, calendar)
           : daysBetween(itemStartDate, dueDate) + 1
         : null,
-    [itemStartDate, dueDate, isIssueRow, calendar],
+    [itemStartDate, dueDate, hasRealDue, isIssueRow, calendar],
   );
   const depViolationSet = useMemo(
     () => (depViolation && depViolation.length > 0 ? new Set(depViolation) : null),
@@ -289,7 +293,6 @@ const GanttRow = memo(function GanttRow({
   const durationInputRef = useRef<HTMLInputElement>(null);
   const durationButtonRef = useRef<HTMLButtonElement>(null);
   const durationDoneRef = useRef(false);
-  const pendingDurationFocusRef = useRef(false);
   const isEditingDuration = editingDuration && canEditDuration && !item.isUnscheduledExternal;
 
   useEffect(() => {
@@ -303,13 +306,6 @@ const GanttRow = memo(function GanttRow({
     durationInputRef.current?.focus();
     durationInputRef.current?.select();
   }, [isEditingDuration]);
-
-  useEffect(() => {
-    if (hasStartDate && pendingDurationFocusRef.current) {
-      pendingDurationFocusRef.current = false;
-      durationButtonRef.current?.focus();
-    }
-  }, [hasStartDate]);
 
   const toggleMenu = (kind: 'status' | 'assignee') => {
     if (!canInlineEdit) return;
@@ -478,21 +474,61 @@ const GanttRow = memo(function GanttRow({
     if (restoreFocus) {
       requestAnimationFrame(() => durationButtonRef.current?.focus());
     }
-    if (!save || !itemStartDate) return;
+    if (!save) return;
     const raw = durationDraft.trim().replace(/d$/i, '').trim();
     if (!/^\d+$/.test(raw)) return;
     const n = Number(raw);
-    if (n < 1) return;
+    if (!Number.isInteger(n) || n < 1) return;
     if (n > MAX_DURATION_WORKDAYS) {
       toastError(`Duration cannot exceed ${MAX_DURATION_WORKDAYS} ${durationUnit}s`);
       return;
     }
-    if (hasDueDate && n === workdays && !item.isDueImplicit) return;
-    const nextDueDate = isIssueRow ? addWorkdaysInclusive(itemStartDate, n, calendar) : addDays(itemStartDate, n - 1);
-    const nextDue = formatIsoDate(nextDueDate);
-    if (!hasDueDate || nextDue !== item.due || item.isDueImplicit) {
-      void triggerReschedule(nextDue);
+    // 1. Has startDate -> anchor startDate, compute nextDue forward
+    if (itemStartDate) {
+      if (hasDueDate && workdays !== null && n === workdays && !item.isDueImplicit) return;
+      const nextDueDate = isIssueRow ? addWorkdaysInclusive(itemStartDate, n, calendar) : addDays(itemStartDate, n - 1);
+      const nextDue = formatIsoDate(nextDueDate);
+      if (!hasDueDate || nextDue !== item.due || item.isDueImplicit || item.isDuePlaceholder) {
+        void triggerReschedule(nextDue);
+      }
+      return;
     }
+
+    // 2. Only due (no startDate, real due present) -> anchor dueDate, compute nextStart backward
+    if (hasRealDue && dueDate) {
+      const nextStartDate = isIssueRow ? subtractWorkdaysInclusive(dueDate, n, calendar) : addDays(dueDate, -(n - 1));
+      const nextStart = formatIsoDate(nextStartDate);
+      if (item.isDueImplicit) {
+        void triggerRescheduleRange(item.due, nextStart);
+      } else {
+        void triggerRescheduleStart(nextStart);
+      }
+      return;
+    }
+
+    // 3. Unscheduled (no startDate and no real due)
+    if (isIssueRow) {
+      const map = taskByIdMap ?? getTaskByIdMap?.();
+      let maxBlockerDue = '';
+      if (map && item.blockedBy.length > 0) {
+        for (const blockerId of item.blockedBy) {
+          const b = map.get(blockerId);
+          if (!b || isTaskDone(b) || isIgnoredTask(b) || b.isUnscheduled || b.isUnscheduledExternal || !b.due) continue;
+          if (!maxBlockerDue || b.due > maxBlockerDue) {
+            maxBlockerDue = b.due;
+          }
+        }
+      }
+      const rawStart = maxBlockerDue ? addDays(parseIsoLocal(maxBlockerDue), 1) : today;
+      const nextStartDate = snapToWorkday(rawStart, 1, calendar);
+      const nextDueDate = addWorkdaysInclusive(nextStartDate, n, calendar);
+      void triggerRescheduleRange(formatIsoDate(nextDueDate), formatIsoDate(nextStartDate));
+      return;
+    }
+
+    const nextStartDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const nextDueDate = addDays(nextStartDate, n - 1);
+    void triggerRescheduleRange(formatIsoDate(nextDueDate), formatIsoDate(nextStartDate));
   };
 
   // Row reorder drag state (HTML5 DnD, initiated from the grip handle only)
@@ -1314,147 +1350,132 @@ const GanttRow = memo(function GanttRow({
       }
 
       case 'duration': {
-        if (item.isUnscheduledExternal) {
+        if (isEditingDuration) {
           return (
-            <span
-              data-duration-cell={cellAttrId}
-              className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
-            >
-              —
-            </span>
+            <input
+              ref={durationInputRef}
+              type="text"
+              inputMode="numeric"
+              data-inline-edit="duration"
+              aria-label={`Duration in ${durationUnit}s for ${item.id}`}
+              value={durationDraft}
+              onChange={(e) => {
+                setDurationDraft(e.target.value);
+              }}
+              onBlur={() => {
+                finishDurationEdit(true, false);
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  finishDurationEdit(true, true);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  finishDurationEdit(false, true);
+                }
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+              }}
+              className="w-full min-w-0 -my-0.5 px-1 py-0.5 rounded bg-bg-primary border border-accent text-[11.5px] font-mono tabular-nums text-text-primary outline-none"
+            />
           );
         }
-        const hasRealDuration = hasDueDate && !item.isDuePlaceholder;
-        if (hasStartDate && (hasRealDuration || canEditDuration)) {
-          const durationTitle = hasRealDuration
-            ? workdays === 1
-              ? `1 ${durationUnit}`
-              : `${workdays ?? 0} ${durationUnit}s`
-            : `No due date — click to set duration in ${durationUnit}s`;
-          if (isEditingDuration) {
-            return (
-              <input
-                ref={durationInputRef}
-                type="text"
-                inputMode="numeric"
-                data-inline-edit="duration"
-                aria-label={`Duration in ${durationUnit}s for ${item.id}`}
-                value={durationDraft}
-                onChange={(e) => {
-                  setDurationDraft(e.target.value);
-                }}
-                onBlur={() => {
-                  finishDurationEdit(true, false);
-                }}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    finishDurationEdit(true, true);
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    finishDurationEdit(false, true);
-                  }
-                }}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                }}
-                className="w-full min-w-0 -my-0.5 px-1 py-0.5 rounded bg-bg-primary border border-accent text-[11.5px] font-mono tabular-nums text-text-primary outline-none"
-              />
-            );
-          }
-          if (canEditDuration) {
-            return (
-              <InfoTooltip content="Counts workdays between start and due dates, excluding weekends and the assignee's Days Off. Click to edit and shift the due date.">
-                {({ ref: tipRef, onMouseDown: tipMouseDown, ...tipProps }) => (
-                  <button
-                    ref={(el) => {
-                      durationButtonRef.current = el;
-                      tipRef(el);
-                    }}
-                    type="button"
-                    data-duration-cell={cellAttrId}
-                    aria-label={
-                      hasRealDuration
-                        ? `Edit duration for ${item.id}, currently ${durationTitle}`
-                        : `Set duration for ${item.id}`
-                    }
-                    {...tipProps}
-                    onMouseDown={(e) => {
-                      tipMouseDown();
-                      e.stopPropagation();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      startDurationEdit();
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-                    }}
-                    className={`-mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      hasRealDuration
-                        ? isDone
-                          ? 'text-text-primary'
-                          : 'text-text-secondary'
-                        : isDone
-                          ? 'text-text-primary'
-                          : 'text-text-muted'
-                    }`}
-                  >
-                    {hasRealDuration ? `${workdays ?? 0}d` : '—'}
-                  </button>
-                )}
-              </InfoTooltip>
-            );
-          }
+        const hasDurationValue = workdays !== null;
+        const durationLabel = hasDurationValue ? `${workdays}d` : '—';
+        const durationTitle = hasDurationValue
+          ? workdays === 1
+            ? `1 ${durationUnit}`
+            : `${workdays} ${durationUnit}s`
+          : null;
+
+        if (canEditDuration) {
+          const tooltipText = hasDurationValue
+            ? isIssueRow
+              ? "Counts workdays between start and due dates, excluding weekends and the assignee's Days Off. Click to edit and shift the due date."
+              : 'Counts days between start and target dates. Click to edit and shift the target date.'
+            : itemStartDate
+              ? `No ${isIssueRow ? 'due' : 'target'} date — click to enter duration in ${durationUnit}s and set the ${isIssueRow ? 'due' : 'target'} date.`
+              : hasRealDue
+                ? `No start date — click to enter duration in ${durationUnit}s and set the start date.`
+                : `Unscheduled — click to enter duration in ${durationUnit}s and schedule dates.`;
           return (
-            <InfoTooltip content="Counts workdays between start and due dates, excluding weekends and the assignee's Days Off.">
+            <InfoTooltip content={tooltipText}>
+              {({ ref: tipRef, onMouseDown: tipMouseDown, ...tipProps }) => (
+                <button
+                  ref={(el) => {
+                    durationButtonRef.current = el;
+                    tipRef(el);
+                  }}
+                  type="button"
+                  data-duration-cell={cellAttrId}
+                  aria-label={
+                    durationTitle
+                      ? `Edit duration for ${item.id}, currently ${durationTitle}`
+                      : `Set duration for ${item.id}`
+                  }
+                  {...tipProps}
+                  onMouseDown={(e) => {
+                    tipMouseDown();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    startDurationEdit();
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+                  }}
+                  style={{ minWidth: 24 }}
+                  className={`h-6 inline-flex items-center -mx-1.5 px-1.5 py-0.5 rounded text-[11.5px] font-mono tabular-nums whitespace-nowrap bg-transparent border-0 cursor-pointer hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    isDone ? 'text-text-primary' : hasDurationValue ? 'text-text-secondary' : 'text-text-muted'
+                  }`}
+                >
+                  {durationLabel}
+                </button>
+              )}
+            </InfoTooltip>
+          );
+        }
+
+        if (hasDurationValue) {
+          return (
+            <InfoTooltip
+              content={
+                isIssueRow
+                  ? "Counts workdays between start and due dates, excluding weekends and the assignee's Days Off."
+                  : 'Counts days between start and target dates.'
+              }
+            >
               {(tipProps) => (
                 <span
                   data-duration-cell={cellAttrId}
                   className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-secondary'}`}
                   {...tipProps}
                 >
-                  {workdays ?? 0}d
+                  {durationLabel}
                 </span>
               )}
             </InfoTooltip>
-          );
-        }
-        if (canDragStart && (!hasDueDate || !item.isDuePlaceholder)) {
-          return (
-            <SingleDatePicker
-              taskId={cellAttrId}
-              kind="start"
-              cellAttr="duration"
-              value={null}
-              color={isDone ? 'var(--color-text-primary)' : undefined}
-              title="No start date — click to set start date and calculate duration"
-              maxDate={hasDueDate ? item.due : undefined}
-              onChange={(iso) => {
-                if (hasDueDate && iso > item.due) return;
-                pendingDurationFocusRef.current = true;
-                void triggerRescheduleStart(iso);
-              }}
-            >
-              <span className={isDone ? 'text-text-primary' : 'text-text-muted'}>—</span>
-            </SingleDatePicker>
           );
         }
         return (
           <span
             data-duration-cell={cellAttrId}
             className={`text-[11.5px] font-mono tabular-nums whitespace-nowrap ${isDone ? 'text-text-primary' : 'text-text-muted'}`}
-            title={!hasDueDate ? 'No due date' : 'No start date'}
+            title={
+              item.isUnscheduledExternal ? 'Unscheduled external issue' : !hasDueDate ? 'No due date' : 'No start date'
+            }
           >
             —
           </span>
