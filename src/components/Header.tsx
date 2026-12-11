@@ -184,7 +184,7 @@ export default memo(function Header({
   const linearEntityLabel = activeScope.kind === 'initiative' ? 'initiative' : 'project';
 
   return (
-    <header className="h-[52px] shrink-0 border-b border-border-primary bg-bg-header flex items-center px-4 gap-3 print:hidden">
+    <header className="h-[52px] relative shrink-0 border-b border-border-primary bg-bg-header flex items-center px-4 gap-3 print:hidden">
       {/* Left: brand + breadcrumb */}
       <div className="flex items-center gap-2 min-w-0">
         <Logo />
@@ -579,6 +579,15 @@ export default memo(function Header({
           )}
         </div>
       </div>
+      {loading && (
+        <div
+          aria-hidden="true"
+          data-testid="header-loading-bar"
+          className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden pointer-events-none z-20 print:hidden"
+        >
+          <div className="h-full bg-accent header-progress-bar" />
+        </div>
+      )}
     </header>
   );
 });

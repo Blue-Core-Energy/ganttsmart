@@ -1565,13 +1565,13 @@ export default function GanttChart({
         aria-live="polite"
         className="h-full w-full bg-bg-primary overflow-hidden flex items-center justify-center"
       >
-        <div className="text-center text-text-secondary">
+        <div className="text-center px-6">
           <div
             aria-hidden="true"
-            className="w-10 h-10 mx-auto mb-4 border-3 border-border-primary border-t-accent rounded-full animate-spin"
+            className="w-8 h-8 mx-auto border-2 border-border-secondary border-t-accent rounded-full animate-spin gantt-loading-spinner"
           />
-          <div className="text-sm">Fetching issues from Linear…</div>
-          <p className="text-xs text-text-muted mt-1">This may take a few seconds</p>
+          <div className="text-sm font-medium text-text-primary mt-3">Fetching schedule from Linear…</div>
+          <p className="text-xs text-text-muted mt-1">Syncing projects, milestones, and dependencies</p>
         </div>
       </div>
     );

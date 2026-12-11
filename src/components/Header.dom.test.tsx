@@ -891,3 +891,63 @@ describe('Header Legend popover (IT-210)', () => {
     expect(accountBtn.getAttribute('aria-expanded')).toBe('true');
   });
 });
+
+describe('Header loading progress bar (IT-292 Concept B)', () => {
+  let container: HTMLDivElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the 2px indeterminate accent progress bar along the bottom edge of <header> only while loading is true', async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Header {...headerProps} loading={false} />);
+    });
+
+    expect(container?.querySelector('[data-testid="header-loading-bar"]')).toBeNull();
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Header {...headerProps} loading={true} />);
+    });
+
+    const header = container?.querySelector('header');
+    expect(header?.className).toContain('relative');
+    expect(header?.className).toContain('h-[52px]');
+
+    const bar = container?.querySelector<HTMLElement>('[data-testid="header-loading-bar"]');
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute('aria-hidden')).toBe('true');
+    expect(bar?.className).toContain('bottom-0');
+    expect(bar?.className).toContain('h-[2px]');
+    expect(bar?.className).toContain('print:hidden');
+
+    const fill = bar?.firstElementChild as HTMLElement | null;
+    expect(fill?.className).toContain('bg-accent');
+    expect(fill?.className).toContain('header-progress-bar');
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<Header {...headerProps} loading={false} />);
+    });
+
+    expect(container?.querySelector('[data-testid="header-loading-bar"]')).toBeNull();
+  });
+});
