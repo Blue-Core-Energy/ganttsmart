@@ -589,20 +589,43 @@ describe('column sorting (IT-288): precomputeSortContext, compareRowByColumn, so
     expect(sortIds([two, empty, oneLate, oneEarly], 'blocks', 'desc')).toEqual(['ENG-3', 'ENG-1', 'ENG-2', 'ENG-4']);
   });
 
-  it('supports multi-rule tie-breaking and preserves order when sortRules is empty', () => {
-    const a = makeTask({ id: 'ENG-1', uuid: 'u-1', priorityVal: 2, due: '2026-05-20' });
-    const b = makeTask({ id: 'ENG-2', uuid: 'u-2', priorityVal: 2, due: '2026-05-05' });
-    const c = makeTask({ id: 'ENG-3', uuid: 'u-3', priorityVal: 1, due: '2026-05-30' });
+  it('supports multi-rule tie-breaking (priority asc -> due asc -> id asc), empty-last across tie-breakers, and prototype-collision statusType safety', () => {
+    const a = makeTask({ id: 'ENG-10', uuid: 'u-10', priorityVal: 2, due: '2026-05-20' });
+    const b = makeTask({ id: 'ENG-2', uuid: 'u-2', priorityVal: 2, due: '2026-05-20' });
+    const c = makeTask({ id: 'ENG-3', uuid: 'u-3', priorityVal: 2, due: '2026-05-05' });
+    const d = makeTask({ id: 'ENG-4', uuid: 'u-4', priorityVal: 1, due: '2026-05-30' });
+    const eUnsched = makeTask({ id: 'ENG-5', uuid: 'u-5', priorityVal: 2, due: '', isUnscheduled: true });
+    const fNoPrio = makeTask({ id: 'ENG-6', uuid: 'u-6', priorityVal: 0, due: '2026-05-01' });
 
-    expect(sortItemsByRules([a, b, c], []).map((t) => t.id)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+    expect(sortItemsByRules([a, b, c, d], []).map((t) => t.id)).toEqual(['ENG-10', 'ENG-2', 'ENG-3', 'ENG-4']);
     expect(
       sortItemsByRules(
-        [a, b, c],
+        [a, fNoPrio, eUnsched, b, c, d],
         [
           { key: 'priority', direction: 'asc' },
           { key: 'due', direction: 'asc' },
+          { key: 'id', direction: 'asc' },
         ],
       ).map((t) => t.id),
-    ).toEqual(['ENG-3', 'ENG-2', 'ENG-1']);
+    ).toEqual(['ENG-4', 'ENG-3', 'ENG-2', 'ENG-10', 'ENG-5', 'ENG-6']);
+
+    // Even with due desc, empty due (ENG-5) sorts after dated items with same priority, and priority=0 (ENG-6) stays last
+    expect(
+      sortItemsByRules(
+        [a, fNoPrio, eUnsched, b, c, d],
+        [
+          { key: 'priority', direction: 'asc' },
+          { key: 'due', direction: 'desc' },
+          { key: 'id', direction: 'asc' },
+        ],
+      ).map((t) => t.id),
+    ).toEqual(['ENG-4', 'ENG-2', 'ENG-10', 'ENG-3', 'ENG-5', 'ENG-6']);
+
+    // Prototype keys on statusType (e.g. 'toString', 'constructor') do not collide with Object.prototype
+    const protoStatus = makeTask({ id: 'ENG-7', uuid: 'u-7', status: 'Custom', statusType: 'toString' });
+    const startedStatus = makeTask({ id: 'ENG-8', uuid: 'u-8', status: 'In Progress', statusType: 'started' });
+    expect(
+      sortItemsByRules([protoStatus, startedStatus], [{ key: 'status', direction: 'asc' }]).map((t) => t.id),
+    ).toEqual(['ENG-8', 'ENG-7']);
   });
 });

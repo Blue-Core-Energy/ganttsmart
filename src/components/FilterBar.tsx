@@ -1,7 +1,11 @@
-import { useRef } from 'react';
-import { Check, Link, Lock, LockOpen, X } from 'lucide-react';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { ArrowUpDown, Check, Link, Lock, LockOpen, X } from 'lucide-react';
 import type { Filters } from '@/types';
+import { DEFAULT_VISIBLE_COLUMNS, getColumnLabel, type ColumnKey } from '@/utils/scheduleColumns';
+import type { SortRule } from '@/utils/tasks';
 import InfoTooltip from './InfoTooltip';
+
+const SortBuilderPopover = lazy(() => import('./SortBuilderPopover'));
 
 interface Props {
   filters: Filters;
@@ -15,6 +19,11 @@ interface Props {
   unloadedProjectCount?: number;
   loadingAllProjects?: boolean;
   onLoadAllProjects?: () => unknown;
+  sortRules?: readonly SortRule[];
+  visibleColumns?: readonly ColumnKey[];
+  isProjectScope?: boolean;
+  onSortRulesChange?: (rules: SortRule[]) => void;
+  onClearSort?: () => void;
 }
 
 function LockIcon({ unlocked }: { unlocked?: boolean }) {
@@ -37,9 +46,16 @@ export default function FilterBar({
   unloadedProjectCount,
   loadingAllProjects = false,
   onLoadAllProjects,
+  sortRules = [],
+  visibleColumns = DEFAULT_VISIBLE_COLUMNS,
+  isProjectScope = true,
+  onSortRulesChange,
+  onClearSort,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRowRef = useRef<HTMLDivElement>(null);
+  const sortTriggerRef = useRef<HTMLButtonElement>(null);
+  const [sortBuilderOpen, setSortBuilderOpen] = useState(false);
 
   const hasSearch = !!filters.search;
   const hasAssignee = !!filters.assignee;
@@ -52,8 +68,21 @@ export default function FilterBar({
     (unloadedProjectCount ?? 0) > 0 &&
     Boolean(onLoadAllProjects);
   const showCrossProject = Boolean(onShowExternalChange && externalCount > 0);
-  const hasMainRow = showLoadAllProjects || statusColumnHidden || showCrossProject;
+  const hasSortControl = Boolean(onSortRulesChange);
+  const hasMainRow = hasSortControl || showLoadAllProjects || statusColumnHidden || showCrossProject;
   const hasContent = hasMainRow || anyActiveChip;
+
+  const hasSort = sortRules.length > 0;
+  const sortChipLabel = hasSort
+    ? `Sorted: ${sortRules.map((r) => `${getColumnLabel(r.key, isProjectScope)} ${r.direction === 'asc' ? '↑' : '↓'}`).join(', ')}`
+    : 'Sort';
+
+  const clearSort = () => {
+    setSortBuilderOpen(false);
+    if (onClearSort) onClearSort();
+    else onSortRulesChange?.([]);
+    sortTriggerRef.current?.focus();
+  };
 
   const clearAll = () => {
     onFiltersChange({
@@ -160,6 +189,68 @@ export default function FilterBar({
                     </button>
                   )}
                 </InfoTooltip>
+              )}
+            </>
+          )}
+
+          {/* Multi-column Sort chip & Sort Builder trigger */}
+          {hasSortControl && onSortRulesChange && (
+            <>
+              {(showLoadAllProjects || statusColumnHidden || showCrossProject) && (
+                <div className="w-px h-5 bg-border-primary shrink-0" />
+              )}
+              <span
+                className={`inline-flex shrink-0 ${
+                  hasSort ? 'items-center h-7 rounded-[5px] border border-accent/40 bg-accent/10 text-accent-text' : ''
+                }`}
+              >
+                <button
+                  ref={sortTriggerRef}
+                  type="button"
+                  data-testid="sort-builder-trigger"
+                  aria-haspopup="dialog"
+                  aria-expanded={sortBuilderOpen}
+                  onClick={() => {
+                    setSortBuilderOpen((o) => !o);
+                  }}
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    hasSort
+                      ? 'h-full px-2 rounded-l-[4px] hover:bg-accent/20'
+                      : 'h-7 px-2.5 rounded-[5px] border select-none bg-bg-card border-border-primary text-text-muted hover:border-border-secondary hover:text-text-secondary'
+                  }`}
+                >
+                  <ArrowUpDown size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate" style={hasSort ? { maxWidth: 240 } : undefined}>
+                    {sortChipLabel}
+                  </span>
+                </button>
+                {hasSort && (
+                  <button
+                    type="button"
+                    data-testid="clear-sort-chip"
+                    aria-label="Clear sort"
+                    title="Clear sort"
+                    onClick={clearSort}
+                    className="h-full w-6 inline-flex items-center justify-center rounded-r-[4px] border-l border-accent/30 hover:bg-accent/20 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <X size={11} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+              {sortBuilderOpen && (
+                <Suspense fallback={null}>
+                  <SortBuilderPopover
+                    anchorRef={sortTriggerRef}
+                    onClose={(restoreFocus) => {
+                      setSortBuilderOpen(false);
+                      if (restoreFocus) sortTriggerRef.current?.focus();
+                    }}
+                    sortRules={sortRules}
+                    visibleColumns={visibleColumns}
+                    isProjectScope={isProjectScope}
+                    onChange={onSortRulesChange}
+                  />
+                </Suspense>
               )}
             </>
           )}

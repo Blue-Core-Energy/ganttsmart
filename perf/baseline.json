@@ -17,8 +17,12 @@
         "gzip": 5330
       },
       "panel-shared.js": {
-        "raw": 54031,
-        "gzip": 17484
+        "raw": 54124,
+        "gzip": 17514
+      },
+      "SortBuilderPopover.js": {
+        "raw": 4318,
+        "gzip": 1635
       },
       "DaysOffDialog.js": {
         "raw": 7553,
@@ -115,10 +119,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-288-add-single-column-sorting-on-column-header",
+    "commit": "andrew/it-296-support-multi-column-sort-combinations",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 306285,
-    "initialLoadGzip": 88636,
+    "initialLoadRaw": 306412,
+    "initialLoadGzip": 88648,
     "chunks": {
       "App.js": {
         "raw": 14566,
@@ -126,19 +130,23 @@
       },
       "DetailPanel.js": {
         "raw": 16015,
-        "gzip": 4073
+        "gzip": 4071
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3657
+        "gzip": 3656
       },
       "GanttView.js": {
-        "raw": 343383,
-        "gzip": 93402
+        "raw": 343602,
+        "gzip": 94233
       },
       "MilestonePanel.js": {
         "raw": 5789,
-        "gzip": 2257
+        "gzip": 2255
+      },
+      "SortBuilderPopover.js": {
+        "raw": 4318,
+        "gzip": 1635
       },
       "es.js": {
         "raw": 12503,
@@ -153,24 +161,24 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 69805,
-        "gzip": 12098
+        "raw": 69932,
+        "gzip": 12113
       },
       "index.js": {
         "raw": 6723,
-        "gzip": 2802
+        "gzip": 2799
       },
       "index.es.js": {
         "raw": 151287,
-        "gzip": 48429
+        "gzip": 48431
       },
       "jspdf.es.min.js": {
         "raw": 398785,
-        "gzip": 127767
+        "gzip": 127766
       },
       "panel-shared.js": {
-        "raw": 54031,
-        "gzip": 17484
+        "raw": 54124,
+        "gzip": 17514
       },
       "purify.es.js": {
         "raw": 30470,

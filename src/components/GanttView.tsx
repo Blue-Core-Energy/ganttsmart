@@ -184,6 +184,7 @@ export default function GanttView({
     removeRelation,
     reorderTask,
     sortRules,
+    setSortRules,
     toggleSort,
     reconcileSortColumns,
   } = useLinearData(onLinearAuthError, initialRequestedScope, daysOff.entries);
@@ -574,6 +575,10 @@ export default function GanttView({
         unloadedProjectCount={activeScope.kind !== 'project' ? unloadedProjectIds.length : 0}
         loadingAllProjects={loadingAllProjects}
         onLoadAllProjects={loadAllScopeProjects}
+        sortRules={sortRules}
+        visibleColumns={selectedColumns}
+        isProjectScope={activeScope.kind === 'project'}
+        onSortRulesChange={setSortRules}
       />
 
       <main

@@ -42,17 +42,17 @@ export interface SortContext {
   parsedIdByRowKey: Map<string, ParsedIdentifier>;
 }
 
-const STATUS_TYPE_ORDER: Record<string, number> = {
-  triage: 0,
-  backlog: 1,
-  unstarted: 2,
-  planned: 2,
-  started: 3,
-  active: 3,
-  completed: 4,
-  canceled: 5,
-  duplicate: 6,
-};
+const STATUS_TYPE_ORDER = new Map<string, number>([
+  ['triage', 0],
+  ['backlog', 1],
+  ['unstarted', 2],
+  ['planned', 2],
+  ['started', 3],
+  ['active', 3],
+  ['completed', 4],
+  ['canceled', 5],
+  ['duplicate', 6],
+]);
 
 const itemKey = (item: SortableItem) => item.rowKey ?? item.uuid ?? item.id;
 
@@ -164,8 +164,9 @@ export function compareRowByColumn(
         sb ? b : null,
         direction,
         (x, y) =>
-          (STATUS_TYPE_ORDER[(x.statusType ?? '').trim().toLowerCase()] ?? 99) -
-            (STATUS_TYPE_ORDER[(y.statusType ?? '').trim().toLowerCase()] ?? 99) || x.status.localeCompare(y.status),
+          (STATUS_TYPE_ORDER.get((x.statusType ?? '').trim().toLowerCase()) ?? 99) -
+            (STATUS_TYPE_ORDER.get((y.statusType ?? '').trim().toLowerCase()) ?? 99) ||
+          x.status.localeCompare(y.status),
       );
     }
     case 'start':
