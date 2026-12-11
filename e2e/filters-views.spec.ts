@@ -777,18 +777,32 @@ test.describe('GanttSmart GCP app', () => {
     const arrowEndsOnTarget = async () => {
       const d = await arrow.getAttribute('d');
       const headD = await arrowHead.getAttribute('d');
-      const tipX = Number(headD?.match(/-?[\d.]+/g)?.[2]);
+      const coords = headD?.match(/-?[\d.]+/g)?.map(Number) ?? [];
+      const tipX = Number(coords[2]);
+      const tipY = Number(coords[3]);
       const barBox = await page.locator('[data-task-bar="ENG-101"]').boundingBox();
       const innerBox = await exportTarget.locator('> div').boundingBox();
       if (!barBox || !innerBox) throw new Error('Missing bar/inner box');
-      return { tipX, barLeft: barBox.x - innerBox.x, d };
+      return {
+        tipX,
+        tipY,
+        barLeft: barBox.x - innerBox.x,
+        barRight: barBox.x + barBox.width - innerBox.x,
+        barTop: barBox.y - innerBox.y,
+        d,
+      };
     };
     const beforeZoom = await arrowEndsOnTarget();
-    expect(beforeZoom.tipX).toBeCloseTo(beforeZoom.barLeft - 3, 0);
+    // ENG-100 (-10..-3) abuts ENG-101 (-2..+5) with dx = 0 < 22px, so IT-279 enters ENG-101's top edge 3px clear
+    expect(beforeZoom.tipX).toBeGreaterThanOrEqual(beforeZoom.barLeft + 8);
+    expect(beforeZoom.tipX).toBeLessThanOrEqual(beforeZoom.barRight - 8);
+    expect(beforeZoom.tipY).toBeCloseTo(beforeZoom.barTop - 3, 0);
     await page.keyboard.press('+');
     await expect.poll(async () => (await arrow.getAttribute('d')) !== beforeZoom.d, { timeout: 5000 }).toBe(true);
     const afterZoom = await arrowEndsOnTarget();
-    expect(afterZoom.tipX).toBeCloseTo(afterZoom.barLeft - 3, 0);
+    expect(afterZoom.tipX).toBeGreaterThanOrEqual(afterZoom.barLeft + 8);
+    expect(afterZoom.tipX).toBeLessThanOrEqual(afterZoom.barRight - 8);
+    expect(afterZoom.tipY).toBeCloseTo(afterZoom.barTop - 3, 0);
     await page.keyboard.press('-');
     await expect(arrow).toBeVisible();
 

@@ -182,6 +182,41 @@ describe('resolveConnectPreview', () => {
     expect(freeHead[2]).toBe(600 - ARROWHEAD_TIP_GAP);
     expect(freeHead[3]).toBe(200);
   });
+
+  it('previews top/bottom vertical arrowheads when snapping onto an overlapping target bar', () => {
+    const overlapBars: BarRect[] = [makeBar('SRC', 100, 200, 6, 30), makeBar('DST', 150, 320, 42, 66)];
+    const overlapTasks = [makeTask({ id: 'SRC', uuid: 'u-s' }), makeTask({ id: 'DST', uuid: 'u-d' })];
+
+    const topPreview = resolveConnectPreview({
+      bars: overlapBars,
+      tasks: overlapTasks,
+      sourceId: 'SRC',
+      direction: 'blocks',
+      pointerX: 220,
+      pointerY: 54,
+    });
+    expect(topPreview?.target).toEqual({ id: 'DST', isCycle: false });
+    const topHead = (topPreview?.previewPath.headPath.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(topHead[2]).toBe(210);
+    expect(topHead[3]).toBe(42 - ARROWHEAD_TIP_GAP);
+
+    // BlockedBy from wide upper bar onto overlapping lower bar -> lower bar enters upper bar's bottom edge
+    const bottomBars: BarRect[] = [makeBar('UPPER', 150, 320, 6, 30), makeBar('LOWER', 100, 200, 42, 66)];
+    const bottomTasks = [makeTask({ id: 'UPPER', uuid: 'u-u' }), makeTask({ id: 'LOWER', uuid: 'u-l' })];
+    const bottomPreview = resolveConnectPreview({
+      bars: bottomBars,
+      tasks: bottomTasks,
+      sourceId: 'UPPER',
+      direction: 'blockedBy',
+      pointerX: 150,
+      pointerY: 54,
+    });
+    expect(bottomPreview?.target).toEqual({ id: 'LOWER', isCycle: false });
+    expect(bottomPreview?.previewPath.stemPath).toContain('V 37');
+    const bottomHead = (bottomPreview?.previewPath.headPath.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(bottomHead[2]).toBe(210);
+    expect(bottomHead[3]).toBe(30 + ARROWHEAD_TIP_GAP);
+  });
 });
 
 describe('useConnectDrag', () => {

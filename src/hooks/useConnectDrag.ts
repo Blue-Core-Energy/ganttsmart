@@ -1,7 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { Task } from '@/types';
 import { wouldCreateDependencyCycle } from '@/utils/dependencies';
-import { ARROWHEAD_TIP_GAP, buildArrowGeometry, buildArrowPath, type BarRect } from '@/utils/dependencyArrows';
+import {
+  ARROWHEAD_TIP_GAP,
+  buildArrowGeometry,
+  buildArrowPath,
+  routeDependencyArrows,
+  type BarRect,
+} from '@/utils/dependencyArrows';
 import { useLatestRef } from '@/utils/useLatestRef';
 import { useDragGesture } from './useDragGesture';
 
@@ -96,21 +102,48 @@ export function resolveConnectPreview({
 
   const target: ConnectTarget | null = targetBar ? { id: targetBar.id, isCycle } : null;
 
-  const srcX = direction === 'blocks' ? sourceBar.right : sourceBar.left;
-  const srcY = sourceBar.centerY;
-  const endX = targetBar ? (direction === 'blocks' ? targetBar.left : targetBar.right) : pointerX;
-  const endY = targetBar ? targetBar.centerY : pointerY;
+  let rawPath: string;
+  let tipX: number;
+  let tipY: number;
+  let entrySide: 'left' | 'top' | 'bottom' = 'left';
 
-  const endpoints =
-    direction === 'blocks'
-      ? { fromX: srcX, fromY: srcY, toX: endX, toY: endY }
-      : { fromX: endX, fromY: endY, toX: srcX, toY: srcY };
-  const rawPath = buildArrowPath(endpoints, rowHeight !== undefined ? { rowHeight } : undefined);
-  const { stemPath, headPath } = buildArrowGeometry(
-    rawPath,
-    direction === 'blocks' && !targetBar ? endpoints.toX + ARROWHEAD_TIP_GAP : endpoints.toX,
-    endpoints.toY,
-  );
+  if (targetBar) {
+    const fromBar = direction === 'blocks' ? sourceBar : targetBar;
+    const toBar = direction === 'blocks' ? targetBar : sourceBar;
+    const [routed] = routeDependencyArrows(
+      [
+        {
+          sourceId: fromBar.id,
+          targetId: toBar.id,
+          fromX: fromBar.right,
+          fromY: fromBar.centerY,
+          toX: toBar.left,
+          toY: toBar.centerY,
+          targetRight: toBar.right,
+          targetTop: toBar.top,
+          targetBottom: toBar.bottom,
+        },
+      ],
+      rowHeight !== undefined ? { rowHeight } : undefined,
+    );
+    if (!routed) return null;
+    rawPath = routed.path;
+    tipX = routed.toX;
+    tipY = routed.toY;
+    entrySide = routed.entrySide ?? 'left';
+  } else {
+    const srcX = direction === 'blocks' ? sourceBar.right : sourceBar.left;
+    const srcY = sourceBar.centerY;
+    const endpoints =
+      direction === 'blocks'
+        ? { fromX: srcX, fromY: srcY, toX: pointerX, toY: pointerY }
+        : { fromX: pointerX, fromY: pointerY, toX: srcX, toY: srcY };
+    rawPath = buildArrowPath(endpoints, rowHeight !== undefined ? { rowHeight } : undefined);
+    tipX = direction === 'blocks' ? endpoints.toX + ARROWHEAD_TIP_GAP : endpoints.toX;
+    tipY = endpoints.toY;
+  }
+
+  const { stemPath, headPath } = buildArrowGeometry(rawPath, tipX, tipY, entrySide);
 
   return {
     target,

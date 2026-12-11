@@ -1525,7 +1525,7 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       if (!dotBBlocks) return;
 
       // Derive model coordinates of barA and barC from fixed columns + bar wrapper style.left + row slot Y
-      const { rowHeight, milestoneRowHeight } = computeLayoutDensity(window.innerHeight);
+      const { rowHeight, barHeight, milestoneRowHeight } = computeLayoutDensity(window.innerHeight);
       const fixedCols = Array.from(host.querySelectorAll<HTMLTableCellElement>('thead th[data-column-key]')).reduce(
         (sum, th) => sum + (parseFloat(th.style.width) || 0),
         0,
@@ -1533,6 +1533,7 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       const barALeft = fixedCols + parseFloat(barA.parentElement?.style.left ?? '0');
       const barACenterY = milestoneRowHeight + 0 * rowHeight + rowHeight / 2;
       const barCLeft = fixedCols + parseFloat(barC.parentElement?.style.left ?? '0');
+      const barCTop = milestoneRowHeight + 2 * rowHeight + (rowHeight - barHeight) / 2;
       const barCCenterY = milestoneRowHeight + 2 * rowHeight + rowHeight / 2;
 
       await act(async () => {
@@ -1578,8 +1579,9 @@ describe('GanttChart arrow deletion and connection-drag preview (IT-195)', () =>
       expect(barC.className).toContain('ring-2');
       expect(barC.className).toContain('ring-accent');
       const headCoordsC = (previewHead.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
-      expect(headCoordsC[2]).toBe(barCLeft - 3);
-      expect(headCoordsC[3]).toBe(barCCenterY);
+      // ENG-2 -> ENG-3 has a 1-day (20px < 22px) gap so IT-279 enters ENG-3's top edge 3px clear of barCTop
+      expect(headCoordsC[2]).toBe(barCLeft + 8);
+      expect(headCoordsC[3]).toBe(barCTop - 3);
 
       // Cancel drag with Escape -> capture listener stops propagation so selectedArrow and barA's ring-2 ring-accent stay intact!
       await act(async () => {

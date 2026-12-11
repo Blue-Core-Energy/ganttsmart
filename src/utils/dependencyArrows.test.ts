@@ -8,6 +8,7 @@ import {
   ARROW_LANE_OFFSET,
   ARROW_LANE_STAGGER_STEP,
   ARROW_STAGGER_STEP,
+  ARROWHEAD_TIP_GAP,
   ENTRY_STUB,
   EXIT_STUB,
   buildArrowGeometry,
@@ -982,9 +983,380 @@ describe('resolveDependencyEdges', () => {
     expect(edges.find((e) => e.sourceId === 'A2' && e.targetId === 'A1')?.crossProject).toBe(false);
   });
 
-  it('exports buildArrowGeometry trimming stem cleanly for arrowheads', () => {
-    const geom = buildArrowGeometry('M 100 50 H 200', 200, 50);
-    expect(geom.stemPath).toBe('M 100 50 H 193');
-    expect(geom.headPath).toContain('L 197 50');
+  it('exports buildArrowGeometry trimming stem cleanly for left, top, and bottom arrowheads', () => {
+    const left = buildArrowGeometry('M 100 50 H 200', 200, 50);
+    expect(left.stemPath).toBe('M 100 50 H 193');
+    expect(left.headPath).toContain('L 197 50');
+
+    // Top entry: downward triangle tip at toY - 3, base at toY - 10, stem trimmed to tipY - 4 (toY - 7)
+    const top = buildArrowGeometry('M 100 20 H 150 V 100', 150, 100, 'top');
+    expect(top.stemPath).toBe('M 100 20 H 150 V 93');
+    expect(top.headPath).toBe('M 146.5 90 L 150 97 L 153.5 90 Z');
+
+    // Top entry clamp when prevY >= stemEndY - 0.1
+    const topClamped = buildArrowGeometry('M 100 95 H 150 V 100', 150, 100, 'top');
+    expect(topClamped.stemPath).toBe('M 100 95 H 150');
+    expect(topClamped.headPath).toBe('M 146.5 90 L 150 97 L 153.5 90 Z');
+
+    // Bottom entry: upward triangle tip at toY + 3, base at toY + 10, stem trimmed to tipY + 4 (toY + 7)
+    const bottom = buildArrowGeometry('M 100 180 H 150 V 100', 150, 100, 'bottom');
+    expect(bottom.stemPath).toBe('M 100 180 H 150 V 107');
+    expect(bottom.headPath).toBe('M 146.5 110 L 150 103 L 153.5 110 Z');
+
+    // Bottom entry clamp when prevY <= stemEndY + 0.1
+    const bottomClamped = buildArrowGeometry('M 100 105 H 150 V 100', 150, 100, 'bottom');
+    expect(bottomClamped.stemPath).toBe('M 100 105 H 150');
+    expect(bottomClamped.headPath).toBe('M 146.5 110 L 150 103 L 153.5 110 Z');
+  });
+});
+
+describe('vertical arrow entry (IT-279)', () => {
+  it('keeps left entry when dx >= ARROW_DIRECT_MIN_GAP (22px)', () => {
+    const routed = route([
+      {
+        sourceId: 'S',
+        targetId: 'T',
+        fromX: 100,
+        fromY: 18,
+        toX: 122,
+        toY: 54,
+        targetLeft: 122,
+        targetRight: 240,
+        targetTop: 42,
+        targetBottom: 66,
+      },
+    ]);
+    const r = at(routed, 0);
+    expect(r.entrySide).toBe('left');
+    expect(r.toX).toBe(122);
+    expect(r.toY).toBe(54);
+    expect(r.path).toBe('M 100 18 H 110 V 54 H 122');
+  });
+
+  it('selects top entry for overlapping or compact downward dependencies and bottom entry for upward ones', () => {
+    const routed = route([
+      // Overlapping downward: source ends at 160, target spans 140..280 below -> enters top at 170
+      {
+        sourceId: 'S1',
+        targetId: 'T1',
+        fromX: 160,
+        fromY: 18,
+        toX: 140,
+        toY: 54,
+        targetLeft: 140,
+        targetRight: 280,
+        targetTop: 42,
+        targetBottom: 66,
+      },
+      // Compact forward (dx = 12 < 22) downward: source ends at 160, target spans 172..280 -> clamped to targetLeft + 8 = 180
+      {
+        sourceId: 'S2',
+        targetId: 'T2',
+        fromX: 160,
+        fromY: 90,
+        toX: 172,
+        toY: 126,
+        targetLeft: 172,
+        targetRight: 280,
+        targetTop: 114,
+        targetBottom: 138,
+      },
+      // Overlapping upward: source below at y=234, target spans 140..280 above (bottom=210) -> enters bottom at 170
+      {
+        sourceId: 'S3',
+        targetId: 'T3',
+        fromX: 160,
+        fromY: 234,
+        toX: 140,
+        toY: 198,
+        targetLeft: 140,
+        targetRight: 280,
+        targetTop: 186,
+        targetBottom: 210,
+      },
+    ]);
+
+    const r1 = at(routed, 0);
+    expect(r1.entrySide).toBe('top');
+    expect(r1.toX).toBe(160 + EXIT_STUB);
+    expect(r1.toY).toBe(42);
+    expect(r1.path).toBe('M 160 18 H 170 V 42');
+    const g1 = buildArrowGeometry(r1.path, r1.toX, r1.toY, r1.entrySide);
+    expect(g1.stemPath).toBe('M 160 18 H 170 V 35');
+    expect(g1.headPath).toBe(`M 166.5 32 L 170 ${42 - ARROWHEAD_TIP_GAP} L 173.5 32 Z`);
+
+    const r2 = at(routed, 1);
+    expect(r2.entrySide).toBe('top');
+    expect(r2.toX).toBe(180);
+    expect(r2.toY).toBe(114);
+    expect(r2.path).toBe('M 160 90 H 180 V 114');
+
+    const r3 = at(routed, 2);
+    expect(r3.entrySide).toBe('bottom');
+    expect(r3.toX).toBe(170);
+    expect(r3.toY).toBe(210);
+    expect(r3.path).toBe('M 160 234 H 170 V 210');
+    const g3 = buildArrowGeometry(r3.path, r3.toX, r3.toY, r3.entrySide);
+    expect(g3.stemPath).toBe('M 160 234 H 170 V 217');
+    expect(g3.headPath).toBe(`M 166.5 220 L 170 ${210 + ARROWHEAD_TIP_GAP} L 173.5 220 Z`);
+  });
+
+  it('uses 3-bend v-gutter for tight backward overlap across >=2 rows and falls back to left on adjacent rows', () => {
+    const routed = route([
+      // 2 rows apart (18 -> 90), source.right=200, target=[120, 195] (vMaxX=187 < 204, tight backward)
+      {
+        sourceId: 'S1',
+        targetId: 'T1',
+        fromX: 200,
+        fromY: 18,
+        toX: 120,
+        toY: 90,
+        targetLeft: 120,
+        targetRight: 195,
+        targetTop: 78,
+        targetBottom: 102,
+      },
+      // Adjacent row (180 -> 216), source.right=200, target=[120, 195] -> not enough room between laneY(198) and targetTop(204)
+      {
+        sourceId: 'S2',
+        targetId: 'T2',
+        fromX: 200,
+        fromY: 180,
+        toX: 120,
+        toY: 216,
+        targetLeft: 120,
+        targetRight: 195,
+        targetTop: 204,
+        targetBottom: 228,
+      },
+    ]);
+
+    const r1 = at(routed, 0);
+    expect(r1.entrySide).toBe('top');
+    expect(r1.toX).toBe(187);
+    expect(r1.toY).toBe(78);
+    expect(r1.path).toBe(`M 200 18 H 210 V ${18 + ROW_HEIGHT / 2} H 187 V 78`);
+
+    const r2 = at(routed, 1);
+    expect(r2.entrySide).toBe('left');
+    expect(r2.toX).toBe(120);
+    expect(r2.toY).toBe(216);
+  });
+
+  it('falls back to left entry for narrow bars (< 16px) or same-row arrows', () => {
+    const routed = route([
+      // Target bar width = 14px (< 16px)
+      {
+        sourceId: 'S1',
+        targetId: 'T_NARROW',
+        fromX: 100,
+        fromY: 18,
+        toX: 105,
+        toY: 54,
+        targetLeft: 105,
+        targetRight: 119,
+        targetTop: 42,
+        targetBottom: 66,
+      },
+      // Same row (fromY === toY)
+      {
+        sourceId: 'S2',
+        targetId: 'T_SAME',
+        fromX: 200,
+        fromY: 90,
+        toX: 150,
+        toY: 90,
+        targetLeft: 150,
+        targetRight: 280,
+        targetTop: 78,
+        targetBottom: 102,
+      },
+      // Target bar width = exactly 16px -> vertical entry succeeds at targetLeft + 8
+      {
+        sourceId: 'S3',
+        targetId: 'T_EXACT16',
+        fromX: 100,
+        fromY: 162,
+        toX: 110,
+        toY: 198,
+        targetLeft: 110,
+        targetRight: 126,
+        targetTop: 186,
+        targetBottom: 210,
+      },
+    ]);
+
+    expect(at(routed, 0).entrySide).toBe('left');
+    expect(at(routed, 1).entrySide).toBe('left');
+    expect(at(routed, 2).entrySide).toBe('top');
+    expect(at(routed, 2).toX).toBe(118);
+  });
+
+  it('avoids partial obstacles by shifting entryX and falls back to left when vertical entry is blocked', () => {
+    // Partial obstacle [140, 180] on intermediate row: vertical entry shifts right to 184 (obs.right + 4)
+    const partialObs: ObstacleRect[] = [{ left: 140, right: 180, top: 42, bottom: 66, ownerId: 'MID', kind: 'bar' }];
+    const shifted = route(
+      [
+        {
+          sourceId: 'S',
+          targetId: 'T',
+          fromX: 150,
+          fromY: 18,
+          toX: 130,
+          toY: 90,
+          targetLeft: 130,
+          targetRight: 260,
+          targetTop: 78,
+          targetBottom: 102,
+        },
+      ],
+      { obstacles: partialObs },
+    );
+    expect(at(shifted, 0).entrySide).toBe('top');
+    expect(at(shifted, 0).toX).toBeGreaterThan(180);
+    expect(at(shifted, 0).hasObstacleCrossing).toBeUndefined();
+
+    // Full obstacle [125, 270] blocks all vertical entries [154, 252], while left gutter at 118 is clear
+    const blockingObs: ObstacleRect[] = [{ left: 125, right: 270, top: 42, bottom: 66, ownerId: 'WALL', kind: 'bar' }];
+    const fallback = route(
+      [
+        {
+          sourceId: 'S',
+          targetId: 'T',
+          fromX: 150,
+          fromY: 18,
+          toX: 130,
+          toY: 90,
+          targetLeft: 130,
+          targetRight: 260,
+          targetTop: 78,
+          targetBottom: 102,
+        },
+      ],
+      { obstacles: blockingObs },
+    );
+    expect(at(fallback, 0).entrySide).toBe('left');
+    expect(at(fallback, 0).toX).toBe(130);
+    expect(at(fallback, 0).hasObstacleCrossing).toBeUndefined();
+  });
+
+  it('staggers multiple vertical entries into the same bar by ARROW_STAGGER_STEP and demotes overflow', () => {
+    const routed = route([
+      {
+        sourceId: 'S1',
+        targetId: 'T',
+        fromX: 150,
+        fromY: 18,
+        toX: 120,
+        toY: 126,
+        targetLeft: 120,
+        targetRight: 300,
+        targetTop: 114,
+        targetBottom: 138,
+      },
+      {
+        sourceId: 'S2',
+        targetId: 'T',
+        fromX: 150,
+        fromY: 54,
+        toX: 120,
+        toY: 126,
+        targetLeft: 120,
+        targetRight: 300,
+        targetTop: 114,
+        targetBottom: 138,
+      },
+      {
+        sourceId: 'S3',
+        targetId: 'T',
+        fromX: 150,
+        fromY: 90,
+        toX: 120,
+        toY: 126,
+        targetLeft: 120,
+        targetRight: 300,
+        targetTop: 114,
+        targetBottom: 138,
+      },
+    ]);
+
+    expect(routed.every((r) => r.entrySide === 'top')).toBe(true);
+    const xs = routed.map((r) => r.toX).sort((a, b) => a - b);
+    expect(new Set(xs).size).toBe(3);
+    expect(at(xs, 1) - at(xs, 0)).toBeGreaterThanOrEqual(ARROW_STAGGER_STEP - 1);
+    expect(at(xs, 2) - at(xs, 1)).toBeGreaterThanOrEqual(ARROW_STAGGER_STEP - 1);
+    expectNoUnrelatedVerticalOverlap(routed);
+
+    // Narrow 16px bar only has 1 vertical slot at x=118 -> second arrow demotes cleanly to left entry
+    const narrowSaturated = route([
+      {
+        sourceId: 'S1',
+        targetId: 'T16',
+        fromX: 100,
+        fromY: 18,
+        toX: 110,
+        toY: 90,
+        targetLeft: 110,
+        targetRight: 126,
+        targetTop: 78,
+        targetBottom: 102,
+      },
+      {
+        sourceId: 'S2',
+        targetId: 'T16',
+        fromX: 100,
+        fromY: 54,
+        toX: 110,
+        toY: 90,
+        targetLeft: 110,
+        targetRight: 126,
+        targetTop: 78,
+        targetBottom: 102,
+      },
+    ]);
+    const sides = narrowSaturated.map((r) => r.entrySide).sort();
+    expect(sides).toEqual(['left', 'top']);
+  });
+
+  it('preserves O(n log n) scaling when vertical-entry candidates are routed at scale', () => {
+    const buildWorkload = (count: number): DependencyArrowEdge[] =>
+      Array.from({ length: count }, (_, i) => {
+        const y1 = 50 + i * ROW_HEIGHT;
+        const y2 = 50 + ((i + 3) % count) * ROW_HEIGHT;
+        const base = 100 + (i % 80) * 12;
+        const targetLeft = i % 2 === 0 ? base - 20 : base + 120;
+        const targetRight = targetLeft + 140;
+        return {
+          sourceId: `S-${i}`,
+          targetId: `T-${i}`,
+          fromX: base + 60,
+          fromY: y1,
+          toX: targetLeft,
+          toY: y2 === y1 ? y1 + ROW_HEIGHT : y2,
+          targetLeft,
+          targetRight,
+          targetTop: (y2 === y1 ? y1 + ROW_HEIGHT : y2) - BAR_HEIGHT / 2,
+          targetBottom: (y2 === y1 ? y1 + ROW_HEIGHT : y2) + BAR_HEIGHT / 2,
+        };
+      });
+
+    const small = buildWorkload(200);
+    const large = buildWorkload(2000);
+
+    routeDependencyArrows(small);
+
+    const t0 = performance.now();
+    routeDependencyArrows(small);
+    const elapsedSmall = performance.now() - t0;
+
+    const t1 = performance.now();
+    const resLarge = routeDependencyArrows(large);
+    const elapsedLarge = performance.now() - t1;
+
+    expect(resLarge).toHaveLength(2000);
+    expect(resLarge.some((r) => r.entrySide === 'top' || r.entrySide === 'bottom')).toBe(true);
+    const ratio = elapsedLarge / Math.max(elapsedSmall, 2);
+    expect(ratio).toBeLessThan(30);
+    expect(elapsedLarge).toBeLessThan(1000);
   });
 });
