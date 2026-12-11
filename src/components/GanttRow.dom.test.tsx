@@ -525,6 +525,21 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     expect(onRescheduleRangeRow).toHaveBeenCalledTimes(1);
     expect(onRescheduleRangeRow).toHaveBeenLastCalledWith(projRow, '2026-05-11', '2026-05-09');
   });
+
+  it('disables drag grip and draggable attribute when isSorted is true', async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(<GanttRow {...baseProps} row={makeRow({ rowKey: 'ENG-1', id: 'ENG-1' })} isSorted={true} />);
+    });
+
+    const tr = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="ENG-1"]');
+    const grip = tbody?.querySelector<HTMLElement>('[data-reorder-grip="ENG-1"]');
+    expect(tr?.getAttribute('draggable')).toBe('false');
+    expect(grip?.getAttribute('data-disabled')).toBe('true');
+    expect(grip?.getAttribute('title')).toBe('Clear active sort to reorder rows manually');
+    expect(grip?.className).toContain('cursor-not-allowed');
+    expect(grip?.className).toContain('opacity-30');
+  });
 });
 
 describe('GanttRow numeric duration editor (IT-284)', () => {

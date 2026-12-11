@@ -4449,6 +4449,89 @@ describe('IT-196 useLinearData hardening', () => {
     });
     expect(result.current.expandedRowKeys.size).toBe(0);
   });
+
+  it('toggleSort cycles asc -> desc -> clear, persists per scope, reconciles hidden columns, and guards reorderTask while preserving customOrder (IT-288)', async () => {
+    const t1 = makeTask({ id: 'ENG-1', uuid: 'u-1', title: 'Alpha', due: '2026-03-20', projectId: 'proj-1' });
+    const t2 = makeTask({ id: 'ENG-2', uuid: 'u-2', title: 'Beta', due: '2026-03-05', projectId: 'proj-1' });
+    const t3 = makeTask({ id: 'ENG-3', uuid: 'u-3', title: 'Gamma', due: '2026-03-10', projectId: 'proj-1' });
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [t1, t2, t3],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result, unmount } = await renderHook(() => useLinearData(undefined, 'proj-1'));
+    expect(result.current.sortRules).toEqual([]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+
+    // Create a customOrder first while unsorted
+    act(() => {
+      result.current.reorderTask('ENG-3', 'ENG-1', false);
+    });
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-3', 'ENG-1', 'ENG-2']);
+
+    // Cycle due: none -> asc -> desc -> none
+    act(() => {
+      result.current.toggleSort('due');
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'due', direction: 'asc' }]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-2', 'ENG-3', 'ENG-1']);
+    expect(JSON.parse(localStorage.getItem('linear_sort_proj-1') ?? 'null')).toEqual([
+      { key: 'due', direction: 'asc' },
+    ]);
+
+    // Guard reorderTask while sorted and preserve customOrder
+    act(() => {
+      result.current.reorderTask('ENG-1', 'ENG-2', false);
+    });
+    expect(toastMocks.toast).toHaveBeenCalledWith('Clear active sort to reorder rows manually', 'info');
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-2', 'ENG-3', 'ENG-1']);
+
+    act(() => {
+      result.current.toggleSort('due');
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'due', direction: 'desc' }]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-3', 'ENG-2']);
+
+    // Switching column resets to asc on the new column
+    act(() => {
+      result.current.toggleSort('task');
+    });
+    expect(result.current.sortRules).toEqual([{ key: 'task', direction: 'asc' }]);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-1', 'ENG-2', 'ENG-3']);
+
+    // Reconcile clears sort when sorted column is hidden; clearSort clears directly
+    act(() => {
+      result.current.toggleSort('due');
+      result.current.reconcileSortColumns(['id', 'task']);
+    });
+    expect(result.current.sortRules).toEqual([]);
+    expect(localStorage.getItem('linear_sort_proj-1')).toBeNull();
+    // Preserved customOrder is restored once sort clears
+    expect(result.current.rows.map((r) => r.id)).toEqual(['ENG-3', 'ENG-1', 'ENG-2']);
+
+    // Re-apply sort, unmount, and verify persistence reloads on fresh hook mount
+    act(() => {
+      result.current.toggleSort('due');
+    });
+    expect(JSON.parse(localStorage.getItem('linear_sort_proj-1') ?? 'null')).toEqual([
+      { key: 'due', direction: 'asc' },
+    ]);
+    await unmount();
+
+    const remounted = await renderHook(() => useLinearData(undefined, 'proj-1'));
+    expect(remounted.result.current.sortRules).toEqual([{ key: 'due', direction: 'asc' }]);
+    expect(remounted.result.current.rows.map((r) => r.id)).toEqual(['ENG-2', 'ENG-3', 'ENG-1']);
+
+    act(() => {
+      remounted.result.current.clearSort();
+    });
+    expect(remounted.result.current.sortRules).toEqual([]);
+    expect(localStorage.getItem('linear_sort_proj-1')).toBeNull();
+  });
 });
 
 describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {

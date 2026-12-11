@@ -83,7 +83,15 @@ import { wouldCreateDependencyCycle } from '@/utils/dependencies';
 import { isIgnoredTask } from '@/utils/issues';
 import { compact } from '@/utils/compact';
 import { normalizeInitiativeStatusType, normalizeProjectStatusType } from '@/utils/scheduleState';
-import { applyCustomOrder, filterTasks, hasActiveRowFilters, isTaskDone, reorderWithinHierarchy } from '@/utils/tasks';
+import { isValidColumnKey, reconcileSortWithVisibleColumns, type ColumnKey } from '@/utils/scheduleColumns';
+import {
+  applyCustomOrder,
+  filterTasks,
+  hasActiveRowFilters,
+  isTaskDone,
+  reorderWithinHierarchy,
+  type SortRule,
+} from '@/utils/tasks';
 import { useLatestRef } from '@/utils/useLatestRef';
 import { buildWorkspaceTreeRows, collectExpandableRowKeys, type LoadedProjectTasks } from '@/utils/workspaceTree';
 import { applyWorkflowStateToTask, findWorkflowStateForTask } from '@/utils/workflowStates';
@@ -102,6 +110,7 @@ const UNFILTERED_FILTERS: Filters = {
 };
 
 const customOrderKey = (scopeKey: string) => `linear_custom_order_${scopeKey}`;
+const sortRulesKey = (scopeKey: string) => `linear_sort_${scopeKey}`;
 
 function scopeOrderKey(scope: ActiveScope): string {
   if (scope.kind === 'project') return scope.id;
@@ -160,6 +169,36 @@ function loadCustomOrder(scopeKey: string): string[] {
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
   } catch {
     return [];
+  }
+}
+
+/** Read the persisted column sort rules for a scope. */
+function loadSortRules(scopeKey: string): SortRule[] {
+  if (!scopeKey) return [];
+  try {
+    const raw = localStorage.getItem(sortRulesKey(scopeKey));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<ColumnKey>();
+    return parsed.filter((r): r is SortRule => {
+      if (!r || typeof r !== 'object') return false;
+      const { key, direction } = r as { key?: unknown; direction?: unknown };
+      if (!isValidColumnKey(key) || (direction !== 'asc' && direction !== 'desc') || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function saveSortRules(scopeKey: string, rules: readonly SortRule[]): void {
+  if (!scopeKey) return;
+  try {
+    if (rules.length === 0) localStorage.removeItem(sortRulesKey(scopeKey));
+    else localStorage.setItem(sortRulesKey(scopeKey), JSON.stringify(rules));
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -284,7 +323,11 @@ function spliceSiblingsIntoCustomOrder(
 
 type FetchIssuesResult = Awaited<ReturnType<typeof fetchIssues>>;
 
-export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectId?: RequestedScopeInput) {
+export function useLinearData(
+  onAuthError?: () => void,
+  requestedScopeOrProjectId?: RequestedScopeInput,
+  daysOff?: readonly DayOff[],
+) {
   const requestedScopeRef = useLatestRef(requestedScopeOrProjectId);
   const onAuthErrorRef = useLatestRef(onAuthError);
   const undoQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -406,10 +449,51 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
 
   const orderKey = scopeOrderKey(activeScope);
   const [customOrder, setCustomOrder] = useState<string[]>(() => loadCustomOrder(orderKey));
+  const [sortRules, setSortRules] = useState<SortRule[]>(() => loadSortRules(orderKey));
+  const sortRulesRef = useLatestRef(sortRules);
+
+  const syncSortForScope = useCallback(
+    (key: string) => {
+      const loaded = loadSortRules(key);
+      sortRulesRef.current = loaded;
+      setSortRules(loaded);
+    },
+    [sortRulesRef],
+  );
 
   useEffect(() => {
     setCustomOrder(loadCustomOrder(orderKey));
-  }, [orderKey]);
+    syncSortForScope(orderKey);
+  }, [orderKey, syncSortForScope]);
+
+  const applySortRules = useCallback(
+    (next: SortRule[]) => {
+      sortRulesRef.current = next;
+      saveSortRules(scopeOrderKey(activeScopeRef.current), next);
+      setSortRules(next);
+    },
+    [activeScopeRef, sortRulesRef],
+  );
+
+  const toggleSort = useCallback(
+    (key: ColumnKey, _additive = false) => {
+      const dir = sortRulesRef.current.find((r) => r.key === key)?.direction;
+      applySortRules(!dir ? [{ key, direction: 'asc' }] : dir === 'asc' ? [{ key, direction: 'desc' }] : []);
+    },
+    [applySortRules, sortRulesRef],
+  );
+
+  const clearSort = useCallback(() => {
+    if (sortRulesRef.current.length > 0) applySortRules([]);
+  }, [applySortRules, sortRulesRef]);
+
+  const reconcileSortColumns = useCallback(
+    (visibleColumns: readonly ColumnKey[]) => {
+      const { nextSortRules, changed } = reconcileSortWithVisibleColumns(sortRulesRef.current, visibleColumns);
+      if (changed) applySortRules(nextSortRules);
+    },
+    [applySortRules, sortRulesRef],
+  );
 
   const setShowExternal = useCallback((show: boolean) => {
     setShowExternalState(show);
@@ -433,6 +517,11 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     [filters.assignee, filters.status, deferredSearch, filters.dateFrom, filters.dateTo, filters.showCompleted],
   );
 
+  const durationDaysOff = useMemo(
+    () => (sortRules.some((r) => r.key === 'duration') ? daysOff : undefined),
+    [sortRules, daysOff],
+  );
+
   // Unfiltered tree derivation is memoized independently of deferredFilters so keystrokes don't run a second pass
   const unfilteredTreeResult = useMemo(
     () =>
@@ -446,6 +535,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         customOrder,
         filters: UNFILTERED_FILTERS,
         showExternal,
+        sortRules,
+        daysOff: durationDaysOff,
       }),
     [
       activeScope,
@@ -456,6 +547,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       expandedRowKeys,
       customOrder,
       showExternal,
+      sortRules,
+      durationDaysOff,
     ],
   );
 
@@ -473,6 +566,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       customOrder,
       filters: deferredFilters,
       showExternal,
+      sortRules,
+      daysOff: durationDaysOff,
     });
   }, [
     unfilteredTreeResult,
@@ -485,6 +580,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     customOrder,
     deferredFilters,
     showExternal,
+    sortRules,
+    durationDaysOff,
   ]);
 
   const activeLoaded = selectedProjectId ? tasksByProjectId.get(selectedProjectId) : undefined;
@@ -655,6 +752,10 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   // Reorder rows (supports issue hierarchy reorder AND sibling initiative/project reorder)
   const reorderTask = useCallback(
     (draggedIdOrRowKey: string, targetIdOrRowKey: string, placeAfter: boolean) => {
+      if (sortRulesRef.current.length > 0) {
+        toast('Clear active sort to reorder rows manually', 'info');
+        return;
+      }
       if (draggedIdOrRowKey === targetIdOrRowKey) return;
 
       const visibleRows = treeRowsRef.current;
@@ -843,6 +944,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     [
       activeScopeRef,
       customOrderRef,
+      sortRulesRef,
       tasksRef,
       unscheduledTasksRef,
       externalTasksRef,
@@ -1387,6 +1489,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       const nextDayWidth = loadDayWidthForScope(normalized.kind);
       dayWidthRef.current = nextDayWidth;
       setDayWidthState(nextDayWidth);
+      syncSortForScope(scopeOrderKey(normalized));
       loadingAllScopeKeyRef.current = null;
       expandAllPendingRef.current = null;
       setLoadingAllProjects(false);
@@ -1426,6 +1529,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       loadMilestonesForProjects,
       activeScopeRef,
       dayWidthRef,
+      syncSortForScope,
       initiativesByIdRef,
       projectsByIdRef,
       tasksByProjectIdRef,
@@ -1598,6 +1702,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       const initialDayWidth = loadDayWidthForScope(resolved.kind);
       dayWidthRef.current = initialDayWidth;
       setDayWidthState(initialDayWidth);
+      syncSortForScope(scopeOrderKey(resolved));
       saveSelectedScope(resolved);
 
       void loadScopeLinks(resolved);
@@ -1615,6 +1720,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       loadMilestonesForProjects,
       activeScopeRef,
       dayWidthRef,
+      syncSortForScope,
       requestedScopeRef,
     ],
   );
@@ -3814,6 +3920,10 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
     createRelationsByIdentifiers,
     removeRelation,
     reorderTask,
+    sortRules,
+    toggleSort,
+    clearSort,
+    reconcileSortColumns,
     undo,
   };
 }

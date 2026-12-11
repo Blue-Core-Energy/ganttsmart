@@ -1818,4 +1818,144 @@ test.describe('GanttSmart GCP app', () => {
       errors.filter((e) => !e.includes('Error inlining remote css file') && !e.includes('fonts.googleapis.com')),
     ).toEqual([]);
   });
+
+  test('sorts schedule items by clicking column headers (asc -> desc -> clear), preserves hierarchy and empty-last invariant, and guards manual reorder (IT-288)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Sort Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Sort Project',
+            startDate: isoOffsetDays(-10),
+            targetDate: null,
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-10',
+                title: 'Parent late due',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(15),
+                assignee: { name: 'Charlie' },
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'ENG-11',
+                title: 'Child second',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(6),
+                assignee: { name: 'Bob' },
+                parent: { id: 'uuid-1', identifier: 'ENG-10' },
+              }),
+              gqlIssue({
+                id: 'uuid-3',
+                identifier: 'ENG-12',
+                title: 'Child first',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(3),
+                assignee: { name: 'Alice' },
+                parent: { id: 'uuid-1', identifier: 'ENG-10' },
+              }),
+              gqlIssue({
+                id: 'uuid-4',
+                identifier: 'ENG-2',
+                title: 'Top early due',
+                description: startTagOffsetDays(1),
+                dueDate: isoOffsetDays(5),
+                assignee: { name: 'Alice' },
+              }),
+              gqlIssue({
+                id: 'uuid-5',
+                identifier: 'ENG-99',
+                title: 'Unscheduled unassigned',
+                assignee: null,
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'ENG-10',
+                relations: { nodes: [] },
+                children: { nodes: [{ id: 'uuid-2' }, { id: 'uuid-3' }] },
+              },
+              { id: 'uuid-2', identifier: 'ENG-11', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-3', identifier: 'ENG-12', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-4', identifier: 'ENG-2', relations: { nodes: [] }, children: { nodes: [] } },
+              { id: 'uuid-5', identifier: 'ENG-99', relations: { nodes: [] }, children: { nodes: [] } },
+            ],
+          },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+    const rowIds = () =>
+      page
+        .locator('tbody tr[data-task-id]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-task-id') ?? ''));
+
+    await expect(page.locator('tr[data-task-id="ENG-10"]')).toBeVisible();
+
+    // Expand parent ENG-10 so sub-issues ENG-11 and ENG-12 are visible
+    await page.locator('button[data-collapse-toggle="ENG-10"]').click();
+    await expect(page.locator('tr[data-task-id="ENG-12"]')).toBeVisible();
+
+    // 1. Click Due header -> ascending (ENG-2 day+5 before ENG-10 day+15; children under ENG-10 sorted ENG-12 day+3 -> ENG-11 day+6; unscheduled ENG-99 last)
+    const dueTh = page.locator('th[data-column-key="due"]');
+    const dueTrigger = page.locator('[data-sort-trigger="due"]');
+    await expect(dueTh).toHaveAttribute('aria-sort', 'none');
+    await dueTrigger.click();
+    await expect(dueTh).toHaveAttribute('aria-sort', 'ascending');
+    expect(await rowIds()).toEqual(['ENG-2', 'ENG-10', 'ENG-12', 'ENG-11', 'ENG-99']);
+
+    // 2. Manual reorder while sorted is guarded with info toast and disabled grip styling
+    await expect(page.locator('[data-reorder-grip="ENG-2"]')).toHaveAttribute('data-disabled', 'true');
+    const row2 = page.locator('tr[data-task-id="ENG-2"]');
+    await row2.focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(page.getByText('Clear active sort to reorder rows manually')).toBeVisible();
+    expect(await rowIds()).toEqual(['ENG-2', 'ENG-10', 'ENG-12', 'ENG-11', 'ENG-99']);
+
+    // 3. Click Due header again -> descending (ENG-10 -> ENG-11 -> ENG-12 -> ENG-2; unscheduled ENG-99 STILL last!)
+    await dueTrigger.click();
+    await expect(dueTh).toHaveAttribute('aria-sort', 'descending');
+    expect(await rowIds()).toEqual(['ENG-10', 'ENG-11', 'ENG-12', 'ENG-2', 'ENG-99']);
+
+    // 4. Reload persists active sort
+    await page.reload();
+    await expect(dueTh).toHaveAttribute('aria-sort', 'descending');
+    await page.locator('button[data-collapse-toggle="ENG-10"]').click();
+    expect(await rowIds()).toEqual(['ENG-10', 'ENG-11', 'ENG-12', 'ENG-2', 'ENG-99']);
+
+    // 5. Click Due header 3rd time -> clears sort back to default order
+    await dueTrigger.click();
+    await expect(dueTh).toHaveAttribute('aria-sort', 'none');
+
+    // 6. Click ID header -> natural numeric sort (ENG-2 before ENG-10)
+    const idTh = page.locator('th[data-column-key="id"]');
+    await page.locator('[data-sort-trigger="id"]').click();
+    await expect(idTh).toHaveAttribute('aria-sort', 'ascending');
+    expect(await rowIds()).toEqual(['ENG-2', 'ENG-10', 'ENG-11', 'ENG-12', 'ENG-99']);
+
+    // 7. Hiding the sorted column (ID) clears active sort
+    await page.getByRole('button', { name: 'Choose columns' }).click();
+    const picker = page.getByRole('group', { name: 'Columns' });
+    await picker.getByRole('checkbox', { name: 'Issue ID' }).uncheck();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-reorder-grip="ENG-2"]')).not.toHaveAttribute('data-disabled', 'true');
+
+    expect(errors).toEqual([]);
+  });
 });

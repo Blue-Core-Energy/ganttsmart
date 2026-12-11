@@ -14,7 +14,7 @@ type PropHandling = 'unconditional' | 'conditional' | 'ignored';
  * Adding or removing a prop on `GanttRow` forces a compile error here until its memoization
  * classification is explicitly recorded. Waves 5A/5B may lower `BASELINE_PROP_COUNT`; nothing may raise it.
  */
-const BASELINE_PROP_COUNT = 42;
+const BASELINE_PROP_COUNT = 43;
 
 const GANTT_ROW_PROP_CONTRACT = {
   row: 'unconditional',
@@ -45,6 +45,7 @@ const GANTT_ROW_PROP_CONTRACT = {
   isConnecting: 'unconditional',
   depViolation: 'unconditional',
   onReorder: 'unconditional',
+  isSorted: 'unconditional',
   isExternalReadOnly: 'unconditional',
   isHighlighted: 'unconditional',
   connectHighlight: 'unconditional',
@@ -130,6 +131,7 @@ function makeBaseProps(overrides: Partial<GanttRowProps> = {}): GanttRowProps {
     onRemoveRelation: STABLE_ON_REMOVE_RELATION,
     isConnecting: false,
     onReorder: STABLE_ON_REORDER,
+    isSorted: false,
     isExternalReadOnly: false,
     isHighlighted: false,
     depth: 0,

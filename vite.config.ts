@@ -24,7 +24,11 @@ export default defineConfig({
           groups: [
             { name: 'react', test: /node_modules\/(?:react-dom|react)\//, priority: 20 },
             { name: 'router', test: /node_modules\/react-router/, priority: 15 },
-            { name: 'lucide', test: /node_modules\/lucide-react\//, priority: 10 },
+            {
+              name: 'panel-shared',
+              test: /(?:node_modules\/lucide-react\/|src\/(?:pages\/NotFound|components\/(?:AnchoredPopover|ModalDialog|SlideOverShell|InfoTooltip|PriorityIcon|StatusIcon|Onboarding|DaysOffDialog|panelHostStore|detailPanelStore|milestonePanelStore|useSlideOverPanel)|utils\/(?:avatar|colors|compact|date|markdown|popoverPosition|scheduleState))\.)/,
+              priority: 10,
+            },
           ],
         },
       },

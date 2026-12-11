@@ -3807,3 +3807,130 @@ describe('GanttChart quantized row density (IT-282)', () => {
     }
   });
 });
+
+describe('GanttChart column header sorting (IT-288)', () => {
+  it('renders separate sort triggers without nested buttons, sets aria-sort, omits hover icon on narrow <90px columns, and pins MILESTONES', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [makeTask()],
+          unscheduledTasks: [],
+          milestones: [baseMilestone],
+          loading: false,
+          error: '',
+          dayWidth: 28,
+          selectedColumns: ['id', 'task', 'assignee', 'status', 'due', 'duration'],
+          sortRules: [{ key: 'due', direction: 'asc' }],
+          filters: makeFilters(),
+          onFiltersChange: vi.fn(),
+          onToggleSort: vi.fn(),
+        }),
+      ),
+    );
+
+    const dueTh = html.match(/<th[^>]*data-column-key="due"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+    expect(dueTh).toContain('aria-sort="ascending"');
+    expect(dueTh).toContain('data-sort-trigger="due"');
+    expect(dueTh).toContain('data-sort-dir="asc"');
+    expect(dueTh).toContain('lucide-arrow-up');
+    expect(dueTh).toContain('data-testid="column-filter-due"');
+    expect(dueTh).not.toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*?<button/);
+
+    const idTh = html.match(/<th[^>]*data-column-key="id"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+    expect(idTh).toContain('aria-sort="none"');
+    expect(idTh).toContain('data-sort-trigger="id"');
+    expect(idTh).toContain('lucide-arrow-up-down');
+
+    // Narrow (<90px) unsorted column (duration at 68px or id at 70px) omits hover ArrowUpDown so label never clips
+    localStorage.setItem('gantt_column_widths', JSON.stringify({ duration: 68 }));
+    try {
+      const narrowHtml = renderToStaticMarkup(
+        createElement(
+          GanttChart,
+          withRows({
+            tasks: [makeTask()],
+            unscheduledTasks: [],
+            milestones: [baseMilestone],
+            loading: false,
+            error: '',
+            dayWidth: 28,
+            selectedColumns: ['id', 'task', 'duration'],
+            sortRules: [],
+            onToggleSort: vi.fn(),
+          }),
+        ),
+      );
+      const durTh = narrowHtml.match(/<th[^>]*data-column-key="duration"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+      expect(durTh).toContain('data-sort-trigger="duration"');
+      expect(durTh).not.toContain('lucide-arrow-up-down');
+    } finally {
+      localStorage.removeItem('gantt_column_widths');
+    }
+
+    // Pinned MILESTONES row stays before task rows even when sorted, and drag grip is disabled
+    expect(html.indexOf('data-milestone-row')).toBeLessThan(html.indexOf('data-row-key="ENG-1"'));
+    expect(html).toContain('data-reorder-grip="ENG-1"');
+    expect(html).toContain('title="Clear active sort to reorder rows manually"');
+    expect(html).toContain('cursor-not-allowed');
+  });
+
+  it('invokes onToggleSort only when clicking the sort button and not sibling header controls', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onToggleSort = vi.fn();
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask()],
+              unscheduledTasks: [],
+              milestones: [baseMilestone],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              filters: makeFilters({ search: 'Task' }),
+              onFiltersChange: vi.fn(),
+              onToggleSort,
+              onExpandAll: vi.fn(),
+              expandableRowCount: 1,
+            }),
+          ),
+        );
+      });
+
+      // Zero nested buttons inside thead
+      expect(host.querySelectorAll('thead button button').length).toBe(0);
+
+      // Sibling controls do NOT trigger onToggleSort
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('button[aria-label="Choose columns"]')?.click();
+        host.querySelector<HTMLButtonElement>('[data-testid="expand-collapse-all"]')?.click();
+        host.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]')?.click();
+        host.querySelector<HTMLButtonElement>('[data-testid="column-filter-due"]')?.click();
+        await Promise.resolve();
+      });
+      expect(onToggleSort).not.toHaveBeenCalled();
+
+      // Clicking sort trigger fires onToggleSort
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-sort-trigger="due"]')?.click();
+        await Promise.resolve();
+      });
+      expect(onToggleSort).toHaveBeenCalledWith('due', false);
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});

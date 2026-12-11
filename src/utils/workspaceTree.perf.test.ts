@@ -165,6 +165,54 @@ describe('workspaceTree and chart-body complexity ratchets', () => {
     expect(elapsedLarge).toBeLessThan(1500);
   });
 
+  it('sorted buildWorkspaceTreeRows (duration asc) scales sub-quadratically from 200 to 2,000 tasks', () => {
+    const small = buildWorkspaceFixture(10, 20);
+    const large = buildWorkspaceFixture(100, 20);
+    const sortRules = [{ key: 'duration' as const, direction: 'asc' as const }];
+
+    buildWorkspaceTreeRows({
+      activeScope: small.activeScope,
+      initiativesById: small.initiativesById,
+      projectsById: small.projectsById,
+      tasksByProjectId: small.tasksByProjectId,
+      expandedRowKeys: small.expandedRowKeys,
+      customOrder: [],
+      filters: EMPTY_FILTERS,
+      sortRules,
+    });
+
+    const t0 = performance.now();
+    buildWorkspaceTreeRows({
+      activeScope: small.activeScope,
+      initiativesById: small.initiativesById,
+      projectsById: small.projectsById,
+      tasksByProjectId: small.tasksByProjectId,
+      expandedRowKeys: small.expandedRowKeys,
+      customOrder: [],
+      filters: EMPTY_FILTERS,
+      sortRules,
+    });
+    const elapsedSmall = performance.now() - t0;
+
+    const t1 = performance.now();
+    const resLarge = buildWorkspaceTreeRows({
+      activeScope: large.activeScope,
+      initiativesById: large.initiativesById,
+      projectsById: large.projectsById,
+      tasksByProjectId: large.tasksByProjectId,
+      expandedRowKeys: large.expandedRowKeys,
+      customOrder: [],
+      filters: EMPTY_FILTERS,
+      sortRules,
+    });
+    const elapsedLarge = performance.now() - t1;
+
+    expect(resLarge.rows.length).toBeGreaterThan(2000);
+    const ratio = elapsedLarge / Math.max(elapsedSmall, 2);
+    expect(ratio).toBeLessThan(30);
+    expect(elapsedLarge).toBeLessThan(1500);
+  });
+
   it('non-memoized GanttChart body helpers (violations, milestones, time cells) scale sub-quadratically 10x', () => {
     const small = buildWorkspaceFixture(10, 20);
     const large = buildWorkspaceFixture(100, 20);

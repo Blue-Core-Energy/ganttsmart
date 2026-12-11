@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Calendar, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, Funnel, Search, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Calendar,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  CircleAlert,
+  Funnel,
+  Search,
+  X,
+} from 'lucide-react';
 import type {
   ActiveScope,
   DayOff,
@@ -57,7 +69,7 @@ import {
   type ColumnKey,
   type ColumnWidths,
 } from '@/utils/scheduleColumns';
-import { computeDepViolations, filterTasks } from '@/utils/tasks';
+import { computeDepViolations, filterTasks, type SortRule } from '@/utils/tasks';
 import { filterExternalTasks } from '@/utils/crossProject';
 import {
   classifyMilestones,
@@ -129,6 +141,10 @@ interface Props {
   selectedColumns?: ColumnKey[];
   /** Callback fired when visible column selection changes */
   onVisibleColumnsChange?: (columns: ColumnKey[]) => void;
+  /** Active sort rules (empty = custom/default order) */
+  sortRules?: readonly SortRule[];
+  /** Callback fired when a column header sort trigger is clicked */
+  onToggleSort?: (key: ColumnKey, additive?: boolean) => void;
   /** Unfiltered scheduled tasks used for milestone classification (falls back to `tasks`) */
   milestoneTasks?: Task[];
   /** Active project's target date, used as fallback for milestones whose assigned issues are all unscheduled */
@@ -280,6 +296,8 @@ export default function GanttChart({
   statusTypeByStatus: propStatusTypeByStatus,
   selectedColumns: propSelectedColumns,
   onVisibleColumnsChange,
+  sortRules,
+  onToggleSort,
   milestoneTasks,
   projectTargetDate,
   classifiedMilestones: classifiedMilestonesProp,
@@ -1813,6 +1831,8 @@ export default function GanttChart({
       );
     });
 
+  const isSorted = Boolean(sortRules && sortRules.length > 0);
+
   const renderUnifiedRow = (row: GanttRowItem) => {
     const barKey = row.kind === 'issue' ? row.id : row.rowKey;
     const rowMilestoneDrag =
@@ -1858,6 +1878,7 @@ export default function GanttChart({
         isConnecting={isConnecting}
         depViolation={row.kind === 'issue' ? depViolations.get(row.id) : undefined}
         onReorder={onReorder}
+        isSorted={isSorted}
         isExternalReadOnly={Boolean(row.isExternal && !allowExternalEdits)}
         isHighlighted={Boolean(highlightedTaskIds?.has(barKey) || highlightedTaskIds?.has(row.rowKey))}
         connectHighlight={connectTarget?.id === barKey ? (connectTarget.isCycle ? 'cycle' : 'valid') : undefined}
@@ -2222,12 +2243,75 @@ export default function GanttChart({
                         ? 'Click a date cell to edit, or filter by date range. Dashed ~ dates fall back to the parent project or child dates.'
                         : null;
 
+                const sortRule = sortRules?.find((r) => r.key === key);
+                const colLabel = key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label;
+                const canShowUnsortedHint = effectiveColWidths[key] >= 90;
+                const sortAriaLabel = sortRule
+                  ? sortRule.direction === 'asc'
+                    ? `Sort by ${colLabel}, currently ascending`
+                    : `Sort by ${colLabel}, currently descending`
+                  : `Sort by ${colLabel}`;
+
+                const sortTriggerClass = `${
+                  key === 'task' ? 'shrink-0' : 'flex-1 min-w-0'
+                } flex items-center gap-1 h-7 -ml-1 px-1 rounded text-left uppercase tracking-[0.07em] font-bold text-[11px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  sortRule ? 'text-accent-text' : 'hover:text-text-primary'
+                }`;
+
+                const renderSortButton = (
+                  tipProps?: Partial<{
+                    ref: (el: HTMLElement | null) => void;
+                    'aria-describedby': string;
+                    onMouseEnter: () => void;
+                    onMouseLeave: () => void;
+                    onFocus: () => void;
+                    onBlur: () => void;
+                    onMouseDown: () => void;
+                  }>,
+                ) => (
+                  <button
+                    {...tipProps}
+                    type="button"
+                    data-sort-trigger={key}
+                    data-sort-dir={sortRule?.direction}
+                    aria-label={sortAriaLabel}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleSort?.(key, e.shiftKey);
+                    }}
+                    className={sortTriggerClass}
+                  >
+                    <span className={key === 'task' ? 'shrink-0' : 'truncate'}>{colLabel}</span>
+                    {sortRule ? (
+                      sortRule.direction === 'asc' ? (
+                        <ArrowUp size={11} strokeWidth={1.5} className="shrink-0 text-accent-text" aria-hidden="true" />
+                      ) : (
+                        <ArrowDown
+                          size={11}
+                          strokeWidth={1.5}
+                          className="shrink-0 text-accent-text"
+                          aria-hidden="true"
+                        />
+                      )
+                    ) : canShowUnsortedHint ? (
+                      <ArrowUpDown
+                        size={11}
+                        strokeWidth={1.5}
+                        data-export-hide
+                        className="shrink-0 text-text-muted/70 opacity-0 group-hover/th:opacity-100 transition-opacity print:hidden"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </button>
+                );
+
                 return (
                   <th
                     key={key}
                     data-column-key={key}
                     data-frozen={isSticky ? 'true' : undefined}
                     data-filter-active={isFilterActive ? 'true' : undefined}
+                    aria-sort={sortRule ? (sortRule.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                     className={`${thBase} group/th overflow-hidden ${key === 'task' ? 'px-3.5' : 'px-3'} ${
                       isSticky ? 'sticky top-0 z-[10]' : 'sticky top-0 z-[9]'
                     } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
@@ -2239,19 +2323,13 @@ export default function GanttChart({
                     }}
                     onContextMenu={togglePickerFromContextMenu}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0 w-full">
+                    <div className="flex items-center gap-1 min-w-0 w-full">
                       {headerTooltip ? (
                         <InfoTooltip content={headerTooltip} align="start">
-                          {(tipProps) => (
-                            <span {...tipProps} className={`${key === 'task' ? 'shrink-0' : 'truncate'} cursor-help`}>
-                              {key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label}
-                            </span>
-                          )}
+                          {(tipProps) => renderSortButton(tipProps)}
                         </InfoTooltip>
                       ) : (
-                        <span className={key === 'task' ? 'shrink-0' : 'truncate'}>
-                          {key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label}
-                        </span>
+                        renderSortButton()
                       )}
                       {/* Keyboard-reachable way to the same picker */}
                       {i === 0 && (

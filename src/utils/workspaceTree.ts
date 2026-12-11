@@ -1,4 +1,13 @@
-import type { ActiveScope, Filters, GanttRowItem, InitiativeNode, ProjectNode, ProjectSummary, Task } from '@/types';
+import type {
+  ActiveScope,
+  DayOff,
+  Filters,
+  GanttRowItem,
+  InitiativeNode,
+  ProjectNode,
+  ProjectSummary,
+  Task,
+} from '@/types';
 import { compact } from './compact';
 import { filterExternalTasks, mergeTasksWithExternalOrder } from './crossProject';
 import { buildInitiativeHierarchy } from './initiativeTree';
@@ -9,6 +18,8 @@ import {
   hasActiveRowFilters,
   isTaskDone,
   matchesFilters,
+  sortItemsByRules,
+  type SortRule,
 } from './tasks';
 
 const ROW_SEARCH_FIELDS = ['id', 'title', 'assignee', 'status', 'projectName'] as const;
@@ -591,6 +602,8 @@ export function buildWorkspaceTreeRows({
   customOrder,
   filters,
   showExternal = true,
+  sortRules,
+  daysOff,
 }: {
   activeScope: ActiveScope;
   initiativesById: ReadonlyMap<string, InitiativeNode>;
@@ -601,7 +614,10 @@ export function buildWorkspaceTreeRows({
   customOrder: string[];
   filters: Filters;
   showExternal?: boolean;
+  sortRules?: readonly SortRule[] | undefined;
+  daysOff?: readonly DayOff[] | undefined;
 }): WorkspaceTreeResult {
+  const hasSort = Boolean(sortRules && sortRules.length > 0);
   const hiddenInto = new Map<string, string>();
   const memberProjectIds = getMemberProjectIds(activeScope, initiativesById, projectsById);
   const unloadedProjectIds: string[] = [];
@@ -658,7 +674,8 @@ export function buildWorkspaceTreeRows({
       loaded.unscheduledTasks.length > 0 ? [...loaded.tasks, ...loaded.unscheduledTasks] : loaded.tasks;
     const ordered = applyCustomOrder(combinedLocal, customOrder);
     const filtered = filterTasks(ordered, filters);
-    const hierarchy = buildTaskHierarchy(filtered);
+    const prepared = hasSort && sortRules ? sortItemsByRules(filtered, sortRules, undefined, daysOff) : filtered;
+    const hierarchy = buildTaskHierarchy(prepared);
 
     const rows: GanttRowItem[] = [];
     const collapsedParents = new Set<string>();
@@ -691,7 +708,10 @@ export function buildWorkspaceTreeRows({
         ? [...loaded.externalTasks, ...loaded.externalUnscheduledTasks]
         : loaded.externalTasks;
     const visibleExt = filterExternalTasks(combinedExternal, filtered, filters, showExternal);
-    const orderedExt = mergeTasksWithExternalOrder([], visibleExt, customOrder);
+    const orderedExt =
+      hasSort && sortRules
+        ? sortItemsByRules(visibleExt, sortRules, undefined, daysOff)
+        : mergeTasksWithExternalOrder([], visibleExt, customOrder);
     for (const ext of orderedExt) {
       rows.push(taskToRow(ext, ext.id, 0, 0, false, Boolean(ext.isUnscheduledExternal || ext.isUnscheduled)));
     }
@@ -734,7 +754,11 @@ export function buildWorkspaceTreeRows({
 
   const rows: GanttRowItem[] = [];
 
-  const emitProjectSubtree = (proj: ProjectNode, parentRowKey: string, depth: number): { matched: boolean } => {
+  const emitProjectSubtree = (
+    proj: ProjectNode,
+    parentRowKey: string,
+    depth: number,
+  ): { matched: boolean; emittedRows: GanttRowItem[] } => {
     const rowKey = parentRowKey ? `${parentRowKey}/proj:${proj.id}` : `proj:${proj.id}`;
     const loaded = tasksByProjectId.get(proj.id);
     const isLoadingChildren = loadingProjectIds?.has(proj.id) ?? false;
@@ -748,7 +772,9 @@ export function buildWorkspaceTreeRows({
         loaded.unscheduledTasks.length > 0 ? [...loaded.tasks, ...loaded.unscheduledTasks] : loaded.tasks;
       const ordered = applyCustomOrder(combinedLocal, customOrder);
       const filteredIssues = filterTasks(ordered, filters);
-      const hierarchy = buildTaskHierarchy(filteredIssues);
+      const preparedIssues =
+        hasSort && sortRules ? sortItemsByRules(filteredIssues, sortRules, undefined, daysOff) : filteredIssues;
+      const hierarchy = buildTaskHierarchy(preparedIssues);
       const collapsedIssues = new Set<string>();
       for (const t of hierarchy.tasks) {
         const childCount = (hierarchy.childIdsById.get(t.id) ?? []).length;
@@ -789,7 +815,7 @@ export function buildWorkspaceTreeRows({
     const projectMatches = matchesFilters(baseRow, filters, { searchFields: ROW_SEARCH_FIELDS });
     const hasMatchingIssues = issueRows.length > 0;
     if (filtersActive && !projectMatches && !hasMatchingIssues) {
-      return { matched: false };
+      return { matched: false, emittedRows: [] };
     }
 
     const effectiveExpanded = filtersActive
@@ -798,19 +824,56 @@ export function buildWorkspaceTreeRows({
     const isAutoExpanded = filtersActive && hasMatchingIssues;
     const row: GanttRowItem = { ...baseRow, isExpanded: effectiveExpanded, isAutoExpanded };
 
-    rows.push(row);
+    const emittedRows: GanttRowItem[] = [row];
     if (effectiveExpanded) {
       for (const [taskId, standIn] of issueHiddenInto) {
         if (!hiddenInto.has(taskId)) hiddenInto.set(taskId, standIn);
       }
-      for (const ir of issueRows) rows.push(ir);
+      emittedRows.push(...issueRows);
     } else if (loaded && !row.isUnscheduled) {
       for (const t of loaded.tasks) {
         if (!hiddenInto.has(t.id)) hiddenInto.set(t.id, rowKey);
       }
     }
 
-    return { matched: true };
+    return { matched: true, emittedRows };
+  };
+
+  type TreeChildEntry =
+    | { kind: 'initiative'; uuid: string; init: InitiativeNode }
+    | { kind: 'project'; uuid: string; proj: ProjectNode };
+
+  const emitOrderedSubtrees = (
+    entries: TreeChildEntry[],
+    emitOne: (entry: TreeChildEntry) => { matched: boolean; emittedRows: GanttRowItem[] },
+  ): GanttRowItem[] => {
+    const customOrdered = applyCustomOrder(entries, customOrder);
+    if (!hasSort || !sortRules || customOrdered.length <= 1) {
+      const out: GanttRowItem[] = [];
+      for (const entry of customOrdered) {
+        const res = emitOne(entry);
+        if (res.matched) out.push(...res.emittedRows);
+      }
+      return out;
+    }
+    const groups: Array<{ head: GanttRowItem; emittedRows: GanttRowItem[] }> = [];
+    const heads: GanttRowItem[] = [];
+    const byHeadKey = new Map<string, GanttRowItem[]>();
+    for (const entry of customOrdered) {
+      const res = emitOne(entry);
+      const head = res.emittedRows[0];
+      if (!res.matched || !head) continue;
+      groups.push({ head, emittedRows: res.emittedRows });
+      heads.push(head);
+      byHeadKey.set(head.rowKey, res.emittedRows);
+    }
+    if (groups.length <= 1) return groups[0]?.emittedRows ?? [];
+    const out: GanttRowItem[] = [];
+    for (const sortedHead of sortItemsByRules(heads, sortRules, undefined, daysOff)) {
+      const subtree = byHeadKey.get(sortedHead.rowKey);
+      if (subtree) out.push(...subtree);
+    }
+    return out;
   };
 
   const emitInitiativeSubtree = (
@@ -849,36 +912,16 @@ export function buildWorkspaceTreeRows({
       return { matched: true, emittedRows: [baseRow] };
     }
 
-    // Order mixed children using customOrder
-    type ChildEntry =
-      | { kind: 'initiative'; uuid: string; init: InitiativeNode }
-      | { kind: 'project'; uuid: string; proj: ProjectNode };
-
-    const mixedChildren: ChildEntry[] = [
+    const mixedChildren: TreeChildEntry[] = [
       ...childInits.map((c) => ({ kind: 'initiative' as const, uuid: c.id, init: c })),
       ...childProjs.map((p) => ({ kind: 'project' as const, uuid: p.id, proj: p })),
     ];
-    const orderedChildren = applyCustomOrder(mixedChildren, customOrder);
-
-    const childRows: GanttRowItem[] = [];
-    let anyChildMatched = false;
-
-    for (const child of orderedChildren) {
-      if (child.kind === 'initiative') {
-        const res = emitInitiativeSubtree(child.init, rowKey, depth + 1, nextVisited);
-        if (res.matched) {
-          anyChildMatched = true;
-          childRows.push(...res.emittedRows);
-        }
-      } else {
-        const beforeLen = rows.length;
-        const res = emitProjectSubtree(child.proj, rowKey, depth + 1);
-        if (res.matched) {
-          anyChildMatched = true;
-          childRows.push(...rows.splice(beforeLen));
-        }
-      }
-    }
+    const childRows = emitOrderedSubtrees(mixedChildren, (child) =>
+      child.kind === 'initiative'
+        ? emitInitiativeSubtree(child.init, rowKey, depth + 1, nextVisited)
+        : emitProjectSubtree(child.proj, rowKey, depth + 1),
+    );
+    const anyChildMatched = childRows.length > 0;
 
     if (filtersActive && !selfMatches && !anyChildMatched) {
       return { matched: false, emittedRows: [] };
@@ -906,11 +949,7 @@ export function buildWorkspaceTreeRows({
     };
   };
 
-  type RootEntry =
-    | { kind: 'initiative'; uuid: string; init: InitiativeNode }
-    | { kind: 'project'; uuid: string; proj: ProjectNode };
-
-  const rootChildren: RootEntry[] =
+  const rootChildren: TreeChildEntry[] =
     activeScope.kind === 'workspace'
       ? [
           ...topLevelInits.map((c) => ({ kind: 'initiative' as const, uuid: c.id, init: c })),
@@ -931,19 +970,14 @@ export function buildWorkspaceTreeRows({
             })),
           ];
 
-  const orderedRoots = applyCustomOrder(rootChildren, customOrder);
   const visitedRoots = new Set<string>(activeScope.kind === 'initiative' ? [activeScope.id] : []);
-
-  for (const entry of orderedRoots) {
-    if (entry.kind === 'initiative') {
-      const res = emitInitiativeSubtree(entry.init, '', 0, visitedRoots);
-      if (res.matched) {
-        rows.push(...res.emittedRows);
-      }
-    } else {
-      emitProjectSubtree(entry.proj, '', 0);
-    }
-  }
+  rows.push(
+    ...emitOrderedSubtrees(rootChildren, (entry) =>
+      entry.kind === 'initiative'
+        ? emitInitiativeSubtree(entry.init, '', 0, visitedRoots)
+        : emitProjectSubtree(entry.proj, '', 0),
+    ),
+  );
 
   // In multi-parent hierarchies (e.g. a shared project under a collapsed initiative and an expanded one),
   // any issue that is actually visible in `rows` must never be rerouted to a collapsed sibling anchor.

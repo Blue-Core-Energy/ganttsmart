@@ -8,7 +8,7 @@ import {
   snapToWorkday,
   type WorkCalendar,
 } from './date';
-import { isTaskDone } from './tasks';
+import { isTaskDone } from './scheduleState';
 
 /** Matches the server's limits (server/src/routes/daysOff.ts). */
 const MAX_DAY_OFF_LABEL_LENGTH = 200;
