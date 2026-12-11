@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { mockInitiativeWorkspace, trackErrors } from './helpers/index.js';
 
 test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', () => {
@@ -338,6 +338,82 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await panel.getByRole('button', { name: 'Open Initiative' }).click();
     await expect(page).toHaveURL(/initiative=init-ops/);
     await expect(page.locator('tr[data-row-key="proj:proj-ops-mvp"]')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('shows Concept B loading state without "No items to display" flash while directory/scope fetches are pending (IT-292)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await mockInitiativeWorkspace(page);
+
+    await page.addInitScript(() => {
+      const w = window as Window & { __emptyStateFlashed?: boolean };
+      w.__emptyStateFlashed = false;
+      const observer = new MutationObserver(() => {
+        const text = document.body.innerText;
+        if (text.includes('No items to display') || text.includes('No tasks to display')) {
+          w.__emptyStateFlashed = true;
+        }
+      });
+      document.addEventListener('DOMContentLoaded', () => {
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+    });
+
+    for (const entry of [
+      { url: '/app?scope=workspace', expectedRow: 'tr[data-row-key="init:init-root"]' },
+      { url: '/app?initiative=init-root', expectedRow: 'tr[data-row-key="proj:proj-core"]' },
+      { url: '/app?project=proj-core', expectedRow: 'tr[data-task-id="CORE-1"]' },
+      { url: '/app?scope=none', expectedRow: null },
+    ]) {
+      let releaseDirectory!: () => void;
+      const directoryGate = new Promise<void>((resolve) => {
+        releaseDirectory = resolve;
+      });
+      let directoryHeld = false;
+
+      const gateHandler = async (route: Route) => {
+        const payload = route.request().postDataJSON() as { query?: string } | null;
+        if (payload?.query?.includes('InitiativesDirectory') && !directoryHeld) {
+          directoryHeld = true;
+          await directoryGate;
+        }
+        await route.fallback();
+      };
+
+      await page.route('**/api/linear/graphql', gateHandler);
+
+      await page.goto(entry.url);
+
+      // Concept B: 2px header progress bar + centered Linear status region appear immediately
+      await expect(page.getByTestId('header-loading-bar')).toBeVisible();
+      const statusRegion = page.locator('main [role="status"]');
+      await expect(statusRegion).toBeVisible();
+      await expect(statusRegion).toContainText('Fetching schedule from Linear…');
+      await expect(statusRegion).toContainText('Syncing projects, milestones, and dependencies');
+      await expect(page.getByText('No items to display')).toHaveCount(0);
+      await expect(page.getByText('No tasks to display')).toHaveCount(0);
+
+      // Release directory fetch -> loading clears cleanly
+      releaseDirectory();
+      await expect(page.getByTestId('header-loading-bar')).toHaveCount(0);
+      await expect(statusRegion).toHaveCount(0);
+
+      if (entry.expectedRow) {
+        await expect(page.locator(entry.expectedRow)).toBeVisible();
+        const flashed = await page.evaluate(
+          () => (window as Window & { __emptyStateFlashed?: boolean }).__emptyStateFlashed,
+        );
+        expect(flashed).toBe(false);
+      } else {
+        // ?scope=none has no standalone projects in mockInitiativeWorkspace -> settles to empty state only AFTER fetch
+        await expect(page.getByText('No items to display')).toBeVisible();
+      }
+
+      await page.unroute('**/api/linear/graphql', gateHandler);
+    }
 
     expect(errors).toEqual([]);
   });

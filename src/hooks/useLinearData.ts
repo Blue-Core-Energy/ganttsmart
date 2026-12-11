@@ -315,7 +315,9 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
   const [workflowStatesByTeam, setWorkflowStatesByTeam] = useState<Record<string, WorkflowState[]>>({});
   const workflowStatesByTeamRef = useLatestRef(workflowStatesByTeam);
   const workflowStates = useMemo(() => Object.values(workflowStatesByTeam).flat(), [workflowStatesByTeam]);
-  const [loading, setLoading] = useState(false);
+  const [spinnerLoading, setSpinnerLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const loading = spinnerLoading || initialLoading;
   const [error, setError] = useState('');
   const [lastSynced, setLastSynced] = useState('');
   const [dayWidth, setDayWidthState] = useState<number>(() => loadDayWidthForScope('project'));
@@ -1081,7 +1083,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
 
       if (options.showSpinner) {
         spinnerCountRef.current++;
-        setLoading(true);
+        setSpinnerLoading(true);
         setError('');
       }
 
@@ -1267,7 +1269,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         clearLoadingFlag();
         if (options.showSpinner) {
           spinnerCountRef.current = Math.max(0, spinnerCountRef.current - 1);
-          if (spinnerCountRef.current === 0) setLoading(false);
+          if (spinnerCountRef.current === 0) setSpinnerLoading(false);
         }
       }
     },
@@ -1536,7 +1538,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       return;
     }
     spinnerCountRef.current++;
-    setLoading(true);
+    setSpinnerLoading(true);
     setError('');
     loadedMilestoneProjectIdsRef.current.clear();
     void loadDirectory()
@@ -1562,7 +1564,7 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
       })
       .finally(() => {
         spinnerCountRef.current = Math.max(0, spinnerCountRef.current - 1);
-        if (spinnerCountRef.current === 0) setLoading(false);
+        if (spinnerCountRef.current === 0) setSpinnerLoading(false);
       });
   }, [
     loadScopeLinks,
@@ -3533,6 +3535,8 @@ export function useLinearData(onAuthError?: () => void, requestedScopeOrProjectI
         await applyInitialScopeFromDirectory(loadedInits, loadedProjs, true);
       } catch (e) {
         setError((e as Error).message);
+      } finally {
+        setInitialLoading(false);
       }
     })();
   }, [loadDirectory, applyInitialScopeFromDirectory]);

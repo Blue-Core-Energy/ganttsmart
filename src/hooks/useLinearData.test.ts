@@ -4256,3 +4256,368 @@ describe('IT-196 useLinearData hardening', () => {
     expect(toastMocks.toast).not.toHaveBeenCalled();
   });
 });
+
+describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {
+  beforeEach(() => {
+    setupDom();
+    toastMocks.clear();
+    vi.clearAllMocks();
+
+    mockLinear.fetchInitiatives.mockReset();
+    mockLinear.fetchProjectDirectory.mockReset();
+    mockLinear.fetchProjectMilestonesBatch.mockReset();
+    mockLinear.fetchIssues.mockReset();
+
+    mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
+    mockLinear.fetchProjectStatuses.mockResolvedValue([]);
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
+    mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
+    mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
+    mockLinear.fetchAssignableUsers.mockResolvedValue([]);
+  });
+
+  afterEach(async () => {
+    await cleanupHooks();
+    teardownDom();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { label: 'workspace', requested: { kind: 'workspace' as const, value: '' } },
+    { label: 'initiative', requested: { kind: 'initiative' as const, value: 'init-1' } },
+    { label: 'none', requested: { kind: 'none' as const, value: '' } },
+    { label: 'project', requested: { kind: 'project' as const, value: 'proj-1' } },
+  ])('keeps loading=true from first paint until directory and initial $label scope settle', async ({ requested }) => {
+    let resolveInits!: (v: unknown) => void;
+    let resolveDir!: (v: unknown) => void;
+    let resolveMilestones!: (v: Map<string, unknown>) => void;
+    let resolveIssues!: (v: unknown) => void;
+
+    mockLinear.fetchInitiatives.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInits = resolve;
+        }),
+    );
+    mockLinear.fetchProjectDirectory.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDir = resolve;
+        }),
+    );
+    if (requested.kind === 'project') {
+      mockLinear.fetchIssues.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveIssues = resolve;
+          }),
+      );
+    } else {
+      mockLinear.fetchProjectMilestonesBatch.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMilestones = resolve;
+          }),
+      );
+    }
+
+    const renderLoadingSnapshots: boolean[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let latest!: ReturnType<typeof useLinearData>;
+    function Harness() {
+      const state = useLinearData(undefined, requested);
+      latest = state;
+      renderLoadingSnapshots.push(state.loading);
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        root.render(createElement(Harness));
+        await Promise.resolve();
+      });
+
+      // First paint and pending directory load must expose loading=true immediately
+      expect(renderLoadingSnapshots[0]).toBe(true);
+      expect(latest.loading).toBe(true);
+
+      await act(async () => {
+        resolveInits([
+          {
+            id: 'init-1',
+            slugId: 'I-1',
+            name: 'Init 1',
+            description: '',
+            content: '',
+            url: '',
+            status: 'Active',
+            statusType: 'started',
+            health: null,
+            priorityVal: 1,
+            priority: 'Urgent',
+            ownerName: 'Alice',
+            ownerId: 'u-1',
+            startDate: null,
+            targetDate: '2027-01-01',
+            targetDateResolution: null,
+            parentInitiativeId: null,
+          },
+        ]);
+        resolveDir([
+          {
+            id: 'proj-1',
+            name: 'Project Alpha',
+            description: '',
+            url: '',
+            startDate: '2026-03-01',
+            startDateResolution: null,
+            targetDate: '2026-06-30',
+            targetDateResolution: null,
+            status: 'Planned',
+            statusId: 'ps-1',
+            statusType: 'unstarted',
+            priorityVal: 0,
+            priority: 'None',
+            leadName: 'Bob',
+            leadId: 'u-2',
+            initiativeIds: requested.kind === 'initiative' ? ['init-1'] : [],
+            milestones: [],
+          },
+        ]);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      // Directory resolved, but initial scope request (issues for project, milestones batch for non-project) is still pending
+      expect(latest.loading).toBe(true);
+
+      if (requested.kind === 'project') {
+        await act(async () => {
+          resolveIssues({
+            tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', projectId: 'proj-1' })],
+            unscheduledTasks: [],
+            externalTasks: [],
+            externalUnscheduledTasks: [],
+            projectName: 'Project Alpha',
+            milestones: [],
+          });
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      } else {
+        await act(async () => {
+          resolveMilestones(new Map());
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      }
+
+      expect(latest.loading).toBe(false);
+
+      // Background silentRefresh via visibilitychange must keep loading=false
+      let resolveRefreshDir!: (v: unknown) => void;
+      let resolveRefreshIssues!: (v: unknown) => void;
+      if (requested.kind === 'project') {
+        mockLinear.fetchIssues.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRefreshIssues = resolve;
+            }),
+        );
+      } else {
+        mockLinear.fetchInitiatives.mockResolvedValue([]);
+        mockLinear.fetchProjectDirectory.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRefreshDir = resolve;
+            }),
+        );
+      }
+
+      await act(async () => {
+        visibilityListener?.();
+        await Promise.resolve();
+      });
+      expect(latest.loading).toBe(false);
+
+      await act(async () => {
+        if (requested.kind === 'project') {
+          resolveRefreshIssues({
+            tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', projectId: 'proj-1' })],
+            unscheduledTasks: [],
+            externalTasks: [],
+            externalUnscheduledTasks: [],
+            projectName: 'Project Alpha',
+            milestones: [],
+          });
+        } else {
+          resolveRefreshDir([]);
+        }
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(latest.loading).toBe(false);
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it('clears initialLoading cleanly on empty workspace and on initial auth/directory failure without infinite loading', async () => {
+    // 1. Empty workspace (0 initiatives, 0 projects)
+    mockLinear.fetchInitiatives.mockResolvedValueOnce([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValueOnce([]);
+    mockLinear.fetchProjectStatuses.mockResolvedValueOnce([]);
+    mockLinear.fetchProjects.mockResolvedValueOnce([]);
+
+    const { result: emptyResult } = await renderHook(() => useLinearData(undefined, { kind: 'workspace', value: '' }));
+    expect(emptyResult.current.loading).toBe(false);
+    expect(emptyResult.current.error).toBe('');
+    expect(emptyResult.current.rows).toEqual([]);
+
+    // 2. LinearAuthExpired on initial loadDirectory clears loading and calls onAuthError
+    const onAuthError = vi.fn();
+    mockLinear.fetchInitiatives.mockRejectedValueOnce(new LinearAuthExpired('Token expired'));
+    mockLinear.fetchProjectDirectory.mockResolvedValueOnce([]);
+    mockLinear.fetchProjectStatuses.mockResolvedValueOnce([]);
+
+    const { result: authResult } = await renderHook(() => useLinearData(onAuthError, { kind: 'workspace', value: '' }));
+    expect(authResult.current.loading).toBe(false);
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+
+    // 3. Generic directory error clears loading and exposes error
+    mockLinear.fetchInitiatives.mockResolvedValueOnce([]);
+    mockLinear.fetchProjectDirectory.mockRejectedValueOnce(new Error('Network down'));
+    mockLinear.fetchProjects.mockRejectedValueOnce(new Error('Network down'));
+    mockLinear.fetchProjectStatuses.mockResolvedValueOnce([]);
+
+    const { result: errResult } = await renderHook(() => useLinearData(undefined, { kind: 'workspace', value: '' }));
+    expect(errResult.current.loading).toBe(false);
+    expect(errResult.current.error).toContain('Network down');
+  });
+
+  it('keeps loading=false during 30s interval silentRefresh while showing loading=true on uncached project switch', async () => {
+    vi.useFakeTimers();
+    try {
+      mockLinear.fetchInitiatives.mockResolvedValue([]);
+      mockLinear.fetchProjectDirectory.mockResolvedValue([
+        {
+          id: 'proj-1',
+          name: 'Project Alpha',
+          description: '',
+          url: '',
+          startDate: '2026-03-01',
+          startDateResolution: null,
+          targetDate: '2026-06-30',
+          targetDateResolution: null,
+          status: 'Planned',
+          statusId: 'ps-1',
+          statusType: 'unstarted',
+          priorityVal: 0,
+          priority: 'None',
+          leadName: 'Bob',
+          leadId: 'u-2',
+          initiativeIds: [],
+          milestones: [],
+        },
+        {
+          id: 'proj-2',
+          name: 'Project Beta',
+          description: '',
+          url: '',
+          startDate: '2026-03-01',
+          startDateResolution: null,
+          targetDate: '2026-06-30',
+          targetDateResolution: null,
+          status: 'Planned',
+          statusId: 'ps-1',
+          statusType: 'unstarted',
+          priorityVal: 0,
+          priority: 'None',
+          leadName: 'Bob',
+          leadId: 'u-2',
+          initiativeIds: [],
+          milestones: [],
+        },
+      ]);
+      mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
+      mockLinear.fetchIssues.mockResolvedValue({
+        tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', projectId: 'proj-1' })],
+        unscheduledTasks: [],
+        externalTasks: [],
+        externalUnscheduledTasks: [],
+        projectName: 'Project Alpha',
+        milestones: [],
+      });
+
+      const { result } = await renderHook(() => useLinearData(undefined, { kind: 'project', value: 'proj-1' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.loading).toBe(false);
+
+      // 30s poll fires silentRefresh -> loading stays false while fetch is in flight
+      let resolvePoll!: (v: unknown) => void;
+      mockLinear.fetchIssues.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePoll = resolve;
+          }),
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(mockLinear.fetchIssues).toHaveBeenCalledTimes(2);
+      expect(result.current.loading).toBe(false);
+
+      await act(async () => {
+        resolvePoll({
+          tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1', projectId: 'proj-1' })],
+          unscheduledTasks: [],
+          externalTasks: [],
+          externalUnscheduledTasks: [],
+          projectName: 'Project Alpha',
+          milestones: [],
+        });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.loading).toBe(false);
+
+      // Uncached project switch sets loading=true until fetch resolves
+      let resolveProj2!: (v: unknown) => void;
+      mockLinear.fetchIssues.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveProj2 = resolve;
+          }),
+      );
+      act(() => {
+        result.current.selectScope({ kind: 'project', id: 'proj-2' });
+      });
+      expect(result.current.loading).toBe(true);
+
+      await act(async () => {
+        resolveProj2({
+          tasks: [],
+          unscheduledTasks: [],
+          externalTasks: [],
+          externalUnscheduledTasks: [],
+          projectName: 'Project Beta',
+          milestones: [],
+        });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.loading).toBe(false);
+
+      // Switching back to cached proj-1 renders immediately with loading=false
+      act(() => {
+        result.current.selectScope({ kind: 'project', id: 'proj-1' });
+      });
+      expect(result.current.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

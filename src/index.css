@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+@source not '../docs';
+@source not '../ux';
+@source not '../DESIGN.md';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -93,14 +96,8 @@
     --color-cross-project: #8b5cf6;
     --color-day-off-company: #f472b6;
     --color-day-off-person: #14b8a6;
-    --color-state-done: #3f7856;
-    --color-state-done-hover: #15803d;
-    --color-state-done-hover-dark: #14532d;
-    --color-state-overdue: #dc2626;
     --color-state-overdue-dark: #b91c1c;
     --color-state-in-progress: #3062e0;
-    --color-state-late-start: #a14608;
-    --color-state-late-start-dark: #7c2d12;
     --color-state-not-started: #686873;
   }
 }
@@ -116,7 +113,6 @@ html.light {
   --color-text-primary: #1b1d22;
   --color-text-secondary: #4b505c;
   --color-text-muted: #555b66;
-  --color-accent: #5e6ad2;
   --color-accent-light: #4e5bc4;
   --color-accent-text: #4653c0;
   --color-none: #555b66;
@@ -286,10 +282,6 @@ body {
     0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
-html.light .gantt-bar::before {
-  background: rgba(255, 255, 255, 0.05);
-}
-
 /* Focus-visible for keyboard accessibility */
 tr:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -330,6 +322,36 @@ tr:focus-visible {
   }
 }
 
+/* Indeterminate header loading bar (Concept B) */
+@keyframes header-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(270%);
+    opacity: 0.7;
+  }
+}
+
+@keyframes header-progress-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.header-progress-bar {
+  width: 38%;
+  animation: header-progress-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* Reduced motion — replace lateral/transform motion while preserving opacity and state feedback */
 @media (prefers-reduced-motion: reduce) {
   @keyframes slide-in {
@@ -339,6 +361,18 @@ tr:focus-visible {
     to {
       opacity: 1;
     }
+  }
+
+  .gantt-loading-spinner {
+    animation: none;
+    border-color: var(--color-accent);
+    opacity: 0.7;
+  }
+
+  .header-progress-bar {
+    width: 100%;
+    transform: none;
+    animation: header-progress-pulse 1.8s ease-in-out infinite;
   }
 
   .transition-transform {
@@ -351,51 +385,24 @@ tr:focus-visible {
 }
 
 /* Opaque backgrounds for frozen schedule table cells to prevent timeline bars/arrows bleeding through */
+.group {
+  --sticky-base: var(--color-bg-primary);
+}
+.group[data-row-kind='initiative'] {
+  --sticky-base: color-mix(in srgb, var(--color-bg-header) 60%, var(--color-bg-primary));
+}
+.group[data-row-kind='project'],
+.group[data-external-task] {
+  --sticky-base: color-mix(in srgb, var(--color-bg-header) 35%, var(--color-bg-primary));
+}
 .gantt-sticky-cell {
-  background-color: var(--color-bg-primary);
+  background-color: var(--sticky-base, var(--color-bg-primary));
 }
 .group:hover .gantt-sticky-cell {
-  background-color: color-mix(in srgb, var(--color-accent) 3%, var(--color-bg-primary));
+  background-color: color-mix(in srgb, var(--color-accent) 3%, var(--sticky-base));
 }
 .group:focus-within .gantt-sticky-cell {
-  background-color: color-mix(in srgb, var(--color-accent) 4%, var(--color-bg-primary));
-}
-.group[data-row-kind='initiative'] .gantt-sticky-cell {
-  background-color: color-mix(in srgb, var(--color-bg-header) 60%, var(--color-bg-primary));
-}
-.group[data-row-kind='initiative']:hover .gantt-sticky-cell {
-  background-color: color-mix(
-    in srgb,
-    var(--color-accent) 3%,
-    color-mix(in srgb, var(--color-bg-header) 60%, var(--color-bg-primary))
-  );
-}
-.group[data-row-kind='initiative']:focus-within .gantt-sticky-cell {
-  background-color: color-mix(
-    in srgb,
-    var(--color-accent) 4%,
-    color-mix(in srgb, var(--color-bg-header) 60%, var(--color-bg-primary))
-  );
-}
-.group[data-row-kind='project'] .gantt-sticky-cell,
-.group[data-external-task] .gantt-sticky-cell {
-  background-color: color-mix(in srgb, var(--color-bg-header) 35%, var(--color-bg-primary));
-}
-.group[data-row-kind='project']:hover .gantt-sticky-cell,
-.group[data-external-task]:hover .gantt-sticky-cell {
-  background-color: color-mix(
-    in srgb,
-    var(--color-accent) 3%,
-    color-mix(in srgb, var(--color-bg-header) 35%, var(--color-bg-primary))
-  );
-}
-.group[data-row-kind='project']:focus-within .gantt-sticky-cell,
-.group[data-external-task]:focus-within .gantt-sticky-cell {
-  background-color: color-mix(
-    in srgb,
-    var(--color-accent) 4%,
-    color-mix(in srgb, var(--color-bg-header) 35%, var(--color-bg-primary))
-  );
+  background-color: color-mix(in srgb, var(--color-accent) 4%, var(--sticky-base));
 }
 .group[data-highlighted='true'] .gantt-sticky-cell {
   background-color: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg-primary));

@@ -3451,3 +3451,34 @@ describe('GanttChart initial scroll to today and scope reset (IT-275)', () => {
     expect(html).toContain('No items to display');
   });
 });
+
+describe('GanttChart loading view (IT-292 Concept B)', () => {
+  it('renders Concept B minimal status screen with 32px 2px ring spinner and avoids empty-state copy while loading=true', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        GanttChart,
+        withRows({
+          tasks: [],
+          unscheduledTasks: [],
+          milestones: [],
+          loading: true,
+          error: '',
+          dayWidth: 28,
+          activeScope: { kind: 'workspace', id: '' },
+        }),
+      ),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('w-8 h-8');
+    expect(html).toContain('border-2');
+    expect(html).toContain('border-t-accent');
+    expect(html).toContain('gantt-loading-spinner');
+    expect(html).toContain('Fetching schedule from Linear…');
+    expect(html).toContain('Syncing projects, milestones, and dependencies');
+    expect(html).not.toContain('No items to display');
+    expect(html).not.toContain('No tasks to display');
+    expect(html).not.toContain('<table');
+  });
+});
