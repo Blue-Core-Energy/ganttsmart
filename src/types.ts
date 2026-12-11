@@ -121,6 +121,18 @@ export interface ProjectNode {
   completedAt?: string;
 }
 
+export type ProjectAnchor = 'start' | 'end' | 'milestone';
+
+export interface ProjectRelationNode {
+  id: string;
+  projectId: string;
+  relatedProjectId: string;
+  anchorType: ProjectAnchor;
+  relatedAnchorType: ProjectAnchor;
+  projectMilestoneId: string | null;
+  relatedProjectMilestoneId: string | null;
+}
+
 type RowKind = 'initiative' | 'project' | 'issue' | 'milestone';
 
 export interface GanttRowItem {

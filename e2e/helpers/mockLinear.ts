@@ -62,6 +62,7 @@ export interface GraphqlRouteHandlers {
   externalProjectMilestones?: GraphqlRouteHandler;
   initiativesDirectory?: GraphqlRouteHandler;
   projectDirectory?: GraphqlRouteHandler;
+  projectRelations?: GraphqlRouteHandler;
   projectStatuses?: GraphqlRouteHandler;
   initiativeExternalLinks?: GraphqlRouteHandler;
   projectExternalLinks?: GraphqlRouteHandler;
@@ -232,6 +233,12 @@ function matchGraphqlHandler(query: string, handlers: GraphqlRouteHandlers): Gra
   if (query.includes('ExternalProjectMilestones')) return handlers.externalProjectMilestones;
   if (query.includes('InitiativesDirectory')) return handlers.initiativesDirectory;
   if (query.includes('ProjectDirectory')) return handlers.projectDirectory ?? handlers.projects;
+  if (query.includes('ProjectRelations') || query.includes('projectRelations(')) {
+    return (
+      handlers.projectRelations ??
+      (() => ({ projectRelations: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } }))
+    );
+  }
   if (query.includes('projectStatuses(')) return handlers.projectStatuses;
   if (query.includes('InitiativeExternalLinks')) return handlers.initiativeExternalLinks ?? handlers.externalLinks;
   if (query.includes('ProjectExternalLinks')) return handlers.projectExternalLinks ?? handlers.externalLinks;

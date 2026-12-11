@@ -26,6 +26,7 @@ const mockLinear = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchInitiatives: vi.fn(),
   fetchProjectDirectory: vi.fn(),
+  fetchProjectRelations: vi.fn(),
   fetchProjectStatuses: vi.fn(),
   fetchProjectMilestonesBatch: vi.fn(),
   fetchIssues: vi.fn(),
@@ -148,6 +149,7 @@ describe('useLinearData unified mutations and undo', () => {
     mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
     mockLinear.fetchInitiatives.mockResolvedValue([]);
     mockLinear.fetchProjectDirectory.mockResolvedValue([]);
+    mockLinear.fetchProjectRelations.mockResolvedValue([]);
     mockLinear.fetchProjectStatuses.mockResolvedValue([]);
     mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
     mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
@@ -3525,6 +3527,7 @@ describe('IT-196 useLinearData hardening', () => {
     mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
     mockLinear.fetchInitiatives.mockResolvedValue([]);
     mockLinear.fetchProjectDirectory.mockResolvedValue([]);
+    mockLinear.fetchProjectRelations.mockResolvedValue([]);
     mockLinear.fetchProjectStatuses.mockResolvedValue([]);
     mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
     mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
@@ -4650,6 +4653,7 @@ describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {
     mockLinear.fetchIssues.mockReset();
 
     mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
+    mockLinear.fetchProjectRelations.mockResolvedValue([]);
     mockLinear.fetchProjectStatuses.mockResolvedValue([]);
     mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
     mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
@@ -5000,5 +5004,103 @@ describe('IT-292 initialLoading & silentRefresh loading lifecycle', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('loads and prunes projectRelations against projectsById, degrades gracefully on failure, preserves on silent refresh, and propagates LinearAuthExpired (IT-225)', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const makeDirProj = (id: string, name: string) => ({
+      id,
+      name,
+      description: '',
+      url: '',
+      startDate: '2026-03-01',
+      startDateResolution: null,
+      targetDate: '2026-06-30',
+      targetDateResolution: null,
+      status: 'Planned',
+      statusId: 'ps-1',
+      statusType: 'unstarted' as const,
+      priorityVal: 0,
+      priority: 'None' as const,
+      leadName: 'Bob',
+      leadId: 'u-2',
+      initiativeIds: [],
+      milestones: [],
+    });
+
+    mockLinear.fetchInitiatives.mockResolvedValue([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([makeDirProj('proj-a', 'Alpha'), makeDirProj('proj-b', 'Beta')]);
+    mockLinear.fetchProjectRelations.mockResolvedValue([
+      {
+        id: 'rel-valid',
+        projectId: 'proj-a',
+        relatedProjectId: 'proj-b',
+        anchorType: 'end',
+        relatedAnchorType: 'start',
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+      {
+        id: 'rel-dangling-source',
+        projectId: 'proj-missing',
+        relatedProjectId: 'proj-b',
+        anchorType: 'end',
+        relatedAnchorType: 'start',
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+      {
+        id: 'rel-dangling-target',
+        projectId: 'proj-a',
+        relatedProjectId: 'proj-archived',
+        anchorType: 'end',
+        relatedAnchorType: 'start',
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+    ]);
+
+    const { result } = await renderHook(() => useLinearData(undefined, { kind: 'workspace', value: '' }));
+    expect(result.current.projectRelations).toEqual([
+      {
+        id: 'rel-valid',
+        projectId: 'proj-a',
+        relatedProjectId: 'proj-b',
+        anchorType: 'end',
+        relatedAnchorType: 'start',
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+    ]);
+
+    // Silent refresh failure preserves existing projectRelations and warns
+    mockLinear.fetchProjectRelations.mockRejectedValueOnce(new Error('Schema field missing'));
+    await act(async () => {
+      visibilityListener?.();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(warnSpy).toHaveBeenCalled();
+    expect(result.current.projectRelations).toHaveLength(1);
+    expect(result.current.error).toBe('');
+
+    // Non-silent refresh failure degrades gracefully to [] and warns
+    warnSpy.mockClear();
+    mockLinear.fetchProjectRelations.mockRejectedValueOnce(new Error('503 Upstream'));
+    await act(async () => {
+      result.current.refresh();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(warnSpy).toHaveBeenCalled();
+    expect(result.current.projectRelations).toEqual([]);
+    expect(result.current.error).toBe('');
+
+    // LinearAuthExpired from fetchProjectRelations propagates to onAuthError
+    const onAuthError = vi.fn();
+    mockLinear.fetchProjectRelations.mockRejectedValueOnce(new LinearAuthExpired('Token expired'));
+    await renderHook(() => useLinearData(onAuthError, { kind: 'workspace', value: '' }));
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+
+    warnSpy.mockRestore();
   });
 });

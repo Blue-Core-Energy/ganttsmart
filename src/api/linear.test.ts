@@ -17,6 +17,7 @@ import {
   ISSUE_BY_IDENTIFIER_QUERY,
   ISSUE_DETAILS_BATCH_SIZE,
   ISSUE_SCHEDULE_QUERY,
+  PROJECT_RELATIONS_QUERY,
   SCHEDULE_COMMENTS_PER_ISSUE,
   SCHEDULE_COMMENTS_QUERY,
   SCHEDULE_COMMENT_BATCH_SIZE,
@@ -52,6 +53,7 @@ import {
   fetchEntityExternalLinks,
   fetchIssueByIdentifier,
   fetchIssues,
+  fetchProjectRelations,
   fetchProjects,
   fetchWorkflowStates,
   findActiveExternalLink,
@@ -3643,5 +3645,148 @@ describe('IT-196 Linear GraphQL hardening', () => {
       expect(parseStartDate('start: 2026-04-31')).toBeNull();
       expect(parseStartDate('start: 30-02-26')).toBeNull();
     });
+  });
+});
+
+describe('fetchProjectRelations (IT-225)', () => {
+  beforeEach(() => {
+    linearRequestMock.mockReset();
+  });
+
+  it('paginates projectRelations(first: 250, after: $after), normalizes fields, filters invalid/archived/non-dependency nodes, and deduplicates by id', async () => {
+    const calls: GqlCall[] = [];
+    linearRequestMock
+      .mockImplementationOnce((body: GqlCall) => {
+        calls.push(body);
+        return toResponsePromise({
+          projectRelations: {
+            nodes: [
+              {
+                id: 'rel-1',
+                type: 'dependency',
+                archivedAt: null,
+                anchorType: 'end',
+                relatedAnchorType: 'start',
+                project: { id: 'proj-a' },
+                relatedProject: { id: 'proj-b' },
+                projectMilestone: null,
+                relatedProjectMilestone: null,
+              },
+              {
+                id: 'rel-archived',
+                type: 'dependency',
+                archivedAt: '2026-01-01T00:00:00Z',
+                anchorType: 'end',
+                relatedAnchorType: 'start',
+                project: { id: 'proj-a' },
+                relatedProject: { id: 'proj-b' },
+              },
+              {
+                id: 'rel-non-dep',
+                type: 'related',
+                archivedAt: null,
+                anchorType: 'end',
+                relatedAnchorType: 'start',
+                project: { id: 'proj-a' },
+                relatedProject: { id: 'proj-b' },
+              },
+              {
+                id: 'rel-missing-proj',
+                type: 'dependency',
+                archivedAt: null,
+                anchorType: 'end',
+                relatedAnchorType: 'start',
+                project: null,
+                relatedProject: { id: 'proj-b' },
+              },
+              {
+                id: 'rel-missing-rel-proj',
+                type: 'dependency',
+                archivedAt: null,
+                anchorType: 'end',
+                relatedAnchorType: 'start',
+                project: { id: 'proj-a' },
+                relatedProject: { id: '' },
+              },
+              {
+                id: 'rel-bad-anchor',
+                type: 'dependency',
+                archivedAt: null,
+                anchorType: 'middle',
+                relatedAnchorType: 'start',
+                project: { id: 'proj-a' },
+                relatedProject: { id: 'proj-b' },
+              },
+            ],
+            pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+          },
+        });
+      })
+      .mockImplementationOnce((body: GqlCall) => {
+        calls.push(body);
+        return toResponsePromise({
+          projectRelations: {
+            nodes: [
+              // Duplicate id from page 1 should be ignored
+              {
+                id: 'rel-1',
+                type: 'dependency',
+                archivedAt: null,
+                anchorType: 'start',
+                relatedAnchorType: 'end',
+                project: { id: 'proj-x' },
+                relatedProject: { id: 'proj-y' },
+              },
+              // Absent type is accepted when anchors & projects are valid; milestone IDs preserved
+              {
+                id: 'rel-2',
+                type: null,
+                archivedAt: null,
+                anchorType: 'milestone',
+                relatedAnchorType: 'end',
+                project: { id: 'proj-b' },
+                relatedProject: { id: 'proj-c' },
+                projectMilestone: { id: 'ms-1' },
+                relatedProjectMilestone: { id: '' },
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        });
+      });
+
+    const relations = await fetchProjectRelations();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.variables).toEqual({ after: null });
+    expect(calls[1]?.variables).toEqual({ after: 'cursor-1' });
+    expect(calls[0]?.query).toContain('projectRelations(first: 250, after: $after)');
+    expect(estimateLinearQueryComplexity(PROJECT_RELATIONS_QUERY)).toBeLessThan(10000);
+
+    expect(relations).toEqual([
+      {
+        id: 'rel-1',
+        projectId: 'proj-a',
+        relatedProjectId: 'proj-b',
+        anchorType: 'end',
+        relatedAnchorType: 'start',
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+      {
+        id: 'rel-2',
+        projectId: 'proj-b',
+        relatedProjectId: 'proj-c',
+        anchorType: 'milestone',
+        relatedAnchorType: 'end',
+        projectMilestoneId: 'ms-1',
+        relatedProjectMilestoneId: null,
+      },
+    ]);
+  });
+
+  it('handles empty or null projectRelations payloads cleanly', async () => {
+    linearRequestMock.mockResolvedValueOnce(jsonResponse({ projectRelations: null }));
+    await expect(fetchProjectRelations()).resolves.toEqual([]);
   });
 });
