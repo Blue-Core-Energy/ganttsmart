@@ -1,9 +1,12 @@
-import { formatIsoDate } from './date';
-
 const MAX_CANVAS_DIM = 16_384;
 const MAX_CANVAS_AREA = 16_384 * 4_096;
 /** jsPDF caps page dimensions at 14,400pt; with unit: 'px' (96/72 ≈ 1.333pt/px), 10,800px is 14,400pt. */
 export const MAX_PDF_PX = 10_800;
+
+function todayIsoDate(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export function computeExportPixelRatio(width: number, height: number): number {
   if (width <= 0 || height <= 0) return 2;
@@ -151,7 +154,7 @@ export async function exportAsPng(element: HTMLElement): Promise<void> {
   const { dataUrl } = await captureAsDataUrl(element);
 
   const link = document.createElement('a');
-  link.download = `gantt-${formatIsoDate(new Date())}.png`;
+  link.download = `gantt-${todayIsoDate()}.png`;
   link.href = dataUrl;
   document.body.appendChild(link);
   link.click();
@@ -183,5 +186,5 @@ export async function exportAsPdf(element: HTMLElement): Promise<void> {
   });
 
   pdf.addImage(dataUrl, 'PNG', 0, 0, pdfWidth, pdfHeight);
-  pdf.save(`gantt-${formatIsoDate(new Date())}.pdf`);
+  pdf.save(`gantt-${todayIsoDate()}.pdf`);
 }

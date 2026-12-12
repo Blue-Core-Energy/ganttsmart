@@ -1201,8 +1201,11 @@ test.describe('GanttSmart GCP app', () => {
     await expect(statusCell).toContainText('In Progress');
     await expect(statusCell.locator('[data-status-bubble="ENG-101"]')).toBeVisible();
 
-    // Right-clicking a header opens the picker, as does its header button
+    // Right-clicking a header opens the column context menu, whose "Choose columns…" item opens the picker
     await headers.nth(1).click({ button: 'right' });
+    const colMenu = page.getByRole('menu', { name: 'Issue column options' });
+    await expect(colMenu).toBeVisible();
+    await colMenu.getByRole('menuitem', { name: 'Choose columns…' }).click();
     const picker = page.getByRole('group', { name: 'Columns' });
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('checkbox', { name: 'Issue', exact: true })).toBeDisabled();
@@ -2093,6 +2096,98 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.getByTestId('sort-builder-trigger')).toHaveText('Sort');
     await expect(page.locator('[data-sort-priority]')).toHaveCount(0);
     await expect(page.locator('th[data-column-key="due"]')).toHaveAttribute('aria-sort', 'none');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('freezes up to a selected column via header context menu, unfreezes, resets to auto, and persists across reload', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            startDate: isoOffsetDays(-10),
+            targetDate: isoOffsetDays(60),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Design valve manifold',
+                description: `${startTagOffsetDays(-2)}\nManifold details`,
+                dueDate: isoOffsetDays(5),
+              }),
+            ],
+          }),
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/app');
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
+
+    // Right-click Assignee header -> Freeze up to "Assignee"
+    const assigneeTh = page.locator('th[data-column-key="assignee"]');
+    await assigneeTh.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Assignee column options' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitemcheckbox', { name: /Freeze up to .*Assignee/ }).click();
+    await expect(menu).toHaveCount(0);
+
+    await expect(page.locator('th[data-column-key="id"]')).toHaveAttribute('data-frozen', 'true');
+    await expect(page.locator('th[data-column-key="task"]')).toHaveAttribute('data-frozen', 'true');
+    await expect(assigneeTh).toHaveAttribute('data-frozen', 'true');
+    await expect(assigneeTh).toHaveAttribute('data-frozen-edge', 'true');
+    await expect(page.locator('th[data-column-key="status"]')).not.toHaveAttribute('data-frozen');
+    await expect(page.locator('th[data-column-key="due"]')).not.toHaveAttribute('data-frozen');
+    await expect(page.locator('tr[data-task-id="ENG-101"] td[data-column-key="assignee"]')).toHaveAttribute(
+      'data-frozen-edge',
+      'true',
+    );
+
+    // Reload -> custom freeze boundary persists
+    await page.reload();
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
+    await expect(page.locator('th[data-column-key="assignee"]')).toHaveAttribute('data-frozen-edge', 'true');
+    await expect(page.locator('th[data-column-key="status"]')).not.toHaveAttribute('data-frozen');
+
+    // Re-open -> Unfreeze columns -> persists across reload
+    await page.locator('th[data-column-key="assignee"]').click({ button: 'right' });
+    const menu2 = page.getByRole('menu', { name: 'Assignee column options' });
+    await expect(menu2.getByRole('menuitemcheckbox', { name: /Freeze up to .*Assignee/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await menu2.getByRole('menuitemcheckbox', { name: 'Unfreeze columns' }).click();
+    for (const col of ['id', 'task', 'assignee', 'status', 'due']) {
+      await expect(page.locator(`th[data-column-key="${col}"]`)).not.toHaveAttribute('data-frozen');
+    }
+
+    await page.reload();
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
+    await expect(page.locator('th[data-column-key="id"]')).not.toHaveAttribute('data-frozen');
+
+    // Reset freeze to auto -> restores all default frozen columns
+    await page.locator('th[data-column-key="task"]').click({ button: 'right' });
+    const menu3 = page.getByRole('menu', { name: 'Issue column options' });
+    await expect(menu3.getByRole('menuitemcheckbox', { name: 'Unfreeze columns' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await menu3.getByRole('menuitemcheckbox', { name: 'Reset freeze to auto' }).click();
+    await expect(page.locator('th[data-column-key="due"]')).toHaveAttribute('data-frozen', 'true');
+    await expect(page.locator('th[data-column-key="due"]')).toHaveAttribute('data-frozen-edge', 'true');
 
     expect(errors).toEqual([]);
   });

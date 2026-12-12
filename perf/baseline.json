@@ -16,6 +16,10 @@
         "raw": 15480,
         "gzip": 5330
       },
+      "ColumnContextMenu.js": {
+        "raw": 2076,
+        "gzip": 991
+      },
       "panel-shared.js": {
         "raw": 54124,
         "gzip": 17514
@@ -55,6 +59,10 @@
       "esm.js": {
         "raw": 49183,
         "gzip": 14868
+      },
+      "export.js": {
+        "raw": 3724,
+        "gzip": 1644
       },
       "html2canvas.js": {
         "raw": 199409,
@@ -119,34 +127,38 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-296-support-multi-column-sort-combinations",
+    "commit": "andrew/it-293-add-freeze-up-to-column-context-menu",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 306412,
-    "initialLoadGzip": 88648,
+    "initialLoadRaw": 306437,
+    "initialLoadGzip": 88654,
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5067
+        "gzip": 5066
+      },
+      "ColumnContextMenu.js": {
+        "raw": 2076,
+        "gzip": 991
       },
       "DetailPanel.js": {
         "raw": 16015,
-        "gzip": 4071
+        "gzip": 4070
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3656
+        "gzip": 3654
       },
       "GanttView.js": {
-        "raw": 343602,
-        "gzip": 94233
+        "raw": 345242,
+        "gzip": 94684
       },
       "MilestonePanel.js": {
         "raw": 5789,
-        "gzip": 2255
+        "gzip": 2254
       },
       "SortBuilderPopover.js": {
         "raw": 4318,
-        "gzip": 1635
+        "gzip": 1633
       },
       "es.js": {
         "raw": 12503,
@@ -156,13 +168,17 @@
         "raw": 68318,
         "gzip": 19883
       },
+      "export.js": {
+        "raw": 3724,
+        "gzip": 1644
+      },
       "html2canvas.js": {
         "raw": 199409,
         "gzip": 45864
       },
       "index.css": {
-        "raw": 69932,
-        "gzip": 12113
+        "raw": 69957,
+        "gzip": 12119
       },
       "index.js": {
         "raw": 6723,
@@ -170,7 +186,7 @@
       },
       "index.es.js": {
         "raw": 151287,
-        "gzip": 48431
+        "gzip": 48430
       },
       "jspdf.es.min.js": {
         "raw": 398785,

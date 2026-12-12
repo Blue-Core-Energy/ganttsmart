@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowDown,
@@ -56,19 +56,23 @@ import { useDragGesture } from '@/hooks/useDragGesture';
 import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
   computeStickyColumnOffsets,
+  exceedsMaxFrozenWidth,
   getColumnDef,
   getColumnLabel,
   loadColumnWidths,
+  loadFreezeUpTo,
   loadVisibleColumns,
   MAX_COLUMN_WIDTH,
   MAX_FROZEN_WIDTH_RATIO,
   normalizeVisibleColumns,
   reconcileFiltersWithVisibleColumns,
   saveColumnWidths,
+  saveFreezeUpTo,
   saveVisibleColumns,
   totalColumnWidth,
   type ColumnKey,
   type ColumnWidths,
+  type FreezeUpToSetting,
 } from '@/utils/scheduleColumns';
 import { computeDepViolations, filterTasks, type SortRule } from '@/utils/tasks';
 import { filterExternalTasks } from '@/utils/crossProject';
@@ -78,9 +82,12 @@ import {
   type ClassifiedMilestone,
   type ClassifyMilestonesResult,
 } from '@/utils/milestones';
+import AnchoredPopover from './AnchoredPopover';
 import ColumnPicker from './ColumnPicker';
 import ColumnFilterPopover from './ColumnFilterPopover';
 import DependencyArrows, { type ActiveBarDrag } from './DependencyArrows';
+
+const ColumnContextMenu = lazy(() => import('./ColumnContextMenu'));
 import GanttRow from './GanttRow';
 import InfoTooltip from './InfoTooltip';
 import MilestoneSubRow from './MilestoneSubRow';
@@ -359,6 +366,22 @@ export default function GanttChart({
   );
 
   const [savedColWidths, setSavedColWidths] = useState<ColumnWidths>(loadColumnWidths);
+  const [freezeUpTo, setFreezeUpTo] = useState<FreezeUpToSetting>(loadFreezeUpTo);
+  const updateFreezeUpTo = useCallback((next: FreezeUpToSetting) => {
+    setFreezeUpTo(next);
+    saveFreezeUpTo(next);
+  }, []);
+  const [contextMenuCol, setContextMenuCol] = useState<ColumnKey | null>(null);
+  const thRefs = useRef<Record<string, HTMLTableCellElement | null>>({});
+  const contextMenuAnchorRef = useRef<HTMLTableCellElement | null>(null);
+  contextMenuAnchorRef.current = contextMenuCol ? (thRefs.current[contextMenuCol] ?? null) : null;
+  const handleCloseContextMenu = useCallback((restoreFocus?: boolean) => {
+    const th = contextMenuAnchorRef.current;
+    setContextMenuCol(null);
+    if (restoreFocus && th && th.isConnected) {
+      th.focus();
+    }
+  }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedArrow, setSelectedArrow] = useState<{ sourceId: string; targetId: string } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -442,8 +465,9 @@ export default function GanttChart({
     () =>
       computeStickyColumnOffsets(visibleColumns, effectiveColWidths, {
         viewportWidth,
+        freezeUpTo,
       }),
-    [visibleColumns, effectiveColWidths, viewportWidth],
+    [visibleColumns, effectiveColWidths, viewportWidth, freezeUpTo],
   );
 
   const ganttRef = useRef<HTMLDivElement>(null);
@@ -466,10 +490,18 @@ export default function GanttChart({
   const liveWidthsRef = useRef<ColumnWidths>(savedColWidths);
   liveWidthsRef.current = savedColWidths;
 
-  // Right-clicking any header toggles the picker, so a second right-click closes it
+  // Right-clicking the timeline header toggles the picker, so a second right-click closes it
   const togglePickerFromContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
+    setContextMenuCol(null);
     setPickerOpen((open) => !open);
+  }, []);
+
+  const handleHeaderContextMenu = useCallback((colKey: ColumnKey, e: React.MouseEvent) => {
+    e.preventDefault();
+    setOpenFilterKey(null);
+    setPickerOpen(false);
+    setContextMenuCol((prev) => (prev === colKey ? null : colKey));
   }, []);
 
   const changeVisibleColumns = useCallback(
@@ -501,12 +533,15 @@ export default function GanttChart({
   }, [selectedColumns, filters, onFiltersChange]);
 
   const [hasContentForFilterCheck, setHasContentForFilterCheck] = useState(true);
-  // Close open filter popover if tasks empty out or column is hidden
+  // Close open filter/context popovers if tasks empty out or column is hidden
   useEffect(() => {
     if (openFilterKey && (!hasContentForFilterCheck || !visibleColumns.includes(openFilterKey))) {
       setOpenFilterKey(null);
     }
-  }, [openFilterKey, hasContentForFilterCheck, visibleColumns]);
+    if (contextMenuCol && (!hasContentForFilterCheck || !visibleColumns.includes(contextMenuCol))) {
+      setContextMenuCol(null);
+    }
+  }, [openFilterKey, contextMenuCol, hasContentForFilterCheck, visibleColumns]);
 
   // Milestone drag — live pixel offset for the diamond, committed on mouseup
   const [milestoneDrag, setMilestoneDrag] = useState<{ id: string; delta: number } | null>(null);
@@ -518,6 +553,7 @@ export default function GanttChart({
   const [headerHeight, setHeaderHeight] = useState(64);
   const headerObserverRef = useRef<ResizeObserver | null>(null);
   const headerRafCleanupRef = useRef<(() => void) | null>(null);
+  const headerKeyCleanupRef = useRef<(() => void) | null>(null);
   const [activeBarDrag, setActiveBarDrag] = useState<ActiveBarDrag | null>(null);
   const handleBarDrag = useCallback((drag: ActiveBarDrag | null) => {
     setActiveBarDrag(drag);
@@ -531,10 +567,31 @@ export default function GanttChart({
   const theadRef = useCallback((el: HTMLTableSectionElement | null) => {
     headerRafCleanupRef.current?.();
     headerRafCleanupRef.current = null;
+    headerKeyCleanupRef.current?.();
+    headerKeyCleanupRef.current = null;
     headerObserverRef.current?.disconnect();
     headerObserverRef.current = null;
     if (!el) return;
     setHeaderHeight(el.getBoundingClientRect().height);
+    const onHeaderKeyDown = (e: KeyboardEvent) => {
+      const isContextShortcut =
+        e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey);
+      if (!isContextShortcut) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const th = target?.closest<HTMLTableCellElement>('th[data-column-key]');
+      if (!th || !el.contains(th)) return;
+      const colKey = th.dataset['columnKey'] as ColumnKey | undefined;
+      if (!colKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpenFilterKey(null);
+      setPickerOpen(false);
+      setContextMenuCol(colKey);
+    };
+    el.addEventListener('keydown', onHeaderKeyDown);
+    headerKeyCleanupRef.current = () => {
+      el.removeEventListener('keydown', onHeaderKeyDown);
+    };
     if (typeof ResizeObserver === 'undefined') return;
     let rafId: number | null = null;
     let scheduled = false;
@@ -559,6 +616,7 @@ export default function GanttChart({
   useEffect(
     () => () => {
       headerRafCleanupRef.current?.();
+      headerKeyCleanupRef.current?.();
       headerObserverRef.current?.disconnect();
     },
     [],
@@ -1378,9 +1436,12 @@ export default function GanttChart({
     ],
   );
 
-  const lastFrozenOffset = stickyColumnInfo.offsets[stickyColumnInfo.lastFrozenKey];
+  const lastFrozenOffset =
+    stickyColumnInfo.lastFrozenKey !== null ? stickyColumnInfo.offsets[stickyColumnInfo.lastFrozenKey] : undefined;
   const frozenColsWidth =
-    lastFrozenOffset !== undefined ? lastFrozenOffset + effectiveColWidths[stickyColumnInfo.lastFrozenKey] : 0;
+    lastFrozenOffset !== undefined && stickyColumnInfo.lastFrozenKey !== null
+      ? lastFrozenOffset + effectiveColWidths[stickyColumnInfo.lastFrozenKey]
+      : 0;
   const stickyHeaderHeight =
     headerHeight + (chartLayout.rowSlots[0]?.kind === 'milestone-header' ? density.milestoneRowHeight : 0);
 
@@ -1940,6 +2001,7 @@ export default function GanttChart({
               key={key}
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
+              data-frozen-edge={isLastFrozen ? 'true' : undefined}
               className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
                 key === 'task' ? 'px-3.5' : 'px-3'
               } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
@@ -2091,6 +2153,7 @@ export default function GanttChart({
               key={key}
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
+              data-frozen-edge={isLastFrozen ? 'true' : undefined}
               className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky ${
                 key === 'task' ? 'px-3.5' : 'px-3'
               } ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
@@ -2334,7 +2397,12 @@ export default function GanttChart({
                   <th
                     key={key}
                     data-column-key={key}
+                    ref={(el) => {
+                      thRefs.current[key] = el;
+                    }}
+                    tabIndex={-1}
                     data-frozen={isSticky ? 'true' : undefined}
+                    data-frozen-edge={isLastFrozen ? 'true' : undefined}
                     data-filter-active={isFilterActive ? 'true' : undefined}
                     aria-sort={sortRule ? (sortRule.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                     className={`${thBase} group/th overflow-hidden ${key === 'task' ? 'px-3.5' : 'px-3'} ${
@@ -2346,7 +2414,9 @@ export default function GanttChart({
                       maxWidth: effectiveColWidths[key],
                       left: isSticky ? stickyLeft : undefined,
                     }}
-                    onContextMenu={togglePickerFromContextMenu}
+                    onContextMenu={(e) => {
+                      handleHeaderContextMenu(key, e);
+                    }}
                   >
                     <div className="flex items-center gap-1 min-w-0 w-full">
                       {headerTooltip ? (
@@ -2360,7 +2430,10 @@ export default function GanttChart({
                       {i === 0 && (
                         <ColumnPicker
                           open={pickerOpen}
-                          onOpenChange={setPickerOpen}
+                          onOpenChange={(next) => {
+                            if (next) setContextMenuCol(null);
+                            setPickerOpen(next);
+                          }}
                           visible={selectedColumns}
                           onChange={changeVisibleColumns}
                         />
@@ -2420,6 +2493,9 @@ export default function GanttChart({
                             autoComplete="off"
                             spellCheck={false}
                             value={filters.search}
+                            onFocus={() => {
+                              setContextMenuCol(null);
+                            }}
                             onChange={(e) => {
                               onFiltersChange({ ...filters, search: e.target.value });
                             }}
@@ -2462,6 +2538,7 @@ export default function GanttChart({
                           }
                           onClick={(e) => {
                             e.stopPropagation();
+                            setContextMenuCol(null);
                             setOpenFilterKey((prev) => (prev === key ? null : key));
                           }}
                           className={`inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors cursor-pointer shrink-0 print:hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
@@ -2675,6 +2752,73 @@ export default function GanttChart({
           statusTypeByStatus={statusTypeByStatus}
         />
       )}
+
+      {contextMenuCol &&
+        (() => {
+          const colLabel = contextMenuCol === 'task' && !isProjectScope ? 'Item' : getColumnDef(contextMenuCol).label;
+          return (
+            <AnchoredPopover
+              anchorRef={contextMenuAnchorRef}
+              anchorKey={contextMenuCol}
+              returnFocusRef={contextMenuAnchorRef}
+              open
+              onClose={handleCloseContextMenu}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') {
+                  handleCloseContextMenu(false);
+                  return;
+                }
+                const dir = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+                if (!dir && e.key !== 'Home' && e.key !== 'End') return;
+                const items = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                    '[role="menuitemcheckbox"]:not(:disabled), [role="menuitem"]:not(:disabled)',
+                  ),
+                );
+                if (items.length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const idx =
+                  document.activeElement instanceof HTMLButtonElement ? items.indexOf(document.activeElement) : -1;
+                const nextIdx = dir
+                  ? dir > 0
+                    ? (idx + 1) % items.length
+                    : idx <= 0
+                      ? items.length - 1
+                      : idx - 1
+                  : e.key === 'Home'
+                    ? 0
+                    : items.length - 1;
+                items[nextIdx]?.focus();
+              }}
+              gap={4}
+              viewportMargin={8}
+              role="menu"
+              aria-label={`${colLabel} column options`}
+              data-column-context-menu={contextMenuCol}
+              className="z-[250] w-[224px] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-1 normal-case tracking-normal text-left print:hidden"
+            >
+              <Suspense fallback={null}>
+                <ColumnContextMenu
+                  columnKey={contextMenuCol}
+                  columnLabel={colLabel}
+                  freezeUpTo={freezeUpTo}
+                  exceedsLimit={exceedsMaxFrozenWidth(
+                    contextMenuCol,
+                    visibleColumns,
+                    effectiveColWidths,
+                    viewportWidth,
+                  )}
+                  onSelectFreeze={updateFreezeUpTo}
+                  onOpenColumnPicker={() => {
+                    setPickerOpen(true);
+                  }}
+                  onClose={handleCloseContextMenu}
+                />
+              </Suspense>
+            </AnchoredPopover>
+          );
+        })()}
     </div>
   );
 }

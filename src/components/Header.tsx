@@ -12,7 +12,6 @@ import {
 import type { ThemePreference } from '@/hooks/useTheme';
 import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
 import { Avatar } from '@/utils/avatar';
-import { exportAsPng, exportAsPdf } from '@/utils/export';
 import { isSafeUrl } from '@/utils/url';
 import AnchoredPopover from './AnchoredPopover';
 import ErrorBoundary from './ErrorBoundary';
@@ -168,6 +167,7 @@ export default memo(function Header({
         toastError('Nothing to export — load a project first.');
         return;
       }
+      const { exportAsPng, exportAsPdf } = await import('@/utils/export');
       if (format === 'png') await exportAsPng(el);
       else await exportAsPdf(el);
       toastSuccess(`Exported as ${format.toUpperCase()}`);

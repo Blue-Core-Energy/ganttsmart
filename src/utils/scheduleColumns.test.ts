@@ -5,14 +5,18 @@ import {
   DEFAULT_VISIBLE_COLUMNS,
   isValidColumnKey,
   loadColumnWidths,
+  loadFreezeUpTo,
   loadVisibleColumns,
   MAX_COLUMN_WIDTH,
   normalizeColumnWidths,
   normalizeVisibleColumns,
   saveColumnWidths,
+  saveFreezeUpTo,
   saveVisibleColumns,
   totalColumnWidth,
   computeStickyColumnOffsets,
+  exceedsMaxFrozenWidth,
+  getFrozenWidthUpTo,
   MAX_FROZEN_WIDTH_RATIO,
   reconcileFiltersWithVisibleColumns,
   reconcileSortWithVisibleColumns,
@@ -500,6 +504,32 @@ describe('persistence', () => {
     expect(() => {
       saveColumnWidths(DEFAULT_COLUMN_WIDTHS);
     }).not.toThrow();
+    expect(loadFreezeUpTo()).toBeNull();
+    expect(() => {
+      saveFreezeUpTo('assignee');
+    }).not.toThrow();
+  });
+
+  describe('freezeUpTo persistence', () => {
+    it('returns null when nothing is stored or stored value is invalid', () => {
+      expect(loadFreezeUpTo()).toBeNull();
+      localStorage.setItem('gantt_freeze_up_to', 'not-a-column');
+      expect(loadFreezeUpTo()).toBeNull();
+    });
+
+    it('round-trips a ColumnKey, none, and clears on null', () => {
+      saveFreezeUpTo('assignee');
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBe('assignee');
+      expect(loadFreezeUpTo()).toBe('assignee');
+
+      saveFreezeUpTo('none');
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBe('none');
+      expect(loadFreezeUpTo()).toBe('none');
+
+      saveFreezeUpTo(null);
+      expect(localStorage.getItem('gantt_freeze_up_to')).toBeNull();
+      expect(loadFreezeUpTo()).toBeNull();
+    });
   });
 });
 
@@ -619,6 +649,85 @@ describe('computeStickyColumnOffsets', () => {
     expect(compact.onlyTaskFrozen).toBe(true);
     expect(compact.lastFrozenKey).toBe('task');
     expect(compact.offsets).toEqual({ id: 0, task: DEFAULT_COLUMN_WIDTHS.id });
+  });
+
+  describe('explicit freezeUpTo boundary (IT-293)', () => {
+    const cols: ColumnKey[] = ['id', 'task', 'assignee', 'status', 'due'];
+
+    it('unfreezes all columns when freezeUpTo is "none"', () => {
+      const res = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 1440,
+        freezeUpTo: 'none',
+      });
+      expect(res).toEqual({ offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false });
+    });
+
+    it('freezes columns from index 0 up to the selected ColumnKey', () => {
+      const res = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 1440,
+        freezeUpTo: 'assignee',
+      });
+      expect(res.lastFrozenKey).toBe('assignee');
+      expect(res.onlyTaskFrozen).toBe(false);
+      expect(res.offsets).toEqual({
+        id: 0,
+        task: DEFAULT_COLUMN_WIDTHS.id,
+        assignee: DEFAULT_COLUMN_WIDTHS.id + DEFAULT_COLUMN_WIDTHS.task,
+      });
+    });
+
+    it('walks backward through COLUMN_DEFS when the target column is hidden', () => {
+      const hiddenAssignee: ColumnKey[] = ['id', 'task', 'status', 'due'];
+      const res = computeStickyColumnOffsets(hiddenAssignee, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 1440,
+        freezeUpTo: 'assignee',
+      });
+      expect(res.lastFrozenKey).toBe('task');
+      expect(res.offsets).toEqual({ id: 0, task: DEFAULT_COLUMN_WIDTHS.id });
+
+      // Target 'start' is hidden -> falls back to nearest visible column before it ('status')
+      const hiddenStart: ColumnKey[] = ['id', 'task', 'assignee', 'status', 'due'];
+      const resStart = computeStickyColumnOffsets(hiddenStart, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 1440,
+        freezeUpTo: 'start',
+      });
+      expect(resStart.lastFrozenKey).toBe('status');
+    });
+
+    it('returns empty offsets when the target column is hidden and no visible column precedes it', () => {
+      const noId: ColumnKey[] = ['task', 'status', 'due'];
+      const res = computeStickyColumnOffsets(noId, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 1440,
+        freezeUpTo: 'id',
+      });
+      expect(res).toEqual({ offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false });
+    });
+
+    it('clamps frozen columns downward when cumulative width exceeds MAX_FROZEN_WIDTH_RATIO', () => {
+      // id (120) + task (300) = 420 <= 520 (0.65 * 800), + assignee (128) = 548 > 520
+      const res = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 800,
+        freezeUpTo: 'due',
+      });
+      expect(res.lastFrozenKey).toBe('task');
+      expect(res.offsets).toEqual({ id: 0, task: 120 });
+
+      // Even first column exceeds 0.65 * 150 = 97.5 -> empty
+      const tiny = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
+        viewportWidth: 150,
+        freezeUpTo: 'id',
+      });
+      expect(tiny).toEqual({ offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false });
+    });
+
+    it('computes getFrozenWidthUpTo and exceedsMaxFrozenWidth accurately', () => {
+      expect(getFrozenWidthUpTo('assignee', cols, DEFAULT_COLUMN_WIDTHS)).toBe(120 + 300 + 128);
+      expect(getFrozenWidthUpTo('priority', cols, DEFAULT_COLUMN_WIDTHS)).toBe(0);
+      expect(exceedsMaxFrozenWidth('assignee', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(true);
+      expect(exceedsMaxFrozenWidth('task', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);
+      expect(exceedsMaxFrozenWidth('id', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);
+      expect(exceedsMaxFrozenWidth('due', cols, DEFAULT_COLUMN_WIDTHS)).toBe(false);
+    });
   });
 });
 
