@@ -68,6 +68,8 @@
   --color-state-late-start-dark: #7c2d12;
   --color-state-not-started: #52525b;
   --color-state-not-started-dark: #3f3f46;
+  --color-bar-dimmed: #32353e;
+  --color-critical: #e11d48;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
@@ -99,6 +101,7 @@
     --color-state-overdue-dark: #b91c1c;
     --color-state-in-progress: #3062e0;
     --color-state-not-started: #686873;
+    --color-critical: #f43f5e;
   }
 }
 
@@ -117,6 +120,7 @@ html.light {
   --color-accent-text: #4653c0;
   --color-none: #555b66;
   --color-none-dark: #686e7a;
+  --color-bar-dimmed: #4b505c;
 }
 
 body {
@@ -281,6 +285,13 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 1px 2px rgba(0, 0, 0, 0.18);
 }
+.gantt-bar.bar-dimmed {
+  background: var(--color-bar-dimmed);
+  border: 1px solid var(--color-border-secondary);
+}
+.gantt-bar.bar-dimmed::before {
+  display: none;
+}
 
 /* Focus-visible for keyboard accessibility */
 tr:focus-visible {
@@ -404,8 +415,14 @@ tr:focus-visible {
 .group:focus-within .gantt-sticky-cell {
   background-color: color-mix(in srgb, var(--color-accent) 4%, var(--sticky-base));
 }
+.group[data-critical='true'] .gantt-sticky-cell {
+  background-color: color-mix(in srgb, var(--color-critical) 7%, var(--color-bg-primary));
+}
 .group[data-highlighted='true'] .gantt-sticky-cell {
   background-color: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg-primary));
+}
+.critical-toggle-active:hover {
+  background-color: rgb(244 63 94 / 0.22) !important;
 }
 
 /* Dependency arrow hit-target stroke width */
@@ -431,6 +448,7 @@ tr:focus-visible {
     --color-accent-light: #5e6ad2;
     --color-none: #4b5563;
     --color-none-dark: #5e6470;
+    --color-bar-dimmed: #4b505c;
   }
 
   body {

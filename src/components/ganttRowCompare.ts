@@ -122,6 +122,8 @@ export function areGanttRowPropsEqual(prev: GanttRowProps, next: GanttRowProps):
     Boolean(prev.isSorted) !== Boolean(next.isSorted) ||
     prev.isExternalReadOnly !== next.isExternalReadOnly ||
     prev.isHighlighted !== next.isHighlighted ||
+    prev.isCritical !== next.isCritical ||
+    prev.isDimmedByCriticalPath !== next.isDimmedByCriticalPath ||
     prev.connectHighlight !== next.connectHighlight ||
     prev.depth !== next.depth ||
     prev.childCount !== next.childCount ||

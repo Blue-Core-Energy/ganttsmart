@@ -21,8 +21,8 @@
         "gzip": 991
       },
       "panel-shared.js": {
-        "raw": 54124,
-        "gzip": 17514
+        "raw": 54371,
+        "gzip": 17601
       },
       "SortBuilderPopover.js": {
         "raw": 4318,
@@ -42,7 +42,7 @@
       },
       "GanttView.js": {
         "raw": 385937,
-        "gzip": 103169
+        "gzip": 104572
       },
       "MilestonePanel.js": {
         "raw": 9878,
@@ -127,10 +127,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-295-cascade-batch-persist-and-undo",
+    "commit": "andrew/it-287-add-critical-path-highlighting-in-the",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 306437,
-    "initialLoadGzip": 88654,
+    "initialLoadRaw": 307258,
+    "initialLoadGzip": 88801,
     "chunks": {
       "App.js": {
         "raw": 14566,
@@ -138,19 +138,19 @@
       },
       "ColumnContextMenu.js": {
         "raw": 2076,
-        "gzip": 991
+        "gzip": 992
       },
       "DetailPanel.js": {
         "raw": 16015,
-        "gzip": 4071
+        "gzip": 4073
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3656
+        "gzip": 3655
       },
       "GanttView.js": {
-        "raw": 353674,
-        "gzip": 98177
+        "raw": 358113,
+        "gzip": 99580
       },
       "MilestonePanel.js": {
         "raw": 5789,
@@ -158,7 +158,7 @@
       },
       "SortBuilderPopover.js": {
         "raw": 4318,
-        "gzip": 1635
+        "gzip": 1636
       },
       "es.js": {
         "raw": 12503,
@@ -170,15 +170,15 @@
       },
       "export.js": {
         "raw": 3724,
-        "gzip": 1645
+        "gzip": 1646
       },
       "html2canvas.js": {
         "raw": 199409,
         "gzip": 45864
       },
       "index.css": {
-        "raw": 69957,
-        "gzip": 12119
+        "raw": 70778,
+        "gzip": 12266
       },
       "index.js": {
         "raw": 6723,
@@ -186,15 +186,15 @@
       },
       "index.es.js": {
         "raw": 151287,
-        "gzip": 48430
+        "gzip": 48431
       },
       "jspdf.es.min.js": {
         "raw": 398785,
-        "gzip": 127768
+        "gzip": 127765
       },
       "panel-shared.js": {
-        "raw": 54124,
-        "gzip": 17514
+        "raw": 54371,
+        "gzip": 17601
       },
       "purify.es.js": {
         "raw": 30470,

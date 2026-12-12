@@ -45,6 +45,7 @@ import type {
   WorkflowState,
 } from '@/types';
 import { readRequestedScope, syncScopeQueryParam } from '@/utils/projectDeepLink';
+import { computeCriticalPath } from '@/utils/criticalPath';
 import { loadVisibleColumns, type ColumnKey } from '@/utils/scheduleColumns';
 import { hasActiveRowFilters } from '@/utils/tasks';
 import { useLatestRef } from '@/utils/useLatestRef';
@@ -199,6 +200,10 @@ export default function GanttView({
   }, [activeScope, setSearchParams, searchParamsRef]);
 
   const [selectedColumns, setSelectedColumns] = useState<ColumnKey[]>(loadVisibleColumns);
+  const [showCriticalPath, setShowCriticalPath] = useState(false);
+  const toggleCriticalPath = useCallback(() => {
+    setShowCriticalPath((prev) => !prev);
+  }, []);
 
   useEffect(() => {
     reconcileSortColumns(selectedColumns);
@@ -517,6 +522,11 @@ export default function GanttView({
     [activeScope.kind, displayTasks, loadedPrimaryTasks, showExternal, externalTasks],
   );
 
+  const criticalPathResult = useMemo(
+    () => (showCriticalPath ? computeCriticalPath({ tasks: ganttTasks, daysOff: daysOff.entries }) : null),
+    [showCriticalPath, ganttTasks, daysOff.entries],
+  );
+
   const completeOnboarding = () => {
     setShowOnboarding(false);
     localStorage.setItem('gantt_onboarding_done', '1');
@@ -561,6 +571,8 @@ export default function GanttView({
         onAddToLinear={addProjectLinkToLinear}
         onOpenDaysOff={openDaysOff}
         daysOffCount={daysOff.entries.length}
+        showCriticalPath={showCriticalPath}
+        onToggleCriticalPath={toggleCriticalPath}
       />
 
       <FilterBar
@@ -647,6 +659,9 @@ export default function GanttView({
           loadingAllProjects={loadingAllProjects}
           onLoadAllProjects={loadAllScopeProjects}
           onSwitchScope={handleSwitchScope}
+          showCriticalPath={showCriticalPath}
+          criticalTaskIds={criticalPathResult?.criticalTaskIds}
+          criticalEdgeKeys={criticalPathResult?.criticalEdgeKeys}
         />
       </main>
 

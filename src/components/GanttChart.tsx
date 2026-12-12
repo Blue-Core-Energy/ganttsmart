@@ -181,6 +181,12 @@ interface Props {
   onLoadAllProjects?: () => unknown;
   /** Opens the header scope/project picker from empty-state actions */
   onSwitchScope?: () => void;
+  /** Whether Critical Path highlighting mode is active */
+  showCriticalPath?: boolean;
+  /** Zero-float critical issue IDs when Critical Path mode is active */
+  criticalTaskIds?: ReadonlySet<string> | undefined;
+  /** Tight critical dependency edges (`sourceId->targetId`) when Critical Path mode is active */
+  criticalEdgeKeys?: ReadonlySet<string> | undefined;
 }
 
 // Resize handle component
@@ -328,6 +334,9 @@ export default function GanttChart({
   loadingAllProjects = false,
   onLoadAllProjects,
   onSwitchScope,
+  showCriticalPath = false,
+  criticalTaskIds,
+  criticalEdgeKeys,
 }: Props) {
   const [internalMilestonesExpanded, setInternalMilestonesExpanded] = useState(false);
   const milestonesExpanded = propExpandedRowKeys
@@ -1900,6 +1909,8 @@ export default function GanttChart({
     const rowMilestoneDrag =
       milestoneDrag && row.milestones?.some((m) => m.id === milestoneDrag.id) ? milestoneDrag : null;
     const hasDeps = row.kind === 'issue' && row.blocks.length + row.blockedBy.length > 0;
+    const isCritical = Boolean(showCriticalPath && row.kind === 'issue' && criticalTaskIds?.has(row.id));
+    const isDimmedByCriticalPath = showCriticalPath && !isCritical;
     return (
       <GanttRow
         key={row.rowKey}
@@ -1943,6 +1954,8 @@ export default function GanttChart({
         isSorted={isSorted}
         isExternalReadOnly={Boolean(row.isExternal && !allowExternalEdits)}
         isHighlighted={Boolean(highlightedTaskIds?.has(barKey) || highlightedTaskIds?.has(row.rowKey))}
+        isCritical={isCritical}
+        isDimmedByCriticalPath={isDimmedByCriticalPath}
         connectHighlight={connectTarget?.id === barKey ? (connectTarget.isCycle ? 'cycle' : 'valid') : undefined}
         daysOff={daysOff}
         multiYear={isMultiYear}
@@ -2707,6 +2720,8 @@ export default function GanttChart({
           isConnecting={isConnecting}
           rowHeight={density.rowHeight}
           barHeight={density.barHeight}
+          criticalEdgeKeys={showCriticalPath ? criticalEdgeKeys : undefined}
+          showCriticalPath={showCriticalPath}
         />
 
         {/* Model-driven connection line preview overlay (sits above bars at z-[4] while aiming) */}

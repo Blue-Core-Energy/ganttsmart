@@ -8,6 +8,7 @@ import {
   Link,
   MessageSquarePlus,
   RefreshCw,
+  Route,
 } from 'lucide-react';
 import type { ThemePreference } from '@/hooks/useTheme';
 import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
@@ -46,6 +47,8 @@ interface Props {
   /** Opens the Days Off manager; the menu entry is hidden when omitted */
   onOpenDaysOff?: () => void;
   daysOffCount?: number;
+  showCriticalPath?: boolean;
+  onToggleCriticalPath?: () => void;
 }
 
 const iconBtn =
@@ -87,6 +90,8 @@ export default memo(function Header({
   onAddToLinear,
   onOpenDaysOff,
   daysOffCount = 0,
+  showCriticalPath = false,
+  onToggleCriticalPath,
 }: Props) {
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState(false);
@@ -259,6 +264,34 @@ export default memo(function Header({
             </Suspense>
           </ErrorBoundary>
         )}
+
+        {/* Critical Path toggle */}
+        <button
+          type="button"
+          aria-pressed={showCriticalPath}
+          data-testid="critical-path-toggle"
+          data-export-hide
+          onClick={() => {
+            onToggleCriticalPath?.();
+          }}
+          title={showCriticalPath ? 'Hide critical path' : 'Highlight critical path'}
+          style={
+            showCriticalPath
+              ? {
+                  backgroundColor: 'color-mix(in srgb, var(--color-critical) 15%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--color-critical) 45%, transparent)',
+                }
+              : undefined
+          }
+          className={
+            showCriticalPath
+              ? 'flex items-center gap-1.5 px-2.5 h-8 rounded-md text-xs font-medium text-critical border critical-toggle-active transition-colors cursor-pointer whitespace-nowrap shrink-0'
+              : `${ghostBtn} border border-transparent`
+          }
+        >
+          <Route size={14} strokeWidth={1.5} aria-hidden="true" />
+          <span className="text-xs font-medium whitespace-nowrap">Critical Path</span>
+        </button>
 
         {/* Chart legend */}
         <button

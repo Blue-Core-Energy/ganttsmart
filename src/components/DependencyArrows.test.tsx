@@ -803,4 +803,83 @@ describe('DependencyArrows component', () => {
     expect(draggedHeadCoords[2]).toBe(300 - ARROWHEAD_TIP_GAP);
     expect(draggedHeadCoords[3]).toBe(54);
   });
+
+  it('promotes critical and rolled-up critical arrows to foreground strokeWidth 2.5 (3 when selected) and dims background arrows to opacity 0.18', async () => {
+    const bars: BarRect[] = [
+      makeBar('A', { left: 0, right: 100, top: 40, bottom: 60 }),
+      makeBar('B', { left: 200, right: 300, top: 90, bottom: 110 }),
+      makeBar('C', { left: 200, right: 260, top: 140, bottom: 160 }),
+      makeBar('D', { left: 400, right: 500, top: 190, bottom: 210 }),
+      makeBar('P1', { left: 0, right: 120, top: 240, bottom: 260 }),
+      makeBar('P2', { left: 300, right: 420, top: 290, bottom: 310 }),
+    ];
+
+    const edges: DependencyEdge[] = [
+      { sourceId: 'A', targetId: 'B', members: [{ sourceId: 'A', targetId: 'B' }], crossProject: false },
+      { sourceId: 'A', targetId: 'C', members: [{ sourceId: 'A', targetId: 'C' }], crossProject: true },
+      { sourceId: 'B', targetId: 'D', members: [{ sourceId: 'B', targetId: 'D' }], crossProject: false },
+      // Rolled-up edge whose visible endpoints are P1->P2 while critical task-level member is SUB-1->SUB-2
+      { sourceId: 'P1', targetId: 'P2', members: [{ sourceId: 'SUB-1', targetId: 'SUB-2' }], crossProject: false },
+    ];
+    const criticalEdgeKeys = new Set(['A->B', 'B->D', 'SUB-1->SUB-2']);
+    const depViolations = new Map<string, string[]>([['D', ['B']]]);
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          depViolations={depViolations}
+          contentWidth={1000}
+          showCriticalPath={true}
+          criticalEdgeKeys={criticalEdgeKeys}
+        />,
+      );
+    });
+
+    const bgGroup = container?.querySelector('g[data-arrow-group="background"]');
+    expect(bgGroup).not.toBeNull();
+    expect(bgGroup?.getAttribute('opacity')).toBe('0.18');
+    expect(bgGroup?.querySelector('path[data-arrow-source="A"][data-arrow-target="C"]')).not.toBeNull();
+
+    const abPath = container?.querySelector('path[data-arrow-source="A"][data-arrow-target="B"]');
+    const bdPath = container?.querySelector('path[data-arrow-source="B"][data-arrow-target="D"]');
+    const rollupPath = container?.querySelector('path[data-arrow-source="P1"][data-arrow-target="P2"]');
+    expect(abPath?.closest('g[data-arrow-group="background"]')).toBeNull();
+    expect(bdPath?.closest('g[data-arrow-group="background"]')).toBeNull();
+    expect(rollupPath?.closest('g[data-arrow-group="background"]')).toBeNull();
+
+    expect(abPath?.getAttribute('data-critical')).toBe('true');
+    expect(abPath?.getAttribute('stroke-width')).toBe('2.5');
+    expect(abPath?.getAttribute('stroke')).toBe('#f43f5e');
+
+    // Violated critical arrow keeps conflict color #f97316 and strokeWidth 2.5
+    expect(bdPath?.getAttribute('data-critical')).toBe('true');
+    expect(bdPath?.getAttribute('stroke-width')).toBe('2.5');
+    expect(bdPath?.getAttribute('stroke')).toBe('#f97316');
+
+    expect(rollupPath?.getAttribute('data-critical')).toBe('true');
+    expect(rollupPath?.getAttribute('stroke-width')).toBe('2.5');
+
+    // Selecting a critical arrow elevates strokeWidth to 3 and temporarily focuses selection (0.15 bg)
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          depViolations={depViolations}
+          contentWidth={1000}
+          showCriticalPath={true}
+          criticalEdgeKeys={criticalEdgeKeys}
+          selectedArrow={{ sourceId: 'A', targetId: 'B' }}
+        />,
+      );
+    });
+    expect(container?.querySelector('g[data-arrow-group="background"]')?.getAttribute('opacity')).toBe('0.15');
+    expect(abPath?.getAttribute('stroke-width')).toBe('3');
+  });
 });
