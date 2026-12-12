@@ -79,6 +79,13 @@ import {
   ZOOM_STEP,
   zoomDayWidth,
 } from '@/utils/timelineZoom';
+import {
+  planCascadeSchedule,
+  planRelationCascade,
+  type CascadeEdit,
+  type CascadePlanResult,
+  type TaskScheduleUpdate,
+} from '@/utils/cascadeSchedule';
 import { filterExternalTasks, mergeTasksWithExternalOrder, pruneUnlinkedExternalTasks } from '@/utils/crossProject';
 import { planDayOffSnap, saveScheduleSnap, type ScheduleSnap } from '@/utils/daysOff';
 import { wouldCreateDependencyCycle } from '@/utils/dependencies';
@@ -251,6 +258,70 @@ interface NodeStore<T extends { name: string }> {
   pendingBasesRef: RefObject<Map<string, { snapshot: FieldPatch<T>; token: symbol }>>;
 }
 
+const EMPTY_DAYS_OFF: readonly DayOff[] = [];
+const EMPTY_SCHEDULE_UPDATES: ReadonlyMap<string, TaskScheduleUpdate> = new Map();
+
+function indexCascadeUpdates(
+  updates: readonly TaskScheduleUpdate[],
+): [Map<string, TaskScheduleUpdate>, Map<string, Task>] {
+  const byUuid = new Map<string, TaskScheduleUpdate>();
+  const restore = new Map<string, Task>();
+  for (const u of updates) {
+    byUuid.set(u.task.uuid, u);
+    restore.set(u.task.uuid, u.task);
+  }
+  return [byUuid, restore];
+}
+
+function applyScheduleUpdatesToList(
+  list: Task[],
+  updatesByUuid: ReadonlyMap<string, TaskScheduleUpdate>,
+  restoreByUuid?: ReadonlyMap<string, Task>,
+): Task[] {
+  let next: Task[] | null = null;
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    if (!t) continue;
+    const u = updatesByUuid.get(t.uuid);
+    const orig = u ? undefined : restoreByUuid?.get(t.uuid);
+    if (!u && !orig) continue;
+    if (!next) next = list.slice();
+    next[i] = u
+      ? mergePatch(t, {
+          startDate: u.nextStartDate,
+          due: u.nextDue,
+          isDueImplicit: undefined,
+          ...(u.promoted ? { isUnscheduled: undefined, isUnscheduledExternal: undefined } : {}),
+        })
+      : mergePatch(t, {
+          startDate: orig?.startDate ?? null,
+          due: orig?.due ?? '',
+          isDueImplicit: orig?.isDueImplicit,
+        });
+  }
+  return next ?? list;
+}
+
+const TASK_LIST_KEYS = ['tasks', 'unscheduledTasks', 'externalTasks', 'externalUnscheduledTasks'] as const;
+
+function patchLoadedSchedule(
+  loaded: LoadedProjectTasks,
+  updatesByUuid: ReadonlyMap<string, TaskScheduleUpdate>,
+  restoreByUuid?: ReadonlyMap<string, Task>,
+): LoadedProjectTasks {
+  if (updatesByUuid.size === 0 && (!restoreByUuid || restoreByUuid.size === 0)) return loaded;
+  let next: LoadedProjectTasks | null = null;
+  for (const key of TASK_LIST_KEYS) {
+    const prevList = loaded[key];
+    const nextList = applyScheduleUpdatesToList(prevList, updatesByUuid, restoreByUuid);
+    if (nextList !== prevList) {
+      if (!next) next = { ...loaded };
+      next[key] = nextList;
+    }
+  }
+  return next ?? loaded;
+}
+
 interface MutateTaskFieldParams {
   taskUuid: string;
   debounceGroupKey?: string;
@@ -258,6 +329,7 @@ interface MutateTaskFieldParams {
   /** Reads the fields touched by `apply`, so they can be restored without touching other edits */
   fields: (task: Task) => FieldPatch<Task>;
   validate?: (task: Task) => string | null;
+  planCascade?: (tasks: readonly Task[], baseTask: Task) => CascadePlanResult;
   persist: () => Promise<void>;
   undoPersist?: ((task: Task) => Promise<void>) | null;
   successMessage: string;
@@ -333,9 +405,10 @@ type FetchIssuesResult = Awaited<ReturnType<typeof fetchIssues>>;
 export function useLinearData(
   onAuthError?: () => void,
   requestedScopeOrProjectId?: RequestedScopeInput,
-  daysOff?: readonly DayOff[],
+  daysOffEntries: readonly DayOff[] = EMPTY_DAYS_OFF,
 ) {
   const requestedScopeRef = useLatestRef(requestedScopeOrProjectId);
+  const daysOffEntriesRef = useLatestRef(daysOffEntries);
   const onAuthErrorRef = useLatestRef(onAuthError);
   const undoQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -400,6 +473,7 @@ export function useLinearData(
         promotedLocalPids: Set<string>;
         promotedExternalPids: Set<string>;
         originalTasksByPid: Map<string, Task>;
+        downstreamOriginals: Map<string, Task>;
         token: symbol;
       }
     >
@@ -553,8 +627,8 @@ export function useLinearData(
   );
 
   const durationDaysOff = useMemo(
-    () => (sortRules.some((r) => r.key === 'duration') ? daysOff : undefined),
-    [sortRules, daysOff],
+    () => (sortRules.some((r) => r.key === 'duration') ? daysOffEntries : undefined),
+    [sortRules, daysOffEntries],
   );
 
   // Unfiltered tree derivation is memoized independently of deferredFilters so keystrokes don't run a second pass
@@ -1965,6 +2039,7 @@ export function useLinearData(
       apply,
       fields,
       validate,
+      planCascade,
       persist,
       undoPersist,
       successMessage,
@@ -2049,6 +2124,35 @@ export function useLinearData(
       const appliedTask = apply(foundTask);
       const appliedFields = fields(appliedTask);
 
+      // Build cascade baseline restoring any prior uncommitted debounce-group edits
+      const downstreamOriginals = new Map<string, Task>(existingBase?.downstreamOriginals);
+      let cascadeInputTasks: readonly Task[] = allKnownTasksRef.current;
+      if (existingBase) {
+        cascadeInputTasks = cascadeInputTasks.map((t) => {
+          if (t.uuid === taskUuid) return mergePatch(t, snapshot);
+          const origDownstream = existingBase.downstreamOriginals.get(t.uuid);
+          if (!origDownstream) return t;
+          return mergePatch(t, {
+            startDate: origDownstream.startDate,
+            due: origDownstream.due,
+            isDueImplicit: origDownstream.isDueImplicit,
+          });
+        });
+      }
+      const cascadePlan = planCascade ? planCascade(cascadeInputTasks, baseTask) : null;
+      const downstreamUpdates = cascadePlan ? cascadePlan.updates.filter((u) => u.task.uuid !== taskUuid) : [];
+      const activeDownstreamOriginals = new Map<string, Task>();
+      for (const u of downstreamUpdates) {
+        activeDownstreamOriginals.set(u.task.uuid, downstreamOriginals.get(u.task.uuid) ?? u.task);
+      }
+      const downstreamUpdateByUuid = new Map(downstreamUpdates.map((u) => [u.task.uuid, u]));
+      const staleDownstreamByUuid = new Map<string, Task>();
+      for (const [uuid, orig] of downstreamOriginals.entries()) {
+        if (!downstreamUpdateByUuid.has(uuid)) {
+          staleDownstreamByUuid.set(uuid, orig);
+        }
+      }
+
       // Record per-cache unscheduled status before applying so rollback restores each cache accurately
       const promotedLocalPids = new Set<string>(existingBase?.promotedLocalPids);
       const promotedExternalPids = new Set<string>(existingBase?.promotedExternalPids);
@@ -2075,113 +2179,107 @@ export function useLinearData(
           promotedLocalPids,
           promotedExternalPids,
           originalTasksByPid,
+          downstreamOriginals: activeDownstreamOriginals,
           token: opToken,
         });
       }
 
-      const applyToCollection = () => {
+      const applyPair = (sched: Task[], unsched: Task[], ext: boolean): [Task[], Task[]] => {
+        let nextSched = sched.map((t) => (t.uuid === taskUuid ? mergePatch(t, appliedFields) : t));
+        const origU = promoteUnscheduled ? unsched.find((t) => t.uuid === taskUuid) : undefined;
+        if (origU) {
+          const promoted = mergePatch(
+            apply(origU),
+            ext ? { isUnscheduledExternal: undefined } : { isUnscheduled: undefined },
+          );
+          if (!nextSched.some((t) => t.uuid === taskUuid)) nextSched = [...nextSched, promoted];
+          return [nextSched, unsched.filter((t) => t.uuid !== taskUuid)];
+        }
+        return [nextSched, unsched.map((t) => (t.uuid === taskUuid ? mergePatch(t, appliedFields) : t))];
+      };
+
+      const revertPair = (
+        sched: Task[],
+        unsched: Task[],
+        wasPromoted: boolean,
+        orig: Task,
+        ext: boolean,
+      ): [Task[], Task[]] => {
+        if (wasPromoted && sched.some((t) => t.uuid === taskUuid)) {
+          const restored = ext
+            ? { ...mergePatch(orig, snapshot), isUnscheduledExternal: true }
+            : mergePatch(orig, snapshot);
+          return [
+            sched.filter((t) => t.uuid !== taskUuid),
+            unsched.some((t) => t.uuid === taskUuid)
+              ? unsched.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t))
+              : [...unsched, restored],
+          ];
+        }
+        return [
+          sched.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t)),
+          unsched.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t)),
+        ];
+      };
+
+      const hasRootInLoaded = (loaded: LoadedProjectTasks) =>
+        TASK_LIST_KEYS.some((k) => loaded[k].some((t) => t.uuid === taskUuid));
+
+      const applyCollection = (restoreStale: boolean) => {
+        const staleMap = restoreStale ? staleDownstreamByUuid : undefined;
         updateAllCachedTasks((loaded) => {
-          const hasAny =
-            loaded.tasks.some((t) => t.uuid === taskUuid) ||
-            loaded.unscheduledTasks.some((t) => t.uuid === taskUuid) ||
-            loaded.externalTasks.some((t) => t.uuid === taskUuid) ||
-            loaded.externalUnscheduledTasks.some((t) => t.uuid === taskUuid);
-          if (!hasAny) return loaded;
-
-          let nextTasks = loaded.tasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, appliedFields) : t));
-          let nextUnscheduled = loaded.unscheduledTasks;
-          const origUnscheduled = promoteUnscheduled
-            ? loaded.unscheduledTasks.find((t) => t.uuid === taskUuid)
-            : undefined;
-          if (origUnscheduled) {
-            const promoted = mergePatch(apply(origUnscheduled), { isUnscheduled: undefined });
-            nextUnscheduled = loaded.unscheduledTasks.filter((t) => t.uuid !== taskUuid);
-            if (!nextTasks.some((t) => t.uuid === taskUuid)) {
-              nextTasks = [...nextTasks, promoted];
-            }
-          } else {
-            nextUnscheduled = loaded.unscheduledTasks.map((t) =>
-              t.uuid === taskUuid ? mergePatch(t, appliedFields) : t,
-            );
+          if (!hasRootInLoaded(loaded)) {
+            return patchLoadedSchedule(loaded, downstreamUpdateByUuid, staleMap);
           }
-
-          let nextExtTasks = loaded.externalTasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, appliedFields) : t));
-          let nextExtUnscheduled = loaded.externalUnscheduledTasks;
-          const origExt = promoteUnscheduled
-            ? loaded.externalUnscheduledTasks.find((t) => t.uuid === taskUuid)
-            : undefined;
-          if (origExt) {
-            const promotedExt = mergePatch(apply(origExt), { isUnscheduledExternal: undefined });
-            nextExtUnscheduled = loaded.externalUnscheduledTasks.filter((t) => t.uuid !== taskUuid);
-            if (!nextExtTasks.some((t) => t.uuid === taskUuid)) {
-              nextExtTasks = [...nextExtTasks, promotedExt];
-            }
-          } else {
-            nextExtUnscheduled = loaded.externalUnscheduledTasks.map((t) =>
-              t.uuid === taskUuid ? mergePatch(t, appliedFields) : t,
-            );
-          }
-
-          return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnscheduled,
-            externalTasks: nextExtTasks,
-            externalUnscheduledTasks: nextExtUnscheduled,
-          };
+          const [tasks, unscheduledTasks] = applyPair(loaded.tasks, loaded.unscheduledTasks, false);
+          const [externalTasks, externalUnscheduledTasks] = applyPair(
+            loaded.externalTasks,
+            loaded.externalUnscheduledTasks,
+            true,
+          );
+          return patchLoadedSchedule(
+            { ...loaded, tasks, unscheduledTasks, externalTasks, externalUnscheduledTasks },
+            downstreamUpdateByUuid,
+            staleMap,
+          );
         });
       };
 
       const revertCollection = () => {
         updateAllCachedTasks((loaded, pid) => {
-          const hasAny =
-            loaded.tasks.some((t) => t.uuid === taskUuid) ||
-            loaded.unscheduledTasks.some((t) => t.uuid === taskUuid) ||
-            loaded.externalTasks.some((t) => t.uuid === taskUuid) ||
-            loaded.externalUnscheduledTasks.some((t) => t.uuid === taskUuid);
-          if (!hasAny) return loaded;
-
-          let nextTasks = loaded.tasks;
-          let nextUnscheduled = loaded.unscheduledTasks;
-          if (promotedLocalPids.has(pid) && loaded.tasks.some((t) => t.uuid === taskUuid)) {
-            const orig = originalTasksByPid.get(pid) ?? foundTask;
-            nextTasks = loaded.tasks.filter((t) => t.uuid !== taskUuid);
-            nextUnscheduled = loaded.unscheduledTasks.some((t) => t.uuid === taskUuid)
-              ? loaded.unscheduledTasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t))
-              : [...loaded.unscheduledTasks, mergePatch(orig, snapshot)];
-          } else {
-            nextTasks = loaded.tasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t));
-            nextUnscheduled = loaded.unscheduledTasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t));
+          if (!hasRootInLoaded(loaded)) {
+            return patchLoadedSchedule(loaded, EMPTY_SCHEDULE_UPDATES, activeDownstreamOriginals);
           }
-
-          let nextExtTasks = loaded.externalTasks;
-          let nextExtUnscheduled = loaded.externalUnscheduledTasks;
-          if (promotedExternalPids.has(pid) && loaded.externalTasks.some((t) => t.uuid === taskUuid)) {
-            const origExt = originalTasksByPid.get(`${pid}:ext`) ?? foundTask;
-            nextExtTasks = loaded.externalTasks.filter((t) => t.uuid !== taskUuid);
-            nextExtUnscheduled = loaded.externalUnscheduledTasks.some((t) => t.uuid === taskUuid)
-              ? loaded.externalUnscheduledTasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t))
-              : [...loaded.externalUnscheduledTasks, { ...mergePatch(origExt, snapshot), isUnscheduledExternal: true }];
-          } else {
-            nextExtTasks = loaded.externalTasks.map((t) => (t.uuid === taskUuid ? mergePatch(t, snapshot) : t));
-            nextExtUnscheduled = loaded.externalUnscheduledTasks.map((t) =>
-              t.uuid === taskUuid ? mergePatch(t, snapshot) : t,
-            );
-          }
-
-          return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnscheduled,
-            externalTasks: nextExtTasks,
-            externalUnscheduledTasks: nextExtUnscheduled,
-          };
+          const [tasks, unscheduledTasks] = revertPair(
+            loaded.tasks,
+            loaded.unscheduledTasks,
+            promotedLocalPids.has(pid),
+            originalTasksByPid.get(pid) ?? foundTask,
+            false,
+          );
+          const [externalTasks, externalUnscheduledTasks] = revertPair(
+            loaded.externalTasks,
+            loaded.externalUnscheduledTasks,
+            promotedExternalPids.has(pid),
+            originalTasksByPid.get(`${pid}:ext`) ?? foundTask,
+            true,
+          );
+          return patchLoadedSchedule(
+            { ...loaded, tasks, unscheduledTasks, externalTasks, externalUnscheduledTasks },
+            EMPTY_SCHEDULE_UPDATES,
+            activeDownstreamOriginals,
+          );
         });
       };
 
       return runOptimisticMutation({
-        applyLocal: applyToCollection,
+        applyLocal: () => {
+          applyCollection(true);
+        },
         revertLocal: revertCollection,
+        rollbackRevert: () => {
+          applyCollection(false);
+        },
         persist,
         ...(debounceGroupKey
           ? {
@@ -2200,7 +2298,14 @@ export function useLinearData(
         ...(onRetry ? { onRetry } : {}),
       });
     },
-    [allowExternalEdits, activeScopeRef, tasksByProjectIdRef, updateAllCachedTasks, runOptimisticMutation],
+    [
+      allowExternalEdits,
+      activeScopeRef,
+      allKnownTasksRef,
+      tasksByProjectIdRef,
+      updateAllCachedTasks,
+      runOptimisticMutation,
+    ],
   );
 
   const projectStore = useMemo<NodeStore<ProjectNode>>(
@@ -2312,6 +2417,17 @@ export function useLinearData(
     [runOptimisticMutation],
   );
 
+  const cascadeEdit = useCallback(
+    (baseTasks: readonly Task[], edit: CascadeEdit) =>
+      planCascadeSchedule({
+        tasks: baseTasks,
+        edit,
+        daysOff: daysOffEntriesRef.current,
+        allowExternalEdits,
+      }),
+    [daysOffEntriesRef, allowExternalEdits],
+  );
+
   // Issue schedule mutations (kept backwards-compatible)
   const reschedule = useCallback(
     async (taskUuid: string, newDueDate: string): Promise<boolean> =>
@@ -2322,6 +2438,7 @@ export function useLinearData(
         validate: (t) => (t.startDate && newDueDate < t.startDate ? 'Due date cannot be before start date' : null),
         apply: (t) => mergePatch(t, { due: newDueDate, isDueImplicit: undefined }),
         fields: (t) => ({ due: t.due, isDueImplicit: t.isDueImplicit }),
+        planCascade: (baseTasks) => cascadeEdit(baseTasks, { taskUuid, due: newDueDate }),
         persist: () => updateIssueDueDate(taskUuid, newDueDate),
         undoPersist: (task) => {
           const prevDue = task.due && !task.isDueImplicit ? task.due : null;
@@ -2332,7 +2449,7 @@ export function useLinearData(
         failureMessage: 'Failed to update due date',
         onRetry: () => reschedule(taskUuid, newDueDate),
       }),
-    [mutateTaskField],
+    [mutateTaskField, cascadeEdit],
   );
 
   const rescheduleStart = useCallback(
@@ -2347,6 +2464,7 @@ export function useLinearData(
             : null,
         apply: (t) => ({ ...t, startDate: newStartDate }),
         fields: (t) => ({ startDate: t.startDate }),
+        planCascade: (baseTasks) => cascadeEdit(baseTasks, { taskUuid, startDate: newStartDate }),
         persist: () => updateIssueStartDate(taskUuid, newStartDate),
         undoPersist: (task) => updateIssueStartDate(taskUuid, task.startDate),
         successMessage: newStartDate ? 'Start date updated' : 'Start date cleared',
@@ -2354,7 +2472,7 @@ export function useLinearData(
         failureMessage: 'Failed to update start date',
         onRetry: () => rescheduleStart(taskUuid, newStartDate),
       }),
-    [mutateTaskField],
+    [mutateTaskField, cascadeEdit],
   );
 
   const rescheduleRange = useCallback(
@@ -2366,6 +2484,7 @@ export function useLinearData(
         validate: () => (newStartDate && newStartDate > newDueDate ? 'Start date cannot be after due date' : null),
         apply: (t) => mergePatch(t, { due: newDueDate, startDate: newStartDate, isDueImplicit: undefined }),
         fields: (t) => ({ due: t.due, startDate: t.startDate, isDueImplicit: t.isDueImplicit }),
+        planCascade: (baseTasks) => cascadeEdit(baseTasks, { taskUuid, due: newDueDate, startDate: newStartDate }),
         persist: () => updateIssueSchedule(taskUuid, { dueDate: newDueDate, startDate: newStartDate }),
         undoPersist: (task) => {
           const prevDue = task.isDueImplicit ? null : task.due || null;
@@ -2376,7 +2495,7 @@ export function useLinearData(
         failureMessage: 'Failed to update schedule',
         onRetry: () => rescheduleRange(taskUuid, newDueDate, newStartDate),
       }),
-    [mutateTaskField],
+    [mutateTaskField, cascadeEdit],
   );
 
   // Unified schedule mutations for Issue / Project / Initiative rows
@@ -3168,7 +3287,7 @@ export function useLinearData(
           return t;
         });
 
-      const applyAddLocal = () => {
+      const applyAddLocal = (updatesByUuid: ReadonlyMap<string, TaskScheduleUpdate> = EMPTY_SCHEDULE_UPDATES) => {
         updateAllCachedTasks((loaded) => {
           const hasLocalSource =
             loaded.tasks.some((t) => t.id === sourceTaskId) ||
@@ -3223,30 +3342,29 @@ export function useLinearData(
           }
           if (toAddExtU.length > 0) nextExtUnsched = applyAdd([...nextExtUnsched, ...toAddExtU]);
 
-          return {
-            ...loaded,
-            tasks: applyAdd(loaded.tasks),
-            unscheduledTasks: applyAdd(loaded.unscheduledTasks),
-            externalTasks: nextExt,
-            externalUnscheduledTasks: nextExtUnsched,
-          };
+          return patchLoadedSchedule(
+            {
+              ...loaded,
+              tasks: applyAdd(loaded.tasks),
+              unscheduledTasks: applyAdd(loaded.unscheduledTasks),
+              externalTasks: nextExt,
+              externalUnscheduledTasks: nextExtUnsched,
+            },
+            updatesByUuid,
+          );
         });
       };
 
-      const applyRemoveLocal = () => {
+      const applyRemoveLocal = (restoreByUuid?: ReadonlyMap<string, Task>) => {
         updateAllCachedTasks((loaded) => {
-          const nextTasks = applyRemove(loaded.tasks);
-          const nextUnsched = applyRemove(loaded.unscheduledTasks);
-          const updatedLocals = [...nextTasks, ...nextUnsched];
+          const next = { ...loaded };
+          for (const k of TASK_LIST_KEYS) next[k] = applyRemove(loaded[k]);
+          const patched = patchLoadedSchedule(next, EMPTY_SCHEDULE_UPDATES, restoreByUuid);
+          const updatedLocals = [...patched.tasks, ...patched.unscheduledTasks];
           return {
-            ...loaded,
-            tasks: nextTasks,
-            unscheduledTasks: nextUnsched,
-            externalTasks: pruneUnlinkedExternalTasks(applyRemove(loaded.externalTasks), updatedLocals),
-            externalUnscheduledTasks: pruneUnlinkedExternalTasks(
-              applyRemove(loaded.externalUnscheduledTasks),
-              updatedLocals,
-            ),
+            ...patched,
+            externalTasks: pruneUnlinkedExternalTasks(patched.externalTasks, updatedLocals),
+            externalUnscheduledTasks: pruneUnlinkedExternalTasks(patched.externalUnscheduledTasks, updatedLocals),
           };
         });
       };
@@ -3274,6 +3392,13 @@ export function useLinearData(
       }
 
       const { applyAdd, applyAddLocal, applyRemoveLocal } = makeRelationEdgeOps(sourceTask, targetTask);
+      const cascadePlan = planRelationCascade({
+        tasks: knownTasks,
+        addedEdges: [{ sourceId: sourceTaskId, targetId: targetTaskId }],
+        daysOff: daysOffEntriesRef.current,
+        allowExternalEdits,
+      });
+      const [cascadeUpdateByUuid, cascadeRestoreByUuid] = indexCascadeUpdates(cascadePlan.updates);
       const hiddenSuffix =
         !showExternalRef.current && (sourceTask.isExternal || targetTask.isExternal)
           ? ' (cross-project rows hidden)'
@@ -3281,16 +3406,18 @@ export function useLinearData(
 
       await runOptimisticMutation({
         applyLocal: () => {
-          updateAllCachedTasks((loaded) => ({
-            ...loaded,
-            tasks: applyAdd(loaded.tasks),
-            unscheduledTasks: applyAdd(loaded.unscheduledTasks),
-            externalTasks: applyAdd(loaded.externalTasks),
-            externalUnscheduledTasks: applyAdd(loaded.externalUnscheduledTasks),
-          }));
+          updateAllCachedTasks((loaded) => {
+            const next = { ...loaded };
+            for (const k of TASK_LIST_KEYS) next[k] = applyAdd(loaded[k]);
+            return patchLoadedSchedule(next, cascadeUpdateByUuid);
+          });
         },
-        revertLocal: applyRemoveLocal,
-        rollbackRevert: applyAddLocal,
+        revertLocal: () => {
+          applyRemoveLocal(cascadeRestoreByUuid);
+        },
+        rollbackRevert: () => {
+          applyAddLocal(cascadeUpdateByUuid);
+        },
         persist: () => createIssueRelation(sourceTask.uuid, targetTask.uuid),
         targetKey: `relation:${sourceTaskId}:${targetTaskId}`,
         undoLabel: `${sourceTaskId} blocks ${targetTaskId}`,
@@ -3299,7 +3426,15 @@ export function useLinearData(
         failureMessage: 'Failed to create relation',
       });
     },
-    [allKnownTasksRef, showExternalRef, makeRelationEdgeOps, updateAllCachedTasks, runOptimisticMutation],
+    [
+      allKnownTasksRef,
+      showExternalRef,
+      daysOffEntriesRef,
+      allowExternalEdits,
+      makeRelationEdgeOps,
+      updateAllCachedTasks,
+      runOptimisticMutation,
+    ],
   );
 
   const removeRelation = useCallback(
@@ -3374,66 +3509,59 @@ export function useLinearData(
         if (tgt && !tgt.blockedBy.includes(sourceId)) tgt.blockedBy.push(sourceId);
       };
 
-      const applyEdges = (list: Task[], pairs: RelationPair[]): Task[] => {
+      const patchPairEdges = (list: Task[], pairs: RelationPair[], mode: 'add' | 'remove'): Task[] => {
         if (pairs.length === 0) return list;
-        const addBlocksBySource = new Map<string, Set<string>>();
-        const addBlockedByTarget = new Map<string, Set<string>>();
+        const blocksBySrc = new Map<string, Set<string>>();
+        const blockedByTgt = new Map<string, Set<string>>();
+        const pushSet = (m: Map<string, Set<string>>, k: string, v: string) => {
+          let s = m.get(k);
+          if (!s) {
+            s = new Set();
+            m.set(k, s);
+          }
+          s.add(v);
+        };
         for (const p of pairs) {
-          let b = addBlocksBySource.get(p.sourceTask.id);
-          if (!b) {
-            b = new Set();
-            addBlocksBySource.set(p.sourceTask.id, b);
-          }
-          b.add(p.targetTask.id);
-
-          let bb = addBlockedByTarget.get(p.targetTask.id);
-          if (!bb) {
-            bb = new Set();
-            addBlockedByTarget.set(p.targetTask.id, bb);
-          }
-          bb.add(p.sourceTask.id);
+          pushSet(blocksBySrc, p.sourceTask.id, p.targetTask.id);
+          pushSet(blockedByTgt, p.targetTask.id, p.sourceTask.id);
         }
         return list.map((t) => {
-          const extraBlocks = addBlocksBySource.get(t.id);
-          const extraBlockedBy = addBlockedByTarget.get(t.id);
-          if (!extraBlocks && !extraBlockedBy) return t;
+          const bSet = blocksBySrc.get(t.id);
+          const bbSet = blockedByTgt.get(t.id);
+          if (!bSet && !bbSet) return t;
           return {
             ...t,
-            blocks: extraBlocks ? [...new Set([...t.blocks, ...extraBlocks])] : t.blocks,
-            blockedBy: extraBlockedBy ? [...new Set([...t.blockedBy, ...extraBlockedBy])] : t.blockedBy,
+            blocks: bSet
+              ? mode === 'add'
+                ? [...new Set([...t.blocks, ...bSet])]
+                : t.blocks.filter((id) => !bSet.has(id))
+              : t.blocks,
+            blockedBy: bbSet
+              ? mode === 'add'
+                ? [...new Set([...t.blockedBy, ...bbSet])]
+                : t.blockedBy.filter((id) => !bbSet.has(id))
+              : t.blockedBy,
           };
         });
       };
 
-      const removeEdges = (list: Task[], pairs: RelationPair[]): Task[] => {
-        if (pairs.length === 0) return list;
-        const remBlocksBySource = new Map<string, Set<string>>();
-        const remBlockedByTarget = new Map<string, Set<string>>();
-        for (const p of pairs) {
-          let b = remBlocksBySource.get(p.sourceTask.id);
-          if (!b) {
-            b = new Set();
-            remBlocksBySource.set(p.sourceTask.id, b);
-          }
-          b.add(p.targetTask.id);
-
-          let bb = remBlockedByTarget.get(p.targetTask.id);
-          if (!bb) {
-            bb = new Set();
-            remBlockedByTarget.set(p.targetTask.id, bb);
-          }
-          bb.add(p.sourceTask.id);
-        }
-        return list.map((t) => {
-          const dropBlocks = remBlocksBySource.get(t.id);
-          const dropBlockedBy = remBlockedByTarget.get(t.id);
-          if (!dropBlocks && !dropBlockedBy) return t;
-          return {
-            ...t,
-            blocks: dropBlocks ? t.blocks.filter((id) => !dropBlocks.has(id)) : t.blocks,
-            blockedBy: dropBlockedBy ? t.blockedBy.filter((id) => !dropBlockedBy.has(id)) : t.blockedBy,
-          };
-        });
+      const patchEdgesLoaded = (
+        loaded: LoadedProjectTasks,
+        pairs: RelationPair[],
+        mode: 'add' | 'remove',
+        updatesByUuid: ReadonlyMap<string, TaskScheduleUpdate>,
+        restoreByUuid?: ReadonlyMap<string, Task>,
+      ): LoadedProjectTasks => {
+        const next = { ...loaded };
+        for (const k of TASK_LIST_KEYS) next[k] = patchPairEdges(loaded[k], pairs, mode);
+        const patched = patchLoadedSchedule(next, updatesByUuid, restoreByUuid);
+        if (mode === 'add') return patched;
+        const updatedLocals = [...patched.tasks, ...patched.unscheduledTasks];
+        return {
+          ...patched,
+          externalTasks: pruneUnlinkedExternalTasks(patched.externalTasks, updatedLocals),
+          externalUnscheduledTasks: pruneUnlinkedExternalTasks(patched.externalUnscheduledTasks, updatedLocals),
+        };
       };
 
       const failed: Array<{ id: string; reason: string }> = [];
@@ -3567,15 +3695,22 @@ export function useLinearData(
       }
 
       const addedProjectSummaries = [...addedProjectSummariesMap.values()];
+      const preCascadeTasks = [
+        ...knownTasks,
+        ...addedLocalTasks,
+        ...addedExtScheduledTasks,
+        ...addedExtUnscheduledTasks,
+      ];
+      const initialCascadePlan = planRelationCascade({
+        tasks: preCascadeTasks,
+        addedEdges: validPairs.map((p) => ({ sourceId: p.sourceTask.id, targetId: p.targetTask.id })),
+        daysOff: daysOffEntriesRef.current,
+        allowExternalEdits,
+      });
+      const [initialCascadeByUuid, initialRestoreByUuid] = indexCascadeUpdates(initialCascadePlan.updates);
 
       mutationEpochRef.current++;
-      updateAllCachedTasks((loaded) => ({
-        ...loaded,
-        tasks: applyEdges(loaded.tasks, validPairs),
-        unscheduledTasks: applyEdges(loaded.unscheduledTasks, validPairs),
-        externalTasks: applyEdges(loaded.externalTasks, validPairs),
-        externalUnscheduledTasks: applyEdges(loaded.externalUnscheduledTasks, validPairs),
-      }));
+      updateAllCachedTasks((loaded) => patchEdgesLoaded(loaded, validPairs, 'add', initialCascadeByUuid));
 
       if (targetProjectIdForCache) {
         updateProjectTasksInCache(targetProjectIdForCache, (loaded) => {
@@ -3595,21 +3730,21 @@ export function useLinearData(
                     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id),
                 )
               : loaded.externalProjects;
-          return {
-            ...loaded,
-            tasks: applyEdges(extraLocal.length > 0 ? [...loaded.tasks, ...extraLocal] : loaded.tasks, validPairs),
-            externalTasks: applyEdges(
-              extraExt.length > 0 ? [...loaded.externalTasks, ...extraExt] : loaded.externalTasks,
-              validPairs,
-            ),
-            externalUnscheduledTasks: applyEdges(
-              extraExtU.length > 0
-                ? [...loaded.externalUnscheduledTasks, ...extraExtU]
-                : loaded.externalUnscheduledTasks,
-              validPairs,
-            ),
-            ...(nextExtProjs !== loaded.externalProjects ? { externalProjects: nextExtProjs } : {}),
-          };
+          return patchEdgesLoaded(
+            {
+              ...loaded,
+              tasks: extraLocal.length > 0 ? [...loaded.tasks, ...extraLocal] : loaded.tasks,
+              externalTasks: extraExt.length > 0 ? [...loaded.externalTasks, ...extraExt] : loaded.externalTasks,
+              externalUnscheduledTasks:
+                extraExtU.length > 0
+                  ? [...loaded.externalUnscheduledTasks, ...extraExtU]
+                  : loaded.externalUnscheduledTasks,
+              ...(nextExtProjs !== loaded.externalProjects ? { externalProjects: nextExtProjs } : {}),
+            },
+            validPairs,
+            'add',
+            initialCascadeByUuid,
+          );
         });
       }
 
@@ -3643,22 +3778,29 @@ export function useLinearData(
           handleAuthExpired(authExpiredDuringPersist);
         }
 
+        const finalUpdates =
+          failedPairs.length === 0
+            ? initialCascadePlan.updates
+            : succeededPairs.length > 0
+              ? planRelationCascade({
+                  tasks: preCascadeTasks,
+                  addedEdges: succeededPairs.map((p) => ({ sourceId: p.sourceTask.id, targetId: p.targetTask.id })),
+                  daysOff: daysOffEntriesRef.current,
+                  allowExternalEdits,
+                }).updates
+              : [];
+        const [finalCascadeByUuid, finalRestoreByUuid] = indexCascadeUpdates(finalUpdates);
+
         if (failedPairs.length > 0) {
-          updateAllCachedTasks((loaded) => {
-            const nextTasks = removeEdges(loaded.tasks, failedPairs);
-            const nextUnsched = removeEdges(loaded.unscheduledTasks, failedPairs);
-            const updatedLocals = [...nextTasks, ...nextUnsched];
-            return {
-              ...loaded,
-              tasks: nextTasks,
-              unscheduledTasks: nextUnsched,
-              externalTasks: pruneUnlinkedExternalTasks(removeEdges(loaded.externalTasks, failedPairs), updatedLocals),
-              externalUnscheduledTasks: pruneUnlinkedExternalTasks(
-                removeEdges(loaded.externalUnscheduledTasks, failedPairs),
-                updatedLocals,
-              ),
-            };
-          });
+          const staleCascadeRestoreByUuid = new Map<string, Task>();
+          for (const [uuid, orig] of initialRestoreByUuid.entries()) {
+            if (!finalCascadeByUuid.has(uuid)) {
+              staleCascadeRestoreByUuid.set(uuid, orig);
+            }
+          }
+          updateAllCachedTasks((loaded) =>
+            patchEdgesLoaded(loaded, failedPairs, 'remove', finalCascadeByUuid, staleCascadeRestoreByUuid),
+          );
         }
 
         if (scopeKeyString(activeScopeRef.current) !== originScopeKey) {
@@ -3678,24 +3820,9 @@ export function useLinearData(
               : `${succeededPairs.length} dependencies on ${anchorTask.id}`;
 
           const revertLocal = () => {
-            updateAllCachedTasks((loaded) => {
-              const nextTasks = removeEdges(loaded.tasks, succeededPairs);
-              const nextUnsched = removeEdges(loaded.unscheduledTasks, succeededPairs);
-              const updatedLocals = [...nextTasks, ...nextUnsched];
-              return {
-                ...loaded,
-                tasks: nextTasks,
-                unscheduledTasks: nextUnsched,
-                externalTasks: pruneUnlinkedExternalTasks(
-                  removeEdges(loaded.externalTasks, succeededPairs),
-                  updatedLocals,
-                ),
-                externalUnscheduledTasks: pruneUnlinkedExternalTasks(
-                  removeEdges(loaded.externalUnscheduledTasks, succeededPairs),
-                  updatedLocals,
-                ),
-              };
-            });
+            updateAllCachedTasks((loaded) =>
+              patchEdgesLoaded(loaded, succeededPairs, 'remove', EMPTY_SCHEDULE_UPDATES, finalRestoreByUuid),
+            );
           };
 
           const revertPersist = async () => {
@@ -3707,13 +3834,7 @@ export function useLinearData(
           };
 
           const rollbackRevert = () => {
-            updateAllCachedTasks((loaded) => ({
-              ...loaded,
-              tasks: applyEdges(loaded.tasks, succeededPairs),
-              unscheduledTasks: applyEdges(loaded.unscheduledTasks, succeededPairs),
-              externalTasks: applyEdges(loaded.externalTasks, succeededPairs),
-              externalUnscheduledTasks: applyEdges(loaded.externalUnscheduledTasks, succeededPairs),
-            }));
+            updateAllCachedTasks((loaded) => patchEdgesLoaded(loaded, succeededPairs, 'add', finalCascadeByUuid));
             if (targetProjectIdForCache) {
               updateProjectTasksInCache(targetProjectIdForCache, (loaded) => {
                 const existingLocal = new Set(loaded.tasks.map((t) => t.uuid));
@@ -3732,18 +3853,20 @@ export function useLinearData(
                 const addL = dedup(toRestoreLocal);
                 const addE = dedup(toRestoreExt);
                 const addEU = dedup(toRestoreExtU);
-                return {
-                  ...loaded,
-                  tasks: applyEdges(addL.length > 0 ? [...loaded.tasks, ...addL] : loaded.tasks, succeededPairs),
-                  externalTasks: applyEdges(
-                    addE.length > 0 ? [...loaded.externalTasks, ...addE] : loaded.externalTasks,
-                    succeededPairs,
-                  ),
-                  externalUnscheduledTasks: applyEdges(
-                    addEU.length > 0 ? [...loaded.externalUnscheduledTasks, ...addEU] : loaded.externalUnscheduledTasks,
-                    succeededPairs,
-                  ),
-                };
+                return patchEdgesLoaded(
+                  {
+                    ...loaded,
+                    tasks: addL.length > 0 ? [...loaded.tasks, ...addL] : loaded.tasks,
+                    externalTasks: addE.length > 0 ? [...loaded.externalTasks, ...addE] : loaded.externalTasks,
+                    externalUnscheduledTasks:
+                      addEU.length > 0
+                        ? [...loaded.externalUnscheduledTasks, ...addEU]
+                        : loaded.externalUnscheduledTasks,
+                  },
+                  succeededPairs,
+                  'add',
+                  finalCascadeByUuid,
+                );
               });
             }
           };
@@ -3775,6 +3898,8 @@ export function useLinearData(
       allKnownTasksRef,
       activeScopeRef,
       showExternalRef,
+      daysOffEntriesRef,
+      allowExternalEdits,
       handleAuthExpired,
       updateAllCachedTasks,
       updateProjectTasksInCache,
