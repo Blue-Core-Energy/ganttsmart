@@ -501,7 +501,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(allArrows).toHaveCount(1);
     await expect(arrow('ENG-201', 'ENG-210')).toHaveCount(0);
 
-    // The rolled-up arrow leaves the parent bar's right edge and its arrowhead tip stops 3px short of the target bar's left edge
+    // The rolled-up arrow leaves the parent bar's right edge and enters the overlapping target bar's top edge 3px clear
     const chartBox = await page.getByTestId('gantt-chart-body').boundingBox();
     const parentBox = await page.locator('[data-task-bar="ENG-200"]').boundingBox();
     const targetBox = await page.locator('[data-task-bar="ENG-210"]').boundingBox();
@@ -516,11 +516,16 @@ test.describe('GanttSmart GCP app', () => {
         .match(/-?[\d.]+/g)
         ?.map(Number) ?? [];
     const headTipX = headCoords[2];
-    const endY = headCoords[3];
-    expect(startX).toBeCloseTo(parentBox.x + parentBox.width - chartBox.x, 0);
+    const headTipY = headCoords[3];
+    const parentRight = parentBox.x + parentBox.width - chartBox.x;
+    const targetLeft = targetBox.x - chartBox.x;
+    const targetRight = targetLeft + targetBox.width;
+    expect(startX).toBeCloseTo(parentRight, 0);
     expect(startY).toBeCloseTo(parentBox.y + parentBox.height / 2 - chartBox.y, 0);
-    expect(headTipX).toBeCloseTo(targetBox.x - chartBox.x - 3, 0);
-    expect(endY).toBeCloseTo(targetBox.y + targetBox.height / 2 - chartBox.y, 0);
+    expect(headTipX).toBeGreaterThanOrEqual(targetLeft + 8);
+    expect(headTipX).toBeLessThanOrEqual(targetRight - 8);
+    expect(headTipX).toBeCloseTo(parentRight + 10, 0);
+    expect(headTipY).toBeCloseTo(targetBox.y - chartBox.y - 3, 0);
 
     // Expanding ENG-200 restores the individual arrows
     await page.locator('[data-collapse-toggle="ENG-200"]').click();

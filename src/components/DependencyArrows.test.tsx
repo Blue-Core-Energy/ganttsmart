@@ -725,4 +725,82 @@ describe('DependencyArrows component', () => {
     expect(fgStem?.getAttribute('data-highlighted')).toBe('true');
     expect(fgStem?.getAttribute('stroke-width')).toBe('1.75');
   });
+
+  it('renders vertical top and bottom arrowheads 3px clear of bar edges and updates live during activeBarDrag', async () => {
+    const bars: BarRect[] = [
+      makeBar('TOP_SRC', { left: 100, right: 200, top: 6, bottom: 30 }),
+      makeBar('TARGET', { left: 150, right: 320, top: 42, bottom: 66 }),
+      makeBar('BOT_SRC', { left: 120, right: 240, top: 78, bottom: 102 }),
+      makeBar('NARROW', { left: 195, right: 209, top: 114, bottom: 138 }),
+    ];
+
+    const edges: DependencyEdge[] = [
+      {
+        sourceId: 'TOP_SRC',
+        targetId: 'TARGET',
+        members: [{ sourceId: 'TOP_SRC', targetId: 'TARGET' }],
+        crossProject: false,
+      },
+      {
+        sourceId: 'BOT_SRC',
+        targetId: 'TARGET',
+        members: [{ sourceId: 'BOT_SRC', targetId: 'TARGET' }],
+        crossProject: false,
+      },
+      {
+        sourceId: 'TOP_SRC',
+        targetId: 'NARROW',
+        members: [{ sourceId: 'TOP_SRC', targetId: 'NARROW' }],
+        crossProject: false,
+      },
+    ];
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
+    });
+
+    // TOP_SRC -> TARGET enters target.top (42) at x = 210 with downward arrowhead tip at y = 39 (42 - 3)
+    const topStem = container?.querySelector('path[data-arrow-source="TOP_SRC"][data-arrow-target="TARGET"]');
+    const topHead = container?.querySelector('path[data-arrow-head="TOP_SRC->TARGET"]');
+    expect(topStem?.getAttribute('d')).toContain('V 35');
+    const topHeadCoords = (topHead?.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(topHeadCoords[2]).toBe(210);
+    expect(topHeadCoords[3]).toBe(42 - ARROWHEAD_TIP_GAP);
+
+    // BOT_SRC -> TARGET enters target.bottom (66) at x = 250 with upward arrowhead tip at y = 69 (66 + 3)
+    const botStem = container?.querySelector('path[data-arrow-source="BOT_SRC"][data-arrow-target="TARGET"]');
+    const botHead = container?.querySelector('path[data-arrow-head="BOT_SRC->TARGET"]');
+    expect(botStem?.getAttribute('d')).toContain('V 73');
+    const botHeadCoords = (botHead?.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(botHeadCoords[2]).toBe(250);
+    expect(botHeadCoords[3]).toBe(66 + ARROWHEAD_TIP_GAP);
+
+    // Narrow bar (width = 14px < 16px) falls back to left entry (tipX = 195 - 3 = 192, tipY = 126)
+    const narrowHead = container?.querySelector('path[data-arrow-head="TOP_SRC->NARROW"]');
+    const narrowHeadCoords = (narrowHead?.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(narrowHeadCoords[2]).toBe(195 - ARROWHEAD_TIP_GAP);
+    expect(narrowHeadCoords[3]).toBe(126);
+
+    // Live activeBarDrag shifts TARGET right beyond dx >= 22 -> smoothly switches TOP_SRC->TARGET back to left entry
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          timelineLeft={0}
+          contentWidth={1000}
+          activeBarDrag={{ rowKey: 'TARGET', id: 'TARGET', barLeft: 300, barRight: 470 }}
+        />,
+      );
+    });
+
+    const draggedHeadCoords = (topHead?.getAttribute('d')?.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(draggedHeadCoords[2]).toBe(300 - ARROWHEAD_TIP_GAP);
+    expect(draggedHeadCoords[3]).toBe(54);
+  });
 });

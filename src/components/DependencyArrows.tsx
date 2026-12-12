@@ -150,7 +150,7 @@ function ArrowPathItem({
         ? 2
         : 1.5;
 
-  const { stemPath, headPath } = buildArrowGeometry(a.path, a.toX, a.toY);
+  const { stemPath, headPath } = buildArrowGeometry(a.path, a.toX, a.toY, a.entrySide ?? 'left');
   const tooltip = formatArrowTooltip(a);
 
   return (
@@ -248,6 +248,9 @@ function buildRawArrows(
       fromY: source.centerY,
       toX: target.left,
       toY: target.centerY,
+      targetRight: target.right,
+      targetTop: target.top,
+      targetBottom: target.bottom,
       sourceId: edge.sourceId,
       targetId: edge.targetId,
       violated: conflictCount > 0,
