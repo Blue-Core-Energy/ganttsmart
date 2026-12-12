@@ -37,6 +37,7 @@ const mockLinear = vi.hoisted(() => ({
   updateIssueDueDate: vi.fn(),
   updateIssueStartDate: vi.fn(),
   updateIssueSchedule: vi.fn(),
+  writeIssueScheduleImmediate: vi.fn(),
   updateMilestoneTargetDate: vi.fn(),
   updateIssueState: vi.fn(),
   updateIssueAssignee: vi.fn(),
@@ -161,6 +162,7 @@ describe('useLinearData unified mutations and undo', () => {
     mockLinear.updateIssueDueDate.mockResolvedValue(undefined);
     mockLinear.updateIssueStartDate.mockResolvedValue(undefined);
     mockLinear.updateIssueSchedule.mockResolvedValue(undefined);
+    mockLinear.writeIssueScheduleImmediate.mockResolvedValue(undefined);
     mockLinear.updateIssueState.mockResolvedValue(undefined);
     mockLinear.updateIssueAssignee.mockResolvedValue(undefined);
     mockLinear.updateIssueTitle.mockResolvedValue(undefined);
@@ -3534,6 +3536,7 @@ describe('IT-196 useLinearData hardening', () => {
     mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
     mockLinear.fetchAssignableUsers.mockResolvedValue([]);
     mockLinear.updateIssueDueDate.mockResolvedValue(undefined);
+    mockLinear.writeIssueScheduleImmediate.mockResolvedValue(undefined);
     mockLinear.updateProjectSchedule.mockResolvedValue(undefined);
     mockLinear.updateInitiativeSchedule.mockResolvedValue(undefined);
     mockLinear.updateMilestoneTargetDate.mockResolvedValue(undefined);
@@ -5122,6 +5125,7 @@ describe('useLinearData IT-285 cascade schedule wiring', () => {
     mockLinear.updateIssueDueDate.mockResolvedValue(undefined);
     mockLinear.updateIssueStartDate.mockResolvedValue(undefined);
     mockLinear.updateIssueSchedule.mockResolvedValue(undefined);
+    mockLinear.writeIssueScheduleImmediate.mockResolvedValue(undefined);
     mockLinear.createIssueRelation.mockResolvedValue(undefined);
     mockLinear.removeIssueRelation.mockResolvedValue(undefined);
   });
@@ -5521,5 +5525,769 @@ describe('useLinearData IT-285 cascade schedule wiring', () => {
     expect(eng2After?.status).toBe('Done');
     // ENG-2 was reverted to pre-p3 Mar 6-9 because it became Done before p4 planned (not left at p3's Mar 11-12)
     expect(eng2After).toMatchObject({ startDate: '2026-03-06', due: '2026-03-09' });
+  });
+});
+
+describe('useLinearData IT-295 cascade batch persistence, rollback, and atomic undo', () => {
+  beforeEach(() => {
+    setupDom();
+    toastMocks.clear();
+    vi.clearAllMocks();
+
+    mockLinear.fetchProjects.mockResolvedValue([{ id: 'proj-1', name: 'Project Alpha' }]);
+    mockLinear.fetchInitiatives.mockResolvedValue([]);
+    mockLinear.fetchProjectDirectory.mockResolvedValue([]);
+    mockLinear.fetchProjectStatuses.mockResolvedValue([]);
+    mockLinear.fetchProjectMilestonesBatch.mockResolvedValue(new Map());
+    mockLinear.fetchEntityExternalLinks.mockResolvedValue({ url: null, externalLinks: [] });
+    mockLinear.fetchWorkflowStates.mockResolvedValue(mockWorkflowStates);
+    mockLinear.fetchAssignableUsers.mockResolvedValue([]);
+    mockLinear.updateIssueDueDate.mockResolvedValue(undefined);
+    mockLinear.updateIssueStartDate.mockResolvedValue(undefined);
+    mockLinear.updateIssueSchedule.mockResolvedValue(undefined);
+    mockLinear.writeIssueScheduleImmediate.mockResolvedValue(undefined);
+    mockLinear.createIssueRelation.mockResolvedValue(undefined);
+    mockLinear.removeIssueRelation.mockResolvedValue(undefined);
+  });
+
+  afterEach(async () => {
+    await cleanupHooks();
+    teardownDom();
+    vi.unstubAllGlobals();
+  });
+
+  it('persists downstream cascade updates to Linear, announces cascade count in toast, and restores root + downstream in one atomic undo', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2'] }),
+        makeTask({
+          id: 'ENG-2',
+          uuid: 'u-2',
+          startDate: '2026-03-04',
+          due: '2026-03-05',
+          blockedBy: ['ENG-1'],
+          blocks: ['ENG-3'],
+        }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-06', due: '2026-03-06', blockedBy: ['ENG-2'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    await act(async () => {
+      const ok = await result.current.reschedule('u-1', '2026-03-05');
+      expect(ok).toBe(true);
+    });
+
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-05');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(2);
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-06',
+      dueDate: '2026-03-09',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-10',
+      dueDate: '2026-03-10',
+    });
+
+    const successToast = toastMocks.toasts.find((t) => t.type === 'success');
+    expect(successToast?.message).toBe('Updated ENG-1 (+2 cascaded)');
+
+    mockLinear.updateIssueDueDate.mockClear();
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+
+    await act(async () => {
+      const undone = await result.current.undo();
+      expect(undone).toBe(true);
+    });
+
+    expect(mockLinear.updateIssueDueDate).toHaveBeenCalledWith('u-1', '2026-03-03');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(2);
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-04',
+      dueDate: '2026-03-05',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-06',
+      dueDate: '2026-03-06',
+    });
+  });
+
+  it('batches >4 downstream schedule writes in chunks of 4 on both forward persist and undo', async () => {
+    const chain: Task[] = [
+      makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-02', blocks: ['ENG-2'] }),
+      makeTask({
+        id: 'ENG-2',
+        uuid: 'u-2',
+        startDate: '2026-03-03',
+        due: '2026-03-03',
+        blockedBy: ['ENG-1'],
+        blocks: ['ENG-3'],
+      }),
+      makeTask({
+        id: 'ENG-3',
+        uuid: 'u-3',
+        startDate: '2026-03-04',
+        due: '2026-03-04',
+        blockedBy: ['ENG-2'],
+        blocks: ['ENG-4'],
+      }),
+      makeTask({
+        id: 'ENG-4',
+        uuid: 'u-4',
+        startDate: '2026-03-05',
+        due: '2026-03-05',
+        blockedBy: ['ENG-3'],
+        blocks: ['ENG-5'],
+      }),
+      makeTask({
+        id: 'ENG-5',
+        uuid: 'u-5',
+        startDate: '2026-03-06',
+        due: '2026-03-06',
+        blockedBy: ['ENG-4'],
+        blocks: ['ENG-6'],
+      }),
+      makeTask({
+        id: 'ENG-6',
+        uuid: 'u-6',
+        startDate: '2026-03-09',
+        due: '2026-03-09',
+        blockedBy: ['ENG-5'],
+        blocks: ['ENG-7'],
+      }),
+      makeTask({ id: 'ENG-7', uuid: 'u-7', startDate: '2026-03-10', due: '2026-03-10', blockedBy: ['ENG-6'] }),
+    ];
+
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: chain,
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    const resolvers = new Map<string, () => void>();
+    mockLinear.writeIssueScheduleImmediate.mockImplementation(
+      (uuid: string) =>
+        new Promise<void>((resolve) => {
+          resolvers.set(uuid, resolve);
+        }),
+    );
+
+    let forwardPromise!: Promise<boolean>;
+    await act(async () => {
+      forwardPromise = result.current.reschedule('u-1', '2026-03-03');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Chunk 0 (first 4 downstream tasks) is in flight; chunk 1 (u-6, u-7) has not started yet
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(4);
+    expect([...resolvers.keys()]).toEqual(['u-2', 'u-3', 'u-4', 'u-5']);
+
+    await act(async () => {
+      for (const id of ['u-2', 'u-3', 'u-4', 'u-5']) resolvers.get(id)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(6);
+    expect(resolvers.has('u-6')).toBe(true);
+    expect(resolvers.has('u-7')).toBe(true);
+
+    await act(async () => {
+      resolvers.get('u-6')?.();
+      resolvers.get('u-7')?.();
+      expect(await forwardPromise).toBe(true);
+    });
+
+    // Undo also chunks downstream restores in batches of 4
+    resolvers.clear();
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    let undoPromise!: Promise<boolean>;
+    await act(async () => {
+      undoPromise = result.current.undo();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(4);
+    await act(async () => {
+      for (const id of ['u-2', 'u-3', 'u-4', 'u-5']) resolvers.get(id)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(6);
+    await act(async () => {
+      resolvers.get('u-6')?.();
+      resolvers.get('u-7')?.();
+      expect(await undoPromise).toBe(true);
+    });
+  });
+
+  it('rolls back all local edits and compensates root + succeeded downstream writes when a downstream persist fails', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({
+          id: 'ENG-1',
+          uuid: 'u-1',
+          startDate: '2026-03-02',
+          due: '2026-03-03',
+          blocks: ['ENG-2', 'ENG-3', 'ENG-4'],
+        }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+        makeTask({
+          id: 'ENG-3',
+          uuid: 'u-3',
+          startDate: null,
+          due: '2026-03-04',
+          isDueImplicit: true,
+          blockedBy: ['ENG-1'],
+        }),
+        makeTask({ id: 'ENG-4', uuid: 'u-4', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    const immediateCalls: Array<{ uuid: string; patch: { startDate?: string | null; dueDate?: string | null } }> = [];
+    mockLinear.writeIssueScheduleImmediate.mockImplementation(
+      (uuid: string, patch: { startDate?: string | null; dueDate?: string | null }) => {
+        immediateCalls.push({ uuid, patch });
+        if (uuid === 'u-3' && patch.dueDate === '2026-03-06') {
+          return Promise.reject(new Error('Downstream 500'));
+        }
+        return Promise.resolve();
+      },
+    );
+
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.reschedule('u-1', '2026-03-05');
+    });
+
+    expect(ok).toBe(false);
+    // All local tasks restored to pre-cascade dates
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')).toMatchObject({
+      startDate: '2026-03-02',
+      due: '2026-03-03',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: null,
+      due: '2026-03-04',
+      isDueImplicit: true,
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-4')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+
+    // Forward calls (u-2, u-3 failed, u-4) + compensating calls (root u-1, u-2, u-4; NOT u-3)
+    expect(immediateCalls.slice(3)).toEqual([
+      { uuid: 'u-1', patch: { startDate: '2026-03-02', dueDate: '2026-03-03' } },
+      { uuid: 'u-2', patch: { startDate: '2026-03-04', dueDate: '2026-03-05' } },
+      { uuid: 'u-4', patch: { startDate: '2026-03-04', dueDate: '2026-03-05' } },
+    ]);
+    expect(toastMocks.toastError).toHaveBeenCalledWith(
+      'Failed to update due date: Downstream 500',
+      expect.any(Function),
+    );
+    expect(await result.current.undo()).toBe(false);
+  });
+
+  it('aborts remaining chunks immediately on LinearAuthExpired without issuing compensating writes', async () => {
+    const onAuthError = vi.fn();
+    const chain: Task[] = [
+      makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-02', blocks: ['ENG-2'] }),
+      makeTask({
+        id: 'ENG-2',
+        uuid: 'u-2',
+        startDate: '2026-03-03',
+        due: '2026-03-03',
+        blockedBy: ['ENG-1'],
+        blocks: ['ENG-3'],
+      }),
+      makeTask({
+        id: 'ENG-3',
+        uuid: 'u-3',
+        startDate: '2026-03-04',
+        due: '2026-03-04',
+        blockedBy: ['ENG-2'],
+        blocks: ['ENG-4'],
+      }),
+      makeTask({
+        id: 'ENG-4',
+        uuid: 'u-4',
+        startDate: '2026-03-05',
+        due: '2026-03-05',
+        blockedBy: ['ENG-3'],
+        blocks: ['ENG-5'],
+      }),
+      makeTask({
+        id: 'ENG-5',
+        uuid: 'u-5',
+        startDate: '2026-03-06',
+        due: '2026-03-06',
+        blockedBy: ['ENG-4'],
+        blocks: ['ENG-6'],
+      }),
+      makeTask({ id: 'ENG-6', uuid: 'u-6', startDate: '2026-03-09', due: '2026-03-09', blockedBy: ['ENG-5'] }),
+    ];
+
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: chain,
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(onAuthError));
+
+    mockLinear.writeIssueScheduleImmediate.mockImplementation((uuid: string) =>
+      uuid === 'u-3' ? Promise.reject(new LinearAuthExpired()) : Promise.resolve(),
+    );
+
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.reschedule('u-1', '2026-03-03');
+    });
+
+    expect(ok).toBe(false);
+    // Only chunk 0 (u-2, u-3, u-4, u-5) was attempted; chunk 1 (u-6) and compensating writes never fired
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(4);
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalledWith('u-6', expect.anything());
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.due).toBe('2026-03-02');
+    expect(result.current.tasks.find((t) => t.id === 'ENG-6')?.due).toBe('2026-03-09');
+  });
+
+  it('skips downstream writes when DebounceCancelled supersedes the root edit', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2'] }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    let rejectFirst!: (e: unknown) => void;
+    mockLinear.updateIssueDueDate
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            rejectFirst = rej;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    let p1!: Promise<boolean>;
+    let p2!: Promise<boolean>;
+    await act(async () => {
+      p1 = result.current.reschedule('u-1', '2026-03-06');
+      await Promise.resolve();
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalled();
+
+    await act(async () => {
+      p2 = result.current.reschedule('u-1', '2026-03-10');
+      rejectFirst(new DebounceCancelled());
+      expect(await p1).toBe(false);
+      expect(await p2).toBe(true);
+    });
+
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(1);
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-11',
+      dueDate: '2026-03-12',
+    });
+  });
+
+  it('compensates root + succeeded downstream writes and rolls back local state if downstream undo fails', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2', 'ENG-3'] }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    await act(async () => {
+      expect(await result.current.reschedule('u-1', '2026-03-05')).toBe(true);
+    });
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+
+    const undoImmediateCalls: Array<{ uuid: string; patch: { startDate?: string | null; dueDate?: string | null } }> =
+      [];
+    mockLinear.writeIssueScheduleImmediate.mockImplementation(
+      (uuid: string, patch: { startDate?: string | null; dueDate?: string | null }) => {
+        undoImmediateCalls.push({ uuid, patch });
+        if (uuid === 'u-3' && patch.dueDate === '2026-03-05') {
+          return Promise.reject(new Error('Undo downstream 500'));
+        }
+        return Promise.resolve();
+      },
+    );
+
+    await act(async () => {
+      expect(await result.current.undo()).toBe(false);
+    });
+
+    // Local state rolled back to forward cascaded dates
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.due).toBe('2026-03-05');
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-3')).toMatchObject({
+      startDate: '2026-03-06',
+      due: '2026-03-09',
+    });
+
+    // Root and u-2 compensated back to forward dates after u-3 undo failed
+    expect(undoImmediateCalls.slice(2)).toEqual([
+      { uuid: 'u-1', patch: { startDate: '2026-03-02', dueDate: '2026-03-05' } },
+      { uuid: 'u-2', patch: { startDate: '2026-03-06', dueDate: '2026-03-09' } },
+    ]);
+    expect(toastMocks.toastError).toHaveBeenCalledWith('Failed to undo ENG-1 due date: Undo downstream 500');
+  });
+
+  it('persists, rolls back, and atomically undoes createRelation and createRelationsByIdentifiers cascades', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-06' }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blocks: ['ENG-3'] }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-06', due: '2026-03-09', blockedBy: ['ENG-2'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    // 1. createRelation persists downstream cascade updates and atomically undoes relation + dates
+    await act(async () => {
+      await result.current.createRelation('ENG-1', 'ENG-2');
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-09',
+      dueDate: '2026-03-10',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-11',
+      dueDate: '2026-03-12',
+    });
+
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    await act(async () => {
+      expect(await result.current.undo()).toBe(true);
+    });
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-04',
+      dueDate: '2026-03-05',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-06',
+      dueDate: '2026-03-09',
+    });
+
+    // 2. Downstream failure in createRelation rolls back relation (removeIssueRelation) + succeeded downstream task + local state
+    mockLinear.removeIssueRelation.mockClear();
+    mockLinear.writeIssueScheduleImmediate.mockImplementation((uuid: string, patch: { dueDate?: string | null }) => {
+      if (uuid === 'u-3' && patch.dueDate === '2026-03-12') return Promise.reject(new Error('Cascade write failed'));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      await result.current.createRelation('ENG-1', 'ENG-2');
+    });
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-04',
+      dueDate: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual([]);
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+    expect(toastMocks.toastError).toHaveBeenCalledWith('Failed to create relation: Cascade write failed', undefined);
+
+    // 3. createRelationsByIdentifiers: partial relation failure persists only finalUpdates, and downstream failure rolls back relations + dates
+    mockLinear.writeIssueScheduleImmediate.mockReset().mockResolvedValue(undefined);
+    mockLinear.removeIssueRelation.mockClear();
+    const extFail = makeTask({
+      id: 'EXT-FAIL',
+      uuid: 'u-ext-fail',
+      isExternal: true,
+      projectId: 'proj-ext',
+      projectName: 'Ext',
+      startDate: '2026-03-02',
+      due: '2026-03-13',
+    });
+    mockLinear.fetchIssueByIdentifier.mockResolvedValue({
+      task: extFail,
+      projectSummary: { id: 'proj-ext', name: 'Ext', startDate: null, targetDate: null, milestones: [] },
+    });
+    mockLinear.createIssueRelation.mockImplementation((srcUuid: string) =>
+      srcUuid === 'u-ext-fail' ? Promise.reject(new Error('500')) : Promise.resolve(undefined),
+    );
+
+    await act(async () => {
+      const res = await result.current.createRelationsByIdentifiers('ENG-2', 'blockedBy', ['ENG-1', 'EXT-FAIL']);
+      expect(res.added).toEqual(['ENG-1']);
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledTimes(2);
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-09',
+      dueDate: '2026-03-10',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-11',
+      dueDate: '2026-03-12',
+    });
+
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    await act(async () => {
+      expect(await result.current.undo()).toBe(true);
+    });
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-04',
+      dueDate: '2026-03-05',
+    });
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-3', {
+      startDate: '2026-03-06',
+      dueDate: '2026-03-09',
+    });
+
+    // Downstream failure during createRelationsByIdentifiers rolls back succeeded relation and dates
+    mockLinear.removeIssueRelation.mockClear();
+    mockLinear.createIssueRelation.mockResolvedValue(undefined);
+    mockLinear.writeIssueScheduleImmediate.mockImplementation((uuid: string, patch: { dueDate?: string | null }) => {
+      if (uuid === 'u-3' && patch.dueDate === '2026-03-12') return Promise.reject(new Error('Batch cascade failed'));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      const res = await result.current.createRelationsByIdentifiers('ENG-2', 'blockedBy', ['ENG-1']);
+      expect(res.added).toEqual([]);
+      expect(res.failed).toEqual([{ id: 'ENG-1', reason: 'Batch cascade failed' }]);
+    });
+    expect(mockLinear.removeIssueRelation).toHaveBeenCalledWith('u-1', 'u-2');
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-04',
+      dueDate: '2026-03-05',
+    });
+    expect(result.current.tasks.find((t) => t.id === 'ENG-1')?.blocks).toEqual([]);
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-04',
+      due: '2026-03-05',
+    });
+    expect(toastMocks.toastError).toHaveBeenCalledWith('Failed to update cascaded schedules: Batch cascade failed');
+  });
+
+  it('supersedes out-of-order toast undo across cascaded downstream tasks in both directions', async () => {
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-03', blocks: ['ENG-2'] }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-04', due: '2026-03-05', blockedBy: ['ENG-1'] }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData());
+
+    // 1. Edit ENG-1 (cascades ENG-2 to Mar 6-9) -> Toast 1
+    await act(async () => {
+      await result.current.reschedule('u-1', '2026-03-05');
+    });
+    const toast1Undo = [...toastMocks.toasts].reverse().find((t) => t.action?.label === 'Undo')?.action?.onClick;
+    expect(toast1Undo).toBeDefined();
+
+    // 2. Directly edit ENG-2 (to Mar 12) -> Toast 2; Toast 1 is superseded on u-2
+    await act(async () => {
+      await result.current.reschedule('u-2', '2026-03-12');
+    });
+    const toast2Undo = [...toastMocks.toasts].reverse().find((t) => t.action?.label === 'Undo')?.action?.onClick;
+
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    mockLinear.updateIssueDueDate.mockClear();
+    await act(async () => {
+      toast1Undo?.();
+      await Promise.resolve();
+    });
+    expect(mockLinear.updateIssueDueDate).not.toHaveBeenCalled();
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalled();
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')?.due).toBe('2026-03-12');
+
+    // Undo Edit 2, then edit ENG-2 directly -> Toast 3, then edit ENG-1 (cascades ENG-2) -> Toast 4; Toast 3 is superseded
+    await act(async () => {
+      toast2Undo?.();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await result.current.reschedule('u-2', '2026-03-13');
+    });
+    const toast3Undo = [...toastMocks.toasts].reverse().find((t) => t.action?.label === 'Undo')?.action?.onClick;
+
+    await act(async () => {
+      await result.current.reschedule('u-1', '2026-03-16');
+    });
+    mockLinear.updateIssueDueDate.mockClear();
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    await act(async () => {
+      toast3Undo?.();
+      await Promise.resolve();
+    });
+    expect(mockLinear.updateIssueDueDate).not.toHaveBeenCalled();
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalled();
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-17',
+      due: '2026-03-24',
+    });
+  });
+
+  it('reverts optimistic cascade dates and skips undo toast on partial LinearAuthExpired in createRelationsByIdentifiers', async () => {
+    const onAuthError = vi.fn();
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({ id: 'ENG-1', uuid: 'u-1', startDate: '2026-03-02', due: '2026-03-06' }),
+        makeTask({ id: 'ENG-2', uuid: 'u-2', startDate: '2026-03-03', due: '2026-03-04' }),
+        makeTask({ id: 'ENG-3', uuid: 'u-3', startDate: '2026-03-02', due: '2026-03-06' }),
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(onAuthError));
+
+    mockLinear.createIssueRelation.mockImplementation((srcUuid: string) =>
+      srcUuid === 'u-3' ? Promise.reject(new LinearAuthExpired()) : Promise.resolve(undefined),
+    );
+
+    toastMocks.clear();
+    await act(async () => {
+      await result.current.createRelationsByIdentifiers('ENG-2', 'blockedBy', ['ENG-1', 'ENG-3']);
+    });
+
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalled();
+    expect(result.current.tasks.find((t) => t.id === 'ENG-2')).toMatchObject({
+      startDate: '2026-03-03',
+      due: '2026-03-04',
+    });
+    expect(toastMocks.toasts.some((t) => t.type === 'success')).toBe(false);
+    expect(await result.current.undo()).toBe(false);
+  });
+
+  it('continues multi-chunk compensation past non-auth errors and short-circuits on compensateExtra LinearAuthExpired', async () => {
+    const onAuthError = vi.fn();
+    const downstream = Array.from({ length: 6 }, (_, i) =>
+      makeTask({
+        id: `ENG-${i + 2}`,
+        uuid: `u-${i + 2}`,
+        startDate: '2026-03-03',
+        due: '2026-03-03',
+        blockedBy: ['ENG-1'],
+      }),
+    );
+    mockLinear.fetchIssues.mockResolvedValue({
+      tasks: [
+        makeTask({
+          id: 'ENG-1',
+          uuid: 'u-1',
+          startDate: '2026-03-02',
+          due: '2026-03-02',
+          blocks: downstream.map((t) => t.id),
+        }),
+        ...downstream,
+      ],
+      unscheduledTasks: [],
+      externalTasks: [],
+      externalUnscheduledTasks: [],
+      projectName: 'Project Alpha',
+      milestones: [],
+    });
+
+    const { result } = await renderHook(() => useLinearData(onAuthError));
+
+    // Chunk 0 (u-2..u-5) succeeds; u-6 fails in chunk 1; during compensation u-2 fails (non-auth) -> u-3..u-5 still compensated
+    mockLinear.writeIssueScheduleImmediate.mockImplementation((uuid: string, patch: { dueDate?: string | null }) => {
+      if (uuid === 'u-6' && patch.dueDate === '2026-03-04') return Promise.reject(new Error('Chunk 1 fail'));
+      if (uuid === 'u-2' && patch.dueDate === '2026-03-03') return Promise.reject(new Error('Comp fail on u-2'));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      expect(await result.current.reschedule('u-1', '2026-03-03')).toBe(false);
+    });
+
+    // u-5 (in chunk 1 of compensation after u-2 failed in chunk 0 of compensation) must still be compensated!
+    expect(mockLinear.writeIssueScheduleImmediate).toHaveBeenCalledWith('u-5', {
+      startDate: '2026-03-03',
+      dueDate: '2026-03-03',
+    });
+
+    // If compensateExtra (root u-1) throws LinearAuthExpired, downstream compensation does NOT run
+    mockLinear.writeIssueScheduleImmediate.mockClear();
+    mockLinear.writeIssueScheduleImmediate.mockImplementation((uuid: string, patch: { dueDate?: string | null }) => {
+      if (uuid === 'u-6' && patch.dueDate === '2026-03-04') return Promise.reject(new Error('Chunk 1 fail'));
+      if (uuid === 'u-1' && patch.dueDate === '2026-03-02') return Promise.reject(new LinearAuthExpired());
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      expect(await result.current.reschedule('u-1', '2026-03-03')).toBe(false);
+    });
+
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(mockLinear.writeIssueScheduleImmediate).not.toHaveBeenCalledWith('u-2', {
+      startDate: '2026-03-03',
+      dueDate: '2026-03-03',
+    });
   });
 });

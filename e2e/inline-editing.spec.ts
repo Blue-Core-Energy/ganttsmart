@@ -724,10 +724,11 @@ test.describe('GanttSmart GCP app', () => {
       .toEqual({ id: 'uuid-ctrl-42', dueDate: isoOffsetDays(sameMonthNeighbor(6)) });
     await expect(page.getByText('PLC cabinet wiring')).toHaveCount(0);
 
-    // 8. Locking again removes the editor
+    // 8. Locking again removes the editor; cascading update on COMM-101 was also persisted to Linear
     await page.getByRole('button', { name: 'Editing external' }).click();
     await expect(dueCellCtrl).toHaveCount(0);
-    expect(dueUpdates).toHaveLength(3);
+    await expect.poll(() => dueUpdates.length).toBe(4);
+    expect(dueUpdates[3]?.id).toBe('uuid-comm-1');
 
     expect(errors).toEqual([]);
   });
@@ -1562,6 +1563,17 @@ test.describe('GanttSmart GCP app', () => {
           if (idx >= 0) activeRelations.splice(idx, 1);
           return { issueRelationDelete: { success: true } };
         },
+        issueUpdate: () => ({ issueUpdate: { success: true } }),
+        issueSchedule: () => ({
+          issue: {
+            description: '',
+            dueDate: comm102Due,
+            updatedAt: '2026-01-01T00:00:00Z',
+            comments: { nodes: [] },
+          },
+        }),
+        commentCreate: () => ({ commentCreate: { success: true } }),
+        commentUpdate: () => ({ commentUpdate: { success: true } }),
         workflowStates: () => ({
           workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
         }),
@@ -1721,6 +1733,247 @@ test.describe('GanttSmart GCP app', () => {
 
     await expect.poll(() => priorityUpdates).toEqual([{ id: 'uuid-1', priority: 1 }]);
     await expect(priorityCell).toContainText('Urgent');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('persists cascading schedule updates to Linear on duration edit and reverts root + downstream tasks atomically on Ctrl+Z', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    const dueUpdates: Array<{ id: string; dueDate: string | null }> = [];
+    const scheduleUpdates: Array<{ issueId: string; body: string }> = [];
+
+    const today = new Date();
+    const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    const firstMondayOffset = (8 - nextMonth.getDay()) % 7;
+    const mondayDay = 1 + firstMondayOffset;
+    const targetYear = nextMonth.getFullYear();
+    const targetMonth = nextMonth.getMonth();
+    const fmt = (day: number) => {
+      const mm = String(targetMonth + 1).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      return `${targetYear}-${mm}-${dd}`;
+    };
+
+    // Week 1 Mon..Fri = mondayDay..mondayDay+4; Week 2 Mon..Wed = mondayDay+7..mondayDay+9
+    const t1Start = fmt(mondayDay);
+    const t1DueOrig = fmt(mondayDay + 2); // Wed (3d)
+    const t1DueNew = fmt(mondayDay + 4); // Fri (5d)
+    const t2StartOrig = fmt(mondayDay + 3); // Thu
+    const t2DueOrig = fmt(mondayDay + 4); // Fri (2d)
+    const t2StartNew = fmt(mondayDay + 7); // Next Mon
+    const t2DueNew = fmt(mondayDay + 8); // Next Tue
+    const t3StartOrig = fmt(mondayDay + 7); // Next Mon
+    const t3DueOrig = fmt(mondayDay + 7); // Next Mon (1d)
+    const t3StartNew = fmt(mondayDay + 9); // Next Wed
+    const t3DueNew = fmt(mondayDay + 9); // Next Wed
+
+    const issueState: Record<
+      string,
+      { dueDate: string | null; comments: Array<{ id: string; body: string; createdAt: string; updatedAt: string }> }
+    > = {
+      'uuid-1': {
+        dueDate: t1DueOrig,
+        comments: [
+          {
+            id: 'c-1',
+            body: `**GanttSmart Schedule**\nstart: ${t1Start}\nend: ${t1DueOrig}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+      'uuid-2': {
+        dueDate: t2DueOrig,
+        comments: [
+          {
+            id: 'c-2',
+            body: `**GanttSmart Schedule**\nstart: ${t2StartOrig}\nend: ${t2DueOrig}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+      'uuid-3': {
+        dueDate: t3DueOrig,
+        comments: [
+          {
+            id: 'c-3',
+            body: `**GanttSmart Schedule**\nstart: ${t3StartOrig}\nend: ${t3DueOrig}`,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+    };
+
+    await bootApp(page, { columns: ['id', 'task', 'start', 'due', 'duration'] });
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({ projectStatuses: { nodes: [] } }),
+        externalProjectMilestones: () => ({ projects: { nodes: [] } }),
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Cascade Proj' }] } }),
+        externalLinks: () => ({
+          project: { url: 'https://linear.app/bluecoreenergy/project/cascade', externalLinks: { nodes: [] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Cascade Proj',
+            startDate: t1Start,
+            targetDate: fmt(mondayDay + 20),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'CAS-1',
+                title: 'Root task',
+                description: `start: ${t1Start}`,
+                dueDate: t1DueOrig,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'CAS-2',
+                title: 'Middle task',
+                description: `start: ${t2StartOrig}`,
+                dueDate: t2DueOrig,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+              gqlIssue({
+                id: 'uuid-3',
+                identifier: 'CAS-3',
+                title: 'Leaf task',
+                description: `start: ${t3StartOrig}`,
+                dueDate: t3DueOrig,
+                state: { name: 'Todo', type: 'unstarted' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'CAS-1',
+                relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'CAS-2' } }] },
+                children: { nodes: [] },
+              },
+              {
+                id: 'uuid-2',
+                identifier: 'CAS-2',
+                relations: {
+                  nodes: [
+                    { type: 'blocked_by', relatedIssue: { identifier: 'CAS-1' } },
+                    { type: 'blocks', relatedIssue: { identifier: 'CAS-3' } },
+                  ],
+                },
+                children: { nodes: [] },
+              },
+              {
+                id: 'uuid-3',
+                identifier: 'CAS-3',
+                relations: { nodes: [{ type: 'blocked_by', relatedIssue: { identifier: 'CAS-2' } }] },
+                children: { nodes: [] },
+              },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: Object.entries(issueState).map(([id, s]) => ({ id, comments: { nodes: s.comments } })),
+          },
+        }),
+        issueSchedule: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const s = issueState[id];
+          return {
+            issue: {
+              description: '',
+              dueDate: s?.dueDate ?? null,
+              updatedAt: '2026-01-01T00:00:00Z',
+              comments: { nodes: s?.comments ?? [] },
+            },
+          };
+        },
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const dueDate = typeof variables['dueDate'] === 'string' ? variables['dueDate'] : null;
+          dueUpdates.push({ id, dueDate });
+          const s = issueState[id];
+          if (s && dueDate !== null) s.dueDate = dueDate;
+          return { issueUpdate: { success: true } };
+        },
+        commentUpdate: ({ variables }) => {
+          const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          for (const [issueId, s] of Object.entries(issueState)) {
+            const c = s.comments.find((item) => item.id === commentId);
+            if (c) {
+              c.body = body;
+              c.updatedAt = new Date().toISOString();
+              scheduleUpdates.push({ issueId, body });
+            }
+          }
+          return { commentUpdate: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-todo', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+        viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
+      },
+    });
+
+    await page.goto('/app');
+    const dur1 = page.locator('button[data-duration-cell="CAS-1"]');
+    await expect(dur1).toHaveText('3d');
+
+    await dur1.click();
+    const durInput = page.locator('input[data-inline-edit="duration"]');
+    await durInput.fill('5');
+    await durInput.press('Enter');
+
+    await expect(page.getByText('Updated CAS-1 (+2 cascaded)')).toBeVisible();
+    await expect.poll(() => dueUpdates.length).toBe(3);
+    expect(dueUpdates).toEqual(
+      expect.arrayContaining([
+        { id: 'uuid-1', dueDate: t1DueNew },
+        { id: 'uuid-2', dueDate: t2DueNew },
+        { id: 'uuid-3', dueDate: t3DueNew },
+      ]),
+    );
+    expect(scheduleUpdates).toEqual(
+      expect.arrayContaining([
+        { issueId: 'uuid-1', body: `**GanttSmart Schedule**\nstart: ${t1Start}\nend: ${t1DueNew}` },
+        { issueId: 'uuid-2', body: `**GanttSmart Schedule**\nstart: ${t2StartNew}\nend: ${t2DueNew}` },
+        { issueId: 'uuid-3', body: `**GanttSmart Schedule**\nstart: ${t3StartNew}\nend: ${t3DueNew}` },
+      ]),
+    );
+
+    // Single Ctrl+Z atomically reverts root AND both downstream cascaded tasks in UI & Linear
+    dueUpdates.length = 0;
+    scheduleUpdates.length = 0;
+    await page.keyboard.press('ControlOrMeta+z');
+
+    await expect(page.getByText('Undone: CAS-1 due date')).toBeVisible();
+    await expect(dur1).toHaveText('3d');
+    await expect.poll(() => dueUpdates.length).toBe(3);
+    expect(dueUpdates).toEqual(
+      expect.arrayContaining([
+        { id: 'uuid-1', dueDate: t1DueOrig },
+        { id: 'uuid-2', dueDate: t2DueOrig },
+        { id: 'uuid-3', dueDate: t3DueOrig },
+      ]),
+    );
+    expect(scheduleUpdates).toEqual(
+      expect.arrayContaining([
+        { issueId: 'uuid-1', body: `**GanttSmart Schedule**\nstart: ${t1Start}\nend: ${t1DueOrig}` },
+        { issueId: 'uuid-2', body: `**GanttSmart Schedule**\nstart: ${t2StartOrig}\nend: ${t2DueOrig}` },
+        { issueId: 'uuid-3', body: `**GanttSmart Schedule**\nstart: ${t3StartOrig}\nend: ${t3DueOrig}` },
+      ]),
+    );
 
     expect(errors).toEqual([]);
   });

@@ -42,7 +42,7 @@
       },
       "GanttView.js": {
         "raw": 385937,
-        "gzip": 102412
+        "gzip": 103169
       },
       "MilestonePanel.js": {
         "raw": 9878,
@@ -127,14 +127,14 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-285-implement-smartsheet-style-cascading",
+    "commit": "andrew/it-295-cascade-batch-persist-and-undo",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 306437,
-    "initialLoadGzip": 88652,
+    "initialLoadGzip": 88654,
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5066
+        "gzip": 5067
       },
       "ColumnContextMenu.js": {
         "raw": 2076,
@@ -146,11 +146,11 @@
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3653
+        "gzip": 3656
       },
       "GanttView.js": {
-        "raw": 351191,
-        "gzip": 97420
+        "raw": 353674,
+        "gzip": 98177
       },
       "MilestonePanel.js": {
         "raw": 5789,
