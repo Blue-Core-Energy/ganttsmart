@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ARROWHEAD_TIP_GAP, type BarRect, type DependencyEdge, type ObstacleRect } from '@/utils/dependencyArrows';
-import DependencyArrows, { NORMAL_ARROW_COLOR_DARK, NORMAL_ARROW_COLOR_LIGHT } from './DependencyArrows';
+import DependencyArrows, {
+  NORMAL_ARROW_COLOR_DARK,
+  NORMAL_ARROW_COLOR_LIGHT,
+  PROJECT_ARROW_COLOR_DARK,
+  PROJECT_ARROW_COLOR_LIGHT,
+} from './DependencyArrows';
 
 describe('DependencyArrows component', () => {
   let container: HTMLDivElement | null = null;
@@ -881,5 +886,139 @@ describe('DependencyArrows component', () => {
     });
     expect(container?.querySelector('g[data-arrow-group="background"]')?.getAttribute('opacity')).toBe('0.15');
     expect(abPath?.getAttribute('stroke-width')).toBe('3');
+  });
+
+  it('renders read-only project dependency arrows with purple 4 3 dashed stroke, read-only ARIA label, and Delete/Backspace no-op (IT-226)', async () => {
+    document.documentElement.classList.remove('light');
+    const bars: BarRect[] = [
+      makeBar('proj:p1', { left: 0, right: 120, top: 40, bottom: 64 }),
+      makeBar('proj:p2', { left: 300, right: 440, top: 120, bottom: 144 }),
+    ];
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'project',
+        sourceId: 'proj:p1',
+        targetId: 'proj:p2',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2' }],
+        crossProject: true,
+        sourceLabel: 'Alpha Project',
+        targetLabel: 'Beta Project',
+        readOnly: true,
+      },
+    ];
+    const onSelectArrow = vi.fn();
+    const onRemoveArrow = vi.fn();
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          contentWidth={1000}
+          selectedArrow={null}
+          onSelectArrow={onSelectArrow}
+          onRemoveArrow={onRemoveArrow}
+        />,
+      );
+    });
+
+    const stem = container?.querySelector('path[data-arrow-source="proj:p1"][data-arrow-target="proj:p2"]');
+    const head = container?.querySelector('path[data-arrow-head="proj:p1->proj:p2"]');
+    const hit = container?.querySelector('path[data-arrow-hit-target="proj:p1->proj:p2"]');
+    const title = container?.querySelector('svg g title');
+    expect(stem).not.toBeNull();
+    expect(head).not.toBeNull();
+    expect(hit).not.toBeNull();
+    if (!stem || !head || !hit) return;
+
+    expect(stem.getAttribute('stroke')).toBe(PROJECT_ARROW_COLOR_DARK);
+    expect(stem.getAttribute('stroke-dasharray')).toBe('4 3');
+    expect(stem.getAttribute('stroke-width')).toBe('2');
+    expect(stem.getAttribute('data-arrow-kind')).toBe('project');
+    expect(stem.getAttribute('data-read-only')).toBe('true');
+    expect(head.getAttribute('fill')).toBe(PROJECT_ARROW_COLOR_DARK);
+    expect(title?.textContent).toBe('Alpha Project blocks Beta Project (read-only)');
+    expect(hit.getAttribute('aria-label')).toBe('Project dependency: Alpha Project blocks Beta Project (read-only)');
+
+    // Clicking / Enter selects with 'project' kind
+    await act(async () => {
+      await Promise.resolve();
+      hit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onSelectArrow).toHaveBeenCalledWith('proj:p1', 'proj:p2', 'project');
+
+    // Re-render as selected -> strokeWidth bumps to 2.5, Delete/Backspace remain safe no-ops
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          contentWidth={1000}
+          selectedArrow={{ sourceId: 'proj:p1', targetId: 'proj:p2', kind: 'project' }}
+          onSelectArrow={onSelectArrow}
+          onRemoveArrow={onRemoveArrow}
+        />,
+      );
+    });
+
+    const selectedStem = container?.querySelector('path[data-arrow-source="proj:p1"][data-arrow-target="proj:p2"]');
+    const selectedHit = container?.querySelector('path[data-arrow-hit-target="proj:p1->proj:p2"]');
+    expect(selectedStem?.getAttribute('stroke-width')).toBe('2.5');
+    expect(selectedHit?.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      await Promise.resolve();
+      selectedHit?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+      selectedHit?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    });
+    expect(onRemoveArrow).not.toHaveBeenCalled();
+
+    // Light theme adapts project arrow color to --color-cross-project light token (#7c3aed)
+    await act(async () => {
+      document.documentElement.classList.add('light');
+      await Promise.resolve();
+    });
+    expect(selectedStem?.getAttribute('stroke')).toBe(PROJECT_ARROW_COLOR_LIGHT);
+    document.documentElement.classList.remove('light');
+  });
+
+  it('keeps issue and project edges separate when both roll up onto the same bar pair', async () => {
+    const bars: BarRect[] = [
+      makeBar('init:init-ops', { left: 0, right: 120, top: 40, bottom: 64 }),
+      makeBar('proj:p2', { left: 300, right: 440, top: 120, bottom: 144 }),
+    ];
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'issue',
+        sourceId: 'init:init-ops',
+        targetId: 'proj:p2',
+        members: [{ sourceId: 'OPS-1', targetId: 'CORE-1' }],
+        crossProject: true,
+      },
+      {
+        kind: 'project',
+        sourceId: 'init:init-ops',
+        targetId: 'proj:p2',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2' }],
+        crossProject: true,
+        sourceLabel: 'Operations Software',
+        targetLabel: 'Shared Core',
+        readOnly: true,
+      },
+    ];
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
+    });
+
+    expect(container?.querySelectorAll('path[data-arrow-source][data-arrow-kind="issue"]')).toHaveLength(1);
+    expect(container?.querySelectorAll('path[data-arrow-source][data-arrow-kind="project"]')).toHaveLength(1);
   });
 });

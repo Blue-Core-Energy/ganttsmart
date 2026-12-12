@@ -4200,6 +4200,7 @@ export function useLinearData(
     allExpanded,
     rows: treeResult.rows,
     hiddenInto: treeResult.hiddenInto,
+    projectHiddenInto: treeResult.projectHiddenInto,
     memberProjectIds: treeResult.memberProjectIds,
     unloadedProjectIds: treeResult.unloadedProjectIds,
     loadedPrimaryTasks: treeResult.loadedPrimaryTasks,

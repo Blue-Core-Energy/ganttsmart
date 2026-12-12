@@ -536,9 +536,20 @@ export async function mockSubtaskProject(page: Page, scheduleMock: ScheduleMock 
   });
 }
 
+interface MockProjectRelation {
+  id: string;
+  projectId: string;
+  relatedProjectId: string;
+  anchorType: 'start' | 'end' | 'milestone';
+  relatedAnchorType: 'start' | 'end' | 'milestone';
+  projectMilestoneId?: string | null;
+  relatedProjectMilestoneId?: string | null;
+}
+
 export interface MockInitiativeWorkspaceOptions {
   extraProjectCount?: number;
   initialQuery?: string;
+  projectRelations?: MockProjectRelation[];
 }
 
 /**
@@ -756,6 +767,22 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
       viewer: () => ({ viewer: { id: 'usr-1', name: 'Demo User' } }),
       initiativesDirectory: () => ({
         initiatives: { nodes: initiativesState, pageInfo: { hasNextPage: false, endCursor: null } },
+      }),
+      projectRelations: () => ({
+        projectRelations: {
+          nodes: (options.projectRelations ?? []).map((r) => ({
+            id: r.id,
+            type: 'dependency',
+            archivedAt: null,
+            anchorType: r.anchorType,
+            relatedAnchorType: r.relatedAnchorType,
+            project: { id: r.projectId },
+            relatedProject: { id: r.relatedProjectId },
+            projectMilestone: r.projectMilestoneId ? { id: r.projectMilestoneId } : null,
+            relatedProjectMilestone: r.relatedProjectMilestoneId ? { id: r.relatedProjectMilestoneId } : null,
+          })),
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
       }),
       projects: () => ({
         projects: { nodes: projectsState, pageInfo: { hasNextPage: false, endCursor: null } },

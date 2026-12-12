@@ -51,7 +51,7 @@ describe('Legend', () => {
     expect(html).toContain('Milestone');
     expect(html).toContain('Estimated date');
     expect(html).toContain('Schedule conflict');
-    expect(html).toContain('Cross-project');
+    expect(html).toContain('Cross-project / Project');
     expect(html).toContain('Initiative health');
     expect(html).toContain('data-testid="legend-health-onTrack"');
     expect(html).toContain('data-testid="legend-health-atRisk"');

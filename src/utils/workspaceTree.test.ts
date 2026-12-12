@@ -757,6 +757,62 @@ describe('workspaceTree', () => {
       expect(childTargetInitRow?.isDueImplicit).toBe(true);
       expect(childTargetInitRow?.due).toBe('2025-06-01');
     });
+
+    it('emits projectHiddenInto for collapsed initiatives and applies visible-row safety net for shared projects (IT-226)', () => {
+      // In init-root scope: init-ops is collapsed; proj-ops is only under init-ops,
+      // while proj-shared is under BOTH init-ops (collapsed) and init-root (visible directly).
+      const collapsedRes = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map(),
+        expandedRowKeys: new Set(),
+        customOrder: [],
+        filters: defaultFilters,
+      });
+
+      expect(collapsedRes.projectHiddenInto.get('proj:proj-ops')).toBe('init:init-ops');
+      // Safety net: proj-shared is directly visible at proj:proj-shared, so it must NOT be remapped
+      expect(collapsedRes.projectHiddenInto.has('proj:proj-shared')).toBe(false);
+
+      // Expanding init-ops makes proj-ops visible and removes it from projectHiddenInto
+      const expandedRes = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map(),
+        expandedRowKeys: new Set(['init:init-ops']),
+        customOrder: [],
+        filters: defaultFilters,
+      });
+      expect(expandedRes.projectHiddenInto.has('proj:proj-ops')).toBe(false);
+      expect(expandedRes.projectHiddenInto.has('proj:proj-shared')).toBe(false);
+
+      // In workspace scope with init-root collapsed, both proj-ops (2 levels deep) and proj-shared roll up to init:init-root
+      const workspaceCollapsed = buildWorkspaceTreeRows({
+        activeScope: { kind: 'workspace', id: '' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map(),
+        expandedRowKeys: new Set(),
+        customOrder: [],
+        filters: defaultFilters,
+      });
+      expect(workspaceCollapsed.projectHiddenInto.get('proj:proj-ops')).toBe('init:init-root');
+      expect(workspaceCollapsed.projectHiddenInto.get('proj:proj-shared')).toBe('init:init-root');
+
+      // Project scope returns empty projectHiddenInto
+      const projectScopeRes = buildWorkspaceTreeRows({
+        activeScope: { kind: 'project', id: 'proj-ops' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map([['proj-ops', makeLoaded([])]]),
+        expandedRowKeys: new Set(),
+        customOrder: [],
+        filters: defaultFilters,
+      });
+      expect(projectScopeRes.projectHiddenInto.size).toBe(0);
+    });
   });
 
   describe('collectExpandableRowKeys (IT-291)', () => {
