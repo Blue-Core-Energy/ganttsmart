@@ -181,9 +181,11 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
       }
       case 'blockedBy':
       case 'blocks': {
-        const ids = row.kind === 'issue' ? (col === 'blockedBy' ? row.blockedBy : row.blocks) : [];
+        const ids =
+          row.kind === 'issue' || row.kind === 'project' ? (col === 'blockedBy' ? row.blockedBy : row.blocks) : [];
         if (ids.length > 0) {
-          cellWidth = 24 + firstColPad + measureText(ids.join(', '), `400 11.5px ${mono}`) + 6;
+          const font = row.kind === 'project' ? `400 11.5px ${sans}` : `400 11.5px ${mono}`;
+          cellWidth = 24 + firstColPad + measureText(ids.join(', '), font) + 6;
         }
         break;
       }

@@ -5,6 +5,7 @@ import type {
   GanttRowItem,
   InitiativeNode,
   ProjectNode,
+  ProjectRelationNode,
   ProjectSummary,
   Task,
 } from '@/types';
@@ -13,6 +14,7 @@ import { filterExternalTasks, mergeTasksWithExternalOrder } from './crossProject
 import { buildInitiativeHierarchy } from './initiativeTree';
 import {
   applyCustomOrder,
+  buildProjectDependencyNameMaps,
   buildTaskHierarchy,
   filterTasks,
   hasActiveRowFilters,
@@ -23,6 +25,7 @@ import {
 } from './tasks';
 
 const ROW_SEARCH_FIELDS = ['id', 'title', 'assignee', 'status', 'projectName'] as const;
+const EMPTY_STRINGS: string[] = [];
 
 export interface LoadedProjectTasks {
   tasks: Task[];
@@ -320,6 +323,8 @@ function projectToRow(
   isExpanded: boolean,
   isLoadingChildren: boolean,
   loaded?: LoadedProjectTasks,
+  blocks: string[] = EMPTY_STRINGS,
+  blockedBy: string[] = EMPTY_STRINGS,
 ): GanttRowItem {
   const allIssues = loaded ? [...loaded.tasks, ...loaded.unscheduledTasks] : [];
   const totalChildren = allIssues.length;
@@ -369,8 +374,8 @@ function projectToRow(
     projectId: project.id,
     projectName: project.name,
     milestones: project.milestones,
-    blocks: [],
-    blockedBy: [],
+    blocks,
+    blockedBy,
     progress,
     totalChildren,
     completedChildren,
@@ -605,6 +610,7 @@ export function buildWorkspaceTreeRows({
   showExternal = true,
   sortRules,
   daysOff,
+  projectRelations,
 }: {
   activeScope: ActiveScope;
   initiativesById: ReadonlyMap<string, InitiativeNode>;
@@ -617,6 +623,7 @@ export function buildWorkspaceTreeRows({
   showExternal?: boolean;
   sortRules?: readonly SortRule[] | undefined;
   daysOff?: readonly DayOff[] | undefined;
+  projectRelations?: readonly ProjectRelationNode[] | undefined;
 }): WorkspaceTreeResult {
   const hasSort = Boolean(sortRules && sortRules.length > 0);
   const hiddenInto = new Map<string, string>();
@@ -760,6 +767,11 @@ export function buildWorkspaceTreeRows({
 
   const rows: GanttRowItem[] = [];
 
+  const { blocksById: projectBlocksById, blockedByById: projectBlockedByById } =
+    projectRelations && projectRelations.length > 0
+      ? buildProjectDependencyNameMaps(projectRelations, projectsById)
+      : { blocksById: new Map<string, string[]>(), blockedByById: new Map<string, string[]>() };
+
   const emitProjectSubtree = (
     proj: ProjectNode,
     parentRowKey: string,
@@ -768,7 +780,16 @@ export function buildWorkspaceTreeRows({
     const rowKey = parentRowKey ? `${parentRowKey}/proj:${proj.id}` : `proj:${proj.id}`;
     const loaded = tasksByProjectId.get(proj.id);
     const isLoadingChildren = loadingProjectIds?.has(proj.id) ?? false;
-    const baseRow = projectToRow(proj, rowKey, depth, false, isLoadingChildren, loaded);
+    const baseRow = projectToRow(
+      proj,
+      rowKey,
+      depth,
+      false,
+      isLoadingChildren,
+      loaded,
+      projectBlocksById.get(proj.id),
+      projectBlockedByById.get(proj.id),
+    );
 
     // Filter loaded issues (scheduled + unscheduled inline) if loaded
     const issueRows: GanttRowItem[] = [];

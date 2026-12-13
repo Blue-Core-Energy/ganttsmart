@@ -510,7 +510,10 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     const hitTarget = page.locator(
       'svg path[data-arrow-kind="project"][data-arrow-hit-target="init:init-ops/proj:proj-ops-mvp->proj:proj-core"]',
     );
-    await expect(hitTarget).toHaveAttribute('aria-label', 'Project dependency: Ops MVP blocks Shared Core (read-only)');
+    await expect(hitTarget).toHaveAttribute(
+      'aria-label',
+      'Project dependency: Ops MVP (end) → Shared Core (start) (read-only)',
+    );
     const clickPoint = await hitTarget.evaluate((el) => {
       const path = el as unknown as SVGPathElement;
       const scroller = document.getElementById('gantt-export-target');
@@ -612,7 +615,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     );
     await expect(violatedHit).toHaveAttribute(
       'aria-label',
-      'Project dependency: Ops MVP blocks Shared Core (conflict) (read-only)',
+      'Project dependency: Ops MVP (end) → Shared Core (start) (conflict) (read-only)',
     );
 
     // Target project row carries the warning icon naming the blocker project
@@ -640,6 +643,75 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     );
     await expect(rolledUpArrow).toHaveAttribute('stroke', '#f97316');
     await expect(rolledUpArrow).toHaveAttribute('stroke-dasharray', '8 4');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('surfaces project dependencies in Blocked by / Blocks cells as read-only project names, shows anchor tooltips, and documents project dependencies in Legend (IT-229)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await mockInitiativeWorkspace(page, {
+      projectRelations: [
+        {
+          id: 'prel-fs',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+      ],
+    });
+
+    await page.goto('/app?initiative=init-root');
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
+    await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toBeVisible();
+
+    // Enable Blocked by and Blocks columns in ColumnPicker
+    await page.getByRole('button', { name: 'Choose columns' }).click();
+    const picker = page.getByRole('group', { name: 'Columns' });
+    await expect(picker).toBeVisible();
+    await picker.getByRole('checkbox', { name: 'Blocked by' }).check();
+    await picker.getByRole('checkbox', { name: 'Blocks' }).check();
+    await page.keyboard.press('Escape');
+
+    const opsRowKey = 'init:init-ops/proj:proj-ops-mvp';
+    const coreRowKey = 'proj:proj-core';
+    const opsBlocksCell = page.locator(`[data-blocks-cell="${opsRowKey}"]`);
+    const opsBlockedByCell = page.locator(`[data-blocked-by-cell="${opsRowKey}"]`);
+    const coreBlockedByCell = page.locator(`[data-blocked-by-cell="${coreRowKey}"]`);
+    const coreBlocksCell = page.locator(`[data-blocks-cell="${coreRowKey}"]`);
+
+    await expect(opsBlocksCell).toHaveText('Shared Core');
+    await expect(opsBlockedByCell).toHaveText('—');
+    await expect(coreBlockedByCell).toHaveText('Ops MVP');
+    await expect(coreBlocksCell).toHaveText('—');
+
+    // Read-only: no interactive edit button / popover on project dependency cells
+    await expect(coreBlockedByCell.locator('button')).toHaveCount(0);
+    await coreBlockedByCell.click();
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+
+    // Violated blocker name gets conflict highlight class
+    await expect(coreBlockedByCell.locator('span.text-high')).toHaveText('Ops MVP');
+
+    // Initiative rows keep em-dash
+    await expect(page.locator('[data-blocked-by-cell="init:init-ops"]')).toHaveText('—');
+    await expect(page.locator('[data-blocks-cell="init:init-ops"]')).toHaveText('—');
+
+    // Arrow tooltip & ARIA label include both anchors
+    const arrowHit = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-hit-target="${opsRowKey}->${coreRowKey}"]`,
+    );
+    await expect(arrowHit).toHaveAttribute(
+      'aria-label',
+      'Project dependency: Ops MVP (end) → Shared Core (start) (conflict) (read-only)',
+    );
+
+    // Legend includes the shared Cross-project / Project entry
+    await page.getByTestId('legend-button').click();
+    await expect(page.getByTestId('chart-legend')).toContainText('Cross-project / Project');
 
     expect(errors).toEqual([]);
   });

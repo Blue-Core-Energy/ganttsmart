@@ -179,6 +179,38 @@ export function computeProjectDepViolations(
   return violations;
 }
 
+/**
+ * Build per-project `blocks` and `blockedBy` display-name maps for finish-to-start (`end` -> `start`) project relations.
+ */
+export function buildProjectDependencyNameMaps(
+  relations: readonly ProjectRelationNode[],
+  projectsById: ReadonlyMap<string, Pick<ProjectNode, 'name'>>,
+): { blocksById: Map<string, string[]>; blockedByById: Map<string, string[]> } {
+  const blocksById = new Map<string, string[]>();
+  const blockedByById = new Map<string, string[]>();
+  if (relations.length === 0 || projectsById.size === 0) return { blocksById, blockedByById };
+
+  const pushUnique = (map: Map<string, string[]>, key: string, val: string) => {
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    if (!list.includes(val)) list.push(val);
+  };
+
+  for (const rel of relations) {
+    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
+    if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
+    const srcProj = projectsById.get(rel.projectId);
+    const dstProj = projectsById.get(rel.relatedProjectId);
+    if (!srcProj || !dstProj) continue;
+    pushUnique(blocksById, rel.projectId, dstProj.name);
+    pushUnique(blockedByById, rel.relatedProjectId, srcProj.name);
+  }
+  return { blocksById, blockedByById };
+}
+
 /** Whether search or an assignee/status filter is narrowing the rows (collapsed parents must not hide matches). */
 export function hasActiveRowFilters(filters: Pick<Filters, 'search' | 'assignee' | 'status'>): boolean {
   return Boolean(filters.search.trim() || filters.assignee || filters.status);

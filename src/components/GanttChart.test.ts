@@ -5001,6 +5001,103 @@ describe('GanttChart project dependency violations (IT-228)', () => {
       );
       expect(doneArrow?.getAttribute('stroke')).not.toBe('#f97316');
       expect(doneArrow?.getAttribute('stroke-dasharray')).toBe('4 3');
+
+      // IT-229: anchor-specific tooltip on project arrow + read-only project names in Blocked by / Blocks
+      const violatedHit = host.querySelector(
+        'path[data-arrow-kind="project"][data-arrow-hit-target="proj:p-src->proj:p-violated"]',
+      );
+      expect(violatedHit?.getAttribute('aria-label')).toBe(
+        'Project dependency: Core Platform (end) → Mobile App (start) (conflict) (read-only)',
+      );
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('surfaces project dependencies in Blocked by / Blocks cells as read-only project names (IT-229)', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const rows = [
+      makeRow({
+        rowKey: 'proj:p-src',
+        kind: 'project',
+        id: 'SRC',
+        uuid: 'p-src',
+        projectId: 'p-src',
+        title: 'Core Platform',
+        startDate: '2026-04-01',
+        due: '2026-05-15',
+        status: 'In Progress',
+        statusType: 'started',
+      }),
+      makeRow({
+        rowKey: 'proj:p-dst',
+        kind: 'project',
+        id: 'DST',
+        uuid: 'p-dst',
+        projectId: 'p-dst',
+        title: 'Mobile App',
+        startDate: '2026-06-01',
+        due: '2026-07-30',
+        status: 'Planned',
+        statusType: 'planned',
+      }),
+    ];
+
+    const projectRelations = [
+      {
+        id: 'rel-1',
+        projectId: 'p-src',
+        relatedProjectId: 'p-dst',
+        anchorType: 'end' as const,
+        relatedAnchorType: 'start' as const,
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+    ];
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(GanttChart, {
+            tasks: [],
+            unscheduledTasks: [],
+            milestones: [],
+            loading: false,
+            error: '',
+            dayWidth: 28,
+            allKnownTasks: [],
+            selectedColumns: ['id', 'task', 'blockedBy', 'blocks'],
+            onCreateRelation: vi.fn(),
+            onCreateRelationsByIdentifiers: vi.fn(),
+            onRemoveRelation: vi.fn(),
+            onReorder: vi.fn(),
+            onUpdateMilestoneDate: vi.fn(),
+            activeScope: { kind: 'workspace', id: '' },
+            rows,
+            projectRelations,
+            onRescheduleRow: vi.fn().mockResolvedValue(undefined),
+            onRescheduleStartRow: vi.fn().mockResolvedValue(undefined),
+            onRescheduleRangeRow: vi.fn().mockResolvedValue(undefined),
+            rowInlineEdit: noopRowInlineEdit,
+          }),
+        );
+      });
+
+      expect(host.querySelector('[data-blocks-cell="proj:p-src"]')?.textContent).toBe('Mobile App');
+      expect(host.querySelector('[data-blocked-by-cell="proj:p-src"]')?.textContent).toBe('—');
+      expect(host.querySelector('[data-blocked-by-cell="proj:p-dst"]')?.textContent).toBe('Core Platform');
+      expect(host.querySelector('[data-blocks-cell="proj:p-dst"]')?.textContent).toBe('—');
+      expect(host.querySelector('[data-blocked-by-cell="proj:p-dst"] button')).toBeNull();
     } finally {
       await act(async () => {
         await Promise.resolve();

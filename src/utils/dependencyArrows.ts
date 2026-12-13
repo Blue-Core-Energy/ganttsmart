@@ -241,10 +241,10 @@ export function formatArrowTooltip(arrow: {
         arrow.conflictCount > 0
           ? ` (${arrow.conflictCount} ${arrow.conflictCount === 1 ? 'conflict' : 'conflicts'})`
           : '';
-      return `${arrow.members.length} project dependencies${conflictSuffix}: ${src} → ${dst} (read-only)`;
+      return `${arrow.members.length} project dependencies${conflictSuffix}: ${src} (end) → ${dst} (start) (read-only)`;
     }
     const conflictSuffix = arrow.violated ? ' (conflict)' : '';
-    return `${src} blocks ${dst}${conflictSuffix} (read-only)`;
+    return `${src} (end) → ${dst} (start)${conflictSuffix} (read-only)`;
   }
   const members = arrow.members.length > 0 ? arrow.members : [{ sourceId: arrow.sourceId, targetId: arrow.targetId }];
   const crossSuffix = arrow.crossProject ? ' · Cross-project' : '';
