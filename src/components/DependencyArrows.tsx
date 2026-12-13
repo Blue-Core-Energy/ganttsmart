@@ -7,6 +7,8 @@ import {
   formatArrowTooltip,
   resolveBarPair,
   routeDependencyArrows,
+  type ArrowEntrySide,
+  type ArrowExitSide,
   type BarRect,
   type DependencyArrowEdge,
   type DependencyEdge,
@@ -75,8 +77,10 @@ interface Arrow extends DependencyArrowEdge {
   crossProject: boolean;
   sourceLabel?: string;
   targetLabel?: string;
+  fromAnchor?: string;
+  toAnchor?: string;
   readOnly?: boolean;
-  members: Array<{ sourceId: string; targetId: string }>;
+  members: Array<{ sourceId: string; targetId: string; violated?: boolean }>;
 }
 
 interface ArrowPathProps {
@@ -89,6 +93,12 @@ interface ArrowPathProps {
   isCritical: boolean;
   onSelectArrow?: ((sourceId: string, targetId: string, kind?: DependencyEdgeKind) => void) | undefined;
   onRemoveArrow?: ((sourceId: string, targetId: string) => void) | undefined;
+}
+
+function arrowReactKey(a: Arrow): string {
+  return a.kind === 'project'
+    ? `${a.kind}:${a.sourceId}:${a.fromAnchor ?? 'end'}->${a.targetId}:${a.toAnchor ?? 'start'}`
+    : `${a.kind}:${a.sourceId}->${a.targetId}`;
 }
 
 function ArrowPathItem({
@@ -242,6 +252,8 @@ function ArrowPathItem({
         data-arrow-source={a.sourceId}
         data-arrow-target={a.targetId}
         data-arrow-kind={a.kind}
+        data-arrow-from-side={isProjectArrow ? (a.fromSide ?? 'right') : undefined}
+        data-arrow-to-side={isProjectArrow ? (a.entrySide ?? 'left') : undefined}
         data-cross-project={a.crossProject ? 'true' : undefined}
         data-read-only={a.readOnly || isProjectArrow ? 'true' : undefined}
         data-selected={isSelected ? 'true' : undefined}
@@ -279,7 +291,10 @@ function buildRawArrows(
 
     const kind: DependencyEdgeKind = edge.kind ?? 'issue';
     const { source, target } = resolved;
+    const fromSide: ArrowExitSide = edge.fromSide ?? 'right';
+    const toSide: ArrowEntrySide = edge.toSide ?? 'left';
     const conflictCount = edge.members.filter((m) => {
+      if (m.violated !== undefined) return m.violated;
       if (kind === 'issue') {
         return depViolations?.get(m.targetId)?.includes(m.sourceId) ?? false;
       }
@@ -297,10 +312,13 @@ function buildRawArrows(
     rawArrows.push(
       compact({
         kind,
-        fromX: source.right,
+        fromSide: edge.fromSide,
+        entrySide: edge.toSide,
+        fromX: fromSide === 'left' ? source.left : source.right,
         fromY: source.centerY,
-        toX: target.left,
+        toX: toSide === 'right' ? target.right : target.left,
         toY: target.centerY,
+        targetLeft: target.left,
         targetRight: target.right,
         targetTop: target.top,
         targetBottom: target.bottom,
@@ -311,6 +329,8 @@ function buildRawArrows(
         crossProject: edge.crossProject,
         sourceLabel: edge.sourceLabel,
         targetLabel: edge.targetLabel,
+        fromAnchor: edge.fromAnchor,
+        toAnchor: edge.toAnchor,
         readOnly: edge.readOnly ?? (kind === 'project' ? true : undefined),
         members: edge.members,
       }),
@@ -569,7 +589,7 @@ export default memo(function DependencyArrows({
           <g data-arrow-group="background" opacity={backgroundOpacity}>
             {backgroundArrows.map((a) => (
               <ArrowPathItem
-                key={`${a.kind}:${a.sourceId}->${a.targetId}`}
+                key={arrowReactKey(a)}
                 arrow={a}
                 normalColor={normalColor}
                 criticalColor={criticalColor}
@@ -594,7 +614,7 @@ export default memo(function DependencyArrows({
           const isCritical = isArrowCritical(a);
           return (
             <ArrowPathItem
-              key={`${a.kind}:${a.sourceId}->${a.targetId}`}
+              key={arrowReactKey(a)}
               arrow={a}
               normalColor={normalColor}
               criticalColor={criticalColor}

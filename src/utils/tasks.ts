@@ -140,8 +140,42 @@ function isProjectDoneOrCanceled(project: Pick<ProjectViolationSchedule, 'status
 }
 
 /**
- * Detect violated project-to-project dependencies (finish-to-start `end` -> `start`):
- * an active target project starting on or before its active blocker project's target date.
+ * Return true if a date-anchored project-to-project dependency (`start`/`end` on both ends) violates schedule dates:
+ * - `end` -> `start`: target.startDate <= source.targetDate
+ * - `start` -> `start`: target.startDate < source.startDate
+ * - `end` -> `end`: target.targetDate < source.targetDate
+ * - `start` -> `end`: target.targetDate < source.startDate
+ * Completed/canceled projects, milestone-anchored endpoints, and missing anchored dates are skipped.
+ */
+export function isProjectRelationViolated(
+  rel: ProjectRelationNode,
+  projectsById: ReadonlyMap<string, ProjectViolationSchedule>,
+): boolean {
+  if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') return false;
+  if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) return false;
+
+  const source = projectsById.get(rel.projectId);
+  const target = projectsById.get(rel.relatedProjectId);
+  if (!source || !target) return false;
+  if (isProjectDoneOrCanceled(source) || isProjectDoneOrCanceled(target)) return false;
+
+  const sourceIso = rel.anchorType === 'start' ? source.startDate : source.targetDate;
+  const targetIso = rel.relatedAnchorType === 'start' ? target.startDate : target.targetDate;
+  if (!sourceIso || !targetIso) return false;
+
+  const sourceDate = parseIsoLocal(sourceIso);
+  const targetDate = parseIsoLocal(targetIso);
+  if (Number.isNaN(sourceDate.getTime()) || Number.isNaN(targetDate.getTime())) return false;
+
+  if (rel.anchorType === 'end' && rel.relatedAnchorType === 'start') {
+    return targetDate <= sourceDate;
+  }
+  return targetDate < sourceDate;
+}
+
+/**
+ * Detect violated project-to-project dependencies across all four date-anchor pairs
+ * (`end->start`, `start->start`, `end->end`, `start->end`).
  * Completed/canceled projects and endpoints missing the anchored date are skipped.
  */
 export function computeProjectDepViolations(
@@ -153,34 +187,35 @@ export function computeProjectDepViolations(
   if (relations.length === 0 || projectsById.size === 0) return violations;
 
   for (const rel of relations) {
-    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
-    if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
-
-    const source = projectsById.get(rel.projectId);
-    const target = projectsById.get(rel.relatedProjectId);
-    if (!source || !target) continue;
-    if (isProjectDoneOrCanceled(source) || isProjectDoneOrCanceled(target)) continue;
-    if (!source.targetDate || !target.startDate) continue;
-
-    const targetStart = parseIsoLocal(target.startDate);
-    const sourceEnd = parseIsoLocal(source.targetDate);
-    if (Number.isNaN(targetStart.getTime()) || Number.isNaN(sourceEnd.getTime())) continue;
-
-    if (targetStart <= sourceEnd) {
-      let list = violations.get(rel.relatedProjectId);
-      if (!list) {
-        list = [];
-        violations.set(rel.relatedProjectId, list);
-      }
-      if (!list.includes(rel.projectId)) list.push(rel.projectId);
+    if (!isProjectRelationViolated(rel, projectsById)) continue;
+    let list = violations.get(rel.relatedProjectId);
+    if (!list) {
+      list = [];
+      violations.set(rel.relatedProjectId, list);
     }
+    if (!list.includes(rel.projectId)) list.push(rel.projectId);
   }
 
   return violations;
 }
 
 /**
- * Build per-project `blocks` and `blockedBy` display-name maps for finish-to-start (`end` -> `start`) project relations.
+ * Return the set of `ProjectRelationNode.id` values whose date constraints are violated.
+ */
+export function computeViolatedProjectRelationIds(
+  relations: readonly ProjectRelationNode[],
+  projectsById: ReadonlyMap<string, ProjectViolationSchedule>,
+): Set<string> {
+  const ids = new Set<string>();
+  if (relations.length === 0 || projectsById.size === 0) return ids;
+  for (const rel of relations) {
+    if (isProjectRelationViolated(rel, projectsById)) ids.add(rel.id);
+  }
+  return ids;
+}
+
+/**
+ * Build per-project `blocks` and `blockedBy` display-name maps for date-anchored project relations.
  */
 export function buildProjectDependencyNameMaps(
   relations: readonly ProjectRelationNode[],
@@ -200,7 +235,7 @@ export function buildProjectDependencyNameMaps(
   };
 
   for (const rel of relations) {
-    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
+    if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') continue;
     if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
     const srcProj = projectsById.get(rel.projectId);
     const dstProj = projectsById.get(rel.relatedProjectId);

@@ -1392,7 +1392,7 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
     relatedProjectMilestoneId: null,
   });
 
-  it('filters strictly to finish-to-start (end -> start) and ignores other anchor combinations', () => {
+  it('resolves all four date-anchor combinations (end->start, start->start, end->end, start->end) and skips milestone anchors until IT-231', () => {
     const bars = [bar('proj:p1', 40), bar('proj:p2', 100, 360, 560), bar('proj:p3', 160, 360, 560)];
     const projectRelations = [
       rel('r-fs', 'p1', 'p2', 'end', 'start'),
@@ -1409,18 +1409,174 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
       ['p3', makeProject({ id: 'p3', name: 'Gamma' })],
     ]);
 
-    const edges = resolveProjectDependencyEdges({ projectRelations, bars, projectsById });
-    expect(edges).toHaveLength(1);
+    const edges = resolveProjectDependencyEdges({
+      projectRelations,
+      bars,
+      projectsById,
+      violatedRelationIds: new Set(['r-ee']),
+    });
+    expect(edges).toHaveLength(4);
     expect(edges[0]).toEqual({
       kind: 'project',
       sourceId: 'proj:p1',
       targetId: 'proj:p2',
-      members: [{ sourceId: 'proj:p1', targetId: 'proj:p2' }],
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: false }],
       crossProject: true,
       sourceLabel: 'Alpha',
       targetLabel: 'Beta',
       readOnly: true,
     });
+    expect(edges[1]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1',
+      targetId: 'proj:p3',
+      fromSide: 'left',
+      fromAnchor: 'start',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p3', violated: false }],
+      crossProject: true,
+      sourceLabel: 'Alpha',
+      targetLabel: 'Gamma',
+      readOnly: true,
+    });
+    expect(edges[2]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1',
+      targetId: 'proj:p3',
+      toSide: 'right',
+      toAnchor: 'end',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p3', violated: true }],
+      crossProject: true,
+      sourceLabel: 'Alpha',
+      targetLabel: 'Gamma',
+      readOnly: true,
+    });
+    expect(edges[3]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1',
+      targetId: 'proj:p3',
+      fromSide: 'left',
+      toSide: 'right',
+      fromAnchor: 'start',
+      toAnchor: 'end',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p3', violated: false }],
+      crossProject: true,
+      sourceLabel: 'Alpha',
+      targetLabel: 'Gamma',
+      readOnly: true,
+    });
+    expect(
+      formatArrowTooltip({
+        ...at(edges, 1),
+        violated: false,
+        conflictCount: 0,
+      }),
+    ).toBe('Alpha (start) → Gamma (start) (read-only)');
+    expect(
+      formatArrowTooltip({
+        ...at(edges, 2),
+        violated: true,
+        conflictCount: 1,
+      }),
+    ).toBe('Alpha (end) → Gamma (end) (conflict) (read-only)');
+    expect(
+      formatArrowTooltip({
+        ...at(edges, 3),
+        violated: false,
+        conflictCount: 0,
+      }),
+    ).toBe('Alpha (start) → Gamma (end) (read-only)');
+  });
+
+  it('routes start->start, end->end, and start->end edges with signed stubs and mirrored right-edge arrowheads (IT-227)', () => {
+    const routed = routeDependencyArrows([
+      // start -> start: exits left (fromX=120), enters left (toX=180) via gutter
+      {
+        sourceId: 'P1',
+        targetId: 'P2',
+        fromSide: 'left',
+        entrySide: 'left',
+        fromX: 120,
+        fromY: 50,
+        toX: 180,
+        toY: 110,
+      },
+      // end -> end: exits right (fromX=260), enters right (toX=300) via gutter
+      {
+        sourceId: 'P1',
+        targetId: 'P3',
+        fromSide: 'right',
+        entrySide: 'right',
+        fromX: 260,
+        fromY: 50,
+        toX: 300,
+        toY: 170,
+      },
+      // start -> end (non-overlapping leftward gap >= 22): exits left (fromX=320) to right (toX=220) via direct Z-shape
+      {
+        sourceId: 'P4',
+        targetId: 'P5',
+        fromSide: 'left',
+        entrySide: 'right',
+        fromX: 320,
+        fromY: 230,
+        toX: 220,
+        toY: 290,
+      },
+    ]);
+
+    expect(routed).toHaveLength(3);
+    const ss = at(routed, 0);
+    expect(ss.path).toMatch(/^M 120 50 H 115 Q 110 50, 110 /);
+    const ssGeom = buildArrowGeometry(ss.path, ss.toX, ss.toY, ss.entrySide);
+    expect(ssGeom.headPath).toContain('L 177 110'); // tip at toX - 3 (pointing right into left edge)
+
+    const ee = at(routed, 1);
+    expect(ee.path).toMatch(/^M 260 50 H 265 Q 270 50, 270 /);
+    expect(ee.entrySide).toBe('right');
+    const eeGeom = buildArrowGeometry(ee.path, ee.toX, ee.toY, ee.entrySide);
+    // Base at toX+10 (310), tip at toX+3 (303) pointing left into right edge
+    expect(eeGeom.headPath).toBe('M 310 166.5 L 303 170 L 310 173.5 Z');
+    expect(eeGeom.stemPath).toMatch(/306 170$/);
+
+    const sf = at(routed, 2);
+    expect(sf.path).toBe('M 320 230 H 315 Q 310 230, 310 235 V 284 Q 310 290, 304 290 H 220');
+    const sfGeom = buildArrowGeometry(sf.path, sf.toX, sf.toY, sf.entrySide);
+    expect(sfGeom.headPath).toBe('M 230 286.5 L 223 290 L 230 293.5 Z');
+    expect(sfGeom.stemPath).toMatch(/H 227$/);
+
+    // Overlapping start->end (fromX - toX < ARROW_DIRECT_MIN_GAP) routes via row-divider gutter and respects minX clamping
+    const clampedAndGutter = routeDependencyArrows(
+      [
+        {
+          sourceId: 'P6',
+          targetId: 'P7',
+          fromSide: 'left',
+          entrySide: 'right',
+          fromX: 160,
+          fromY: 50,
+          toX: 240,
+          toY: 110,
+        },
+        {
+          sourceId: 'P8',
+          targetId: 'P9',
+          fromSide: 'left',
+          entrySide: 'left',
+          fromX: 105,
+          fromY: 170,
+          toX: 140,
+          toY: 230,
+        },
+      ],
+      { minX: 102 },
+    );
+    const sfGutter = at(clampedAndGutter, 0);
+    // Exits left at 150, drops to gutter laneY=68, turns right to target.right + 12 (252)
+    expect(sfGutter.path).toContain('H 246 Q 252 68');
+    const clampedLeft = at(clampedAndGutter, 1);
+    // All path X coordinates stay >= minX (102)
+    const xs = [...clampedLeft.path.matchAll(/(?:M|L|H)\s+(-?[\d.]+)/g)].map((m) => Number(m[1]));
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(102);
   });
 
   it('rolls up hidden projects onto collapsed initiative bars via projectHiddenInto, merges duplicates, and drops self-loops', () => {

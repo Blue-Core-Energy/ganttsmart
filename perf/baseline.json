@@ -139,7 +139,7 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-294-show-full-linear-item-details-excluding",
+    "commit": "andrew/it-227-support-start-and-finish-anchors-on-both-ends",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 308018,
     "initialLoadGzip": 88826,
@@ -173,8 +173,12 @@
         "gzip": 3654
       },
       "GanttView.js": {
-        "raw": 362040,
-        "gzip": 101509
+        "raw": 360302,
+        "gzip": 101569
+      },
+      "Legend.js": {
+        "raw": 4696,
+        "gzip": 1063
       },
       "MilestonePanel.js": {
         "raw": 5788,
