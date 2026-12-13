@@ -59,7 +59,7 @@ import { compact } from '@/utils/compact';
 import { useLatestRef } from '@/utils/useLatestRef';
 import { useConnectDrag } from '@/hooks/useConnectDrag';
 import { useDragGesture } from '@/hooks/useDragGesture';
-import { wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
+import { normalizeWheelDelta, wheelZoomFactor, zoomDayWidth } from '@/utils/timelineZoom';
 import {
   computeStickyColumnOffsets,
   exceedsMaxFrozenWidth,
@@ -672,26 +672,61 @@ export default function GanttChart({
 
       const onWheel = (e: WheelEvent) => {
         // Ctrl is also what a trackpad pinch reports; Cmd covers macOS
-        if (!e.ctrlKey && !e.metaKey) return;
-        const change = onDayWidthChangeRef.current;
-        if (!change) return;
-        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          const change = onDayWidthChangeRef.current;
+          if (!change) return;
+          e.preventDefault();
 
-        const geom = geometryRef.current;
-        if (!geom) return;
-        const nextDayWidth = zoomDayWidth(geom.dayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
-        if (nextDayWidth === geom.dayWidth) return;
+          const geom = geometryRef.current;
+          if (!geom) return;
+          const nextDayWidth = zoomDayWidth(geom.dayWidth, wheelZoomFactor(e.deltaY, e.deltaMode));
+          if (nextDayWidth === geom.dayWidth) return;
 
-        const pointerOffsetX = e.clientX - el.getBoundingClientRect().left;
-        // Only anchor when the pointer is over the timeline itself — zooming while
-        // hovering the left schedule columns shouldn't jump scrollLeft to pin day 0
-        if (el.scrollLeft + pointerOffsetX > geom.fixedColsWidth) {
-          const offsetDays = geom.anchorDayOffsetAt(pointerOffsetX, el.scrollLeft);
-          // Anchor on the date rather than the offset: changing granularity can move the
-          // chart start, and the date under the pointer should still be the date under it
-          zoomAnchorRef.current = { anchorMs: dayOffsetToMs(geom.chartStartMs, offsetDays), pointerOffsetX };
+          const pointerOffsetX = e.clientX - el.getBoundingClientRect().left;
+          // Only anchor when the pointer is over the timeline itself — zooming while
+          // hovering the left schedule columns shouldn't jump scrollLeft to pin day 0
+          if (el.scrollLeft + pointerOffsetX > geom.fixedColsWidth) {
+            const offsetDays = geom.anchorDayOffsetAt(pointerOffsetX, el.scrollLeft);
+            // Anchor on the date rather than the offset: changing granularity can move the
+            // chart start, and the date under the pointer should still be the date under it
+            zoomAnchorRef.current = { anchorMs: dayOffsetToMs(geom.chartStartMs, offsetDays), pointerOffsetX };
+          }
+          change(() => nextDayWidth);
+          return;
         }
-        change(() => nextDayWidth);
+
+        // Horizontal wheel panning (IT-297):
+        // - Over the timeline header (`data-timeline-header`), vertical wheel always pans horizontally.
+        // - With Shift held anywhere in the chart, vertical wheel pans horizontally.
+        // - Over the timeline body (right of schedule columns), vertical wheel pans horizontally when
+        //   the table does not overflow vertically; when it does, vertical row scrolling stays natural.
+        if (el.scrollWidth <= el.clientWidth) return;
+        if (e.deltaY === 0 || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+
+        const target = e.target instanceof Element ? e.target : null;
+        const overHeader = Boolean(target?.closest('[data-timeline-header]'));
+        if (!e.shiftKey && !overHeader && target?.closest('[data-column-key]')) return;
+        let shouldPanHorizontally = e.shiftKey || overHeader;
+
+        if (!shouldPanHorizontally && el.scrollHeight <= el.clientHeight + 1) {
+          const timelineTh = el.querySelector<HTMLElement>('[data-timeline-header]');
+          const timelineLeftEdge = timelineTh
+            ? timelineTh.getBoundingClientRect().left
+            : el.getBoundingClientRect().left + (geometryRef.current?.fixedColsWidth ?? 0) - el.scrollLeft;
+          const frozenEdge = el.querySelector<HTMLElement>('th[data-frozen-edge="true"]');
+          const frozenRight = frozenEdge ? frozenEdge.getBoundingClientRect().right : -Infinity;
+          const visualTimelineLeft = Math.max(timelineLeftEdge, frozenRight);
+          const overTimelineCell = Boolean(
+            target?.closest('[data-timeline-background], [data-task-bar], [data-milestone-diamond]'),
+          );
+          shouldPanHorizontally = overTimelineCell || e.clientX >= visualTimelineLeft;
+        }
+
+        if (!shouldPanHorizontally) return;
+        const deltaPx = normalizeWheelDelta(e.deltaY, e.deltaMode);
+        if (deltaPx === 0) return;
+        e.preventDefault();
+        el.scrollLeft += deltaPx;
       };
 
       el.addEventListener('wheel', onWheel, { passive: false });
@@ -2677,6 +2712,7 @@ export default function GanttChart({
                 );
               })}
               <th
+                data-timeline-header="true"
                 className="p-0 border-b-2 border-border-primary bg-bg-header sticky top-0 z-[9]"
                 onContextMenu={togglePickerFromContextMenu}
               >
@@ -2693,7 +2729,7 @@ export default function GanttChart({
                 </div>
                 {/* The date ruler doubles as a drag surface for panning */}
                 <InfoTooltip
-                  content="Scroll with Ctrl/⌘ or press + / - to zoom, and drag the timeline header to pan."
+                  content="Scroll over the timeline header (or Shift + scroll) or drag to pan; hold Ctrl/⌘ + scroll or press + / - to zoom."
                   align="start"
                 >
                   {(tipProps) => (

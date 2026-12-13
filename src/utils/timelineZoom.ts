@@ -67,16 +67,22 @@ export function saveDayWidthForScope(scopeKind: ScopeKind, value: number): void 
   }
 }
 
+/** Convert a WheelEvent delta in pixel (`0`), line (`1`), or page (`2`) units into CSS pixels. */
+export function normalizeWheelDelta(delta: number, deltaMode = 0): number {
+  if (!Number.isFinite(delta) || delta === 0) return 0;
+  const lineHeight = 16;
+  const pageHeight = 400;
+  const scale = deltaMode === 1 ? lineHeight : deltaMode === 2 ? pageHeight : 1;
+  return delta * scale;
+}
+
 /**
  * Zoom factor for one wheel or trackpad-pinch event. Browsers report wheel deltas
  * in pixels, lines or pages, so normalize first, then clamp: a coarse mouse wheel
  * reports ±100px or more per notch and should not jump several zoom levels.
  */
 export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
-  const lineHeight = 16;
-  const pageHeight = 400;
-  const scale = deltaMode === 1 ? lineHeight : deltaMode === 2 ? pageHeight : 1;
-  const pixels = deltaY * scale;
+  const pixels = normalizeWheelDelta(deltaY, deltaMode);
   // Wheel down (positive delta) zooms out
   return Math.min(Math.max(Math.exp(-pixels * 0.002), 0.5), 2);
 }
