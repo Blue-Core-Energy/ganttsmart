@@ -188,6 +188,7 @@ const GanttRow = memo(function GanttRow({
   const effectiveIsExpandable = item.isExpandable || effectiveChildCount > 0;
   const isIssueRow = item.kind === 'issue';
   const cellAttrId = isIssueRow ? item.id : item.rowKey;
+  const accessibleName = isIssueRow ? item.id : item.title;
 
   const canDragDue = !isExternalReadOnly && !item.isUnscheduledExternal;
   const canDragStart = !isExternalReadOnly && !item.isUnscheduledExternal;
@@ -412,7 +413,7 @@ const GanttRow = memo(function GanttRow({
         loading={statusLoading}
         error={menuErrors.status}
         emptyMessage="No workflow states"
-        ariaLabel={`Status for ${item.id}`}
+        ariaLabel={`Status for ${accessibleName}`}
         onClose={() => {
           setMenu(null);
         }}
@@ -871,87 +872,14 @@ const GanttRow = memo(function GanttRow({
     );
   };
 
-  const dueColor =
-    !hasDueDate || item.isDuePlaceholder
-      ? 'var(--color-text-muted)'
-      : isDone
-        ? 'var(--color-done-due)'
-        : overdue
-          ? 'var(--color-urgent)'
-          : daysLeft <= 7
-            ? 'var(--color-high)'
-            : 'var(--color-text-secondary)';
+  const dueColor = !hasRealDue
+    ? 'var(--color-text-muted)'
+    : isDone
+      ? 'var(--color-text-primary)'
+      : 'var(--color-text-secondary)';
 
   const renderIdCell = () => {
-    if (item.kind === 'initiative') {
-      const healthDotClass =
-        item.health === 'onTrack'
-          ? 'bg-success'
-          : item.health === 'atRisk'
-            ? 'bg-medium'
-            : item.health === 'offTrack'
-              ? 'bg-urgent'
-              : null;
-      const healthTitle =
-        item.health === 'onTrack'
-          ? 'On track'
-          : item.health === 'atRisk'
-            ? 'At risk'
-            : item.health === 'offTrack'
-              ? 'Off track'
-              : undefined;
-      const badge = (
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-accent/12 text-accent border border-accent/25 shrink-0">
-          {healthDotClass && (
-            <span
-              data-health-dot={item.health}
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${healthDotClass}`}
-              title={healthTitle}
-              aria-label={healthTitle}
-            />
-          )}
-          <span>{item.id || 'INIT'}</span>
-        </span>
-      );
-      return isSafeUrl(item.url) ? (
-        <a
-          href={item.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center hover:opacity-85 shrink-0"
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          {badge}
-        </a>
-      ) : (
-        badge
-      );
-    }
-
-    if (item.kind === 'project') {
-      const badge = (
-        <span className="inline-flex items-center font-mono text-[10px] font-semibold tracking-[0.04em] px-1.5 py-0.5 rounded bg-bg-hover text-text-secondary border border-border-secondary shrink-0">
-          {item.id || 'PROJ'}
-        </span>
-      );
-      return isSafeUrl(item.url) ? (
-        <a
-          href={item.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center hover:opacity-85 shrink-0"
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          {badge}
-        </a>
-      ) : (
-        badge
-      );
-    }
+    if (!isIssueRow) return null;
 
     return isSafeUrl(item.url) ? (
       <a
@@ -989,7 +917,7 @@ const GanttRow = memo(function GanttRow({
       type="button"
       data-collapse-toggle={item.rowKey}
       aria-expanded={!effectiveCollapsed}
-      aria-label={`${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${effectiveChildCount}` : ''} ${item.kind === 'initiative' ? (effectiveChildCount === 1 ? 'child' : 'children') : item.kind === 'project' ? (effectiveChildCount === 1 ? 'issue' : 'issues') : effectiveChildCount === 1 ? 'sub-issue' : 'sub-issues'} of ${item.id}`}
+      aria-label={`${effectiveCollapsed ? 'Expand' : 'Collapse'}${effectiveChildCount > 0 ? ` ${effectiveChildCount}` : ''} ${item.kind === 'initiative' ? (effectiveChildCount === 1 ? 'child' : 'children') : item.kind === 'project' ? (effectiveChildCount === 1 ? 'issue' : 'issues') : effectiveChildCount === 1 ? 'sub-issue' : 'sub-issues'} of ${accessibleName}`}
       title={
         toggleLocked
           ? item.kind === 'issue'
@@ -1204,7 +1132,7 @@ const GanttRow = memo(function GanttRow({
                 emptyMessage="No matching people"
                 loading={!teamUsers && !menuErrors.assignee}
                 error={menuErrors.assignee}
-                ariaLabel={`Assignee for ${item.id}`}
+                ariaLabel={`Assignee for ${accessibleName}`}
                 onClose={() => {
                   setMenu(null);
                 }}
@@ -1218,7 +1146,33 @@ const GanttRow = memo(function GanttRow({
           </div>
         );
 
-      case 'status':
+      case 'status': {
+        const healthDotClass =
+          item.kind === 'initiative'
+            ? item.health === 'onTrack'
+              ? 'bg-success'
+              : item.health === 'atRisk'
+                ? 'bg-medium'
+                : item.health === 'offTrack'
+                  ? 'bg-urgent'
+                  : null
+            : null;
+        const healthTitle =
+          item.health === 'onTrack'
+            ? 'On track'
+            : item.health === 'atRisk'
+              ? 'At risk'
+              : item.health === 'offTrack'
+                ? 'Off track'
+                : undefined;
+        const healthDotEl = healthDotClass ? (
+          <span
+            data-health-dot={item.health}
+            className={`w-2 h-2 rounded-full shrink-0 ml-auto ${healthDotClass}`}
+            title={healthTitle}
+            aria-label={healthTitle}
+          />
+        ) : null;
         if (!canInlineEdit) {
           return (
             <div className="flex items-center gap-2 min-w-0">
@@ -1232,6 +1186,7 @@ const GanttRow = memo(function GanttRow({
               <span className="text-[11.5px] text-text-secondary truncate" title={item.status}>
                 {item.status}
               </span>
+              {healthDotEl}
             </div>
           );
         }
@@ -1267,10 +1222,12 @@ const GanttRow = memo(function GanttRow({
               >
                 {item.status}
               </span>
+              {healthDotEl}
             </button>
             {renderStatusMenu(statusAnchorRef)}
           </div>
         );
+      }
 
       case 'start': {
         const formattedStart = item.startDate ? formatCompactIso(item.startDate) : '';
@@ -1400,7 +1357,7 @@ const GanttRow = memo(function GanttRow({
               type="text"
               inputMode="numeric"
               data-inline-edit="duration"
-              aria-label={`Duration in ${durationUnit}s for ${item.id}`}
+              aria-label={`Duration in ${durationUnit}s for ${accessibleName}`}
               value={durationDraft}
               onChange={(e) => {
                 setDurationDraft(e.target.value);
@@ -1461,8 +1418,8 @@ const GanttRow = memo(function GanttRow({
                   data-duration-cell={cellAttrId}
                   aria-label={
                     durationTitle
-                      ? `Edit duration for ${item.id}, currently ${durationTitle}`
-                      : `Set duration for ${item.id}`
+                      ? `Edit duration for ${accessibleName}, currently ${durationTitle}`
+                      : `Set duration for ${accessibleName}`
                   }
                   {...tipProps}
                   onMouseDown={(e) => {
@@ -1569,7 +1526,7 @@ const GanttRow = memo(function GanttRow({
                 anchorRef={priorityAnchorRef}
                 options={priorityOptions}
                 value={String(item.priorityVal)}
-                ariaLabel={`Priority for ${item.id}`}
+                ariaLabel={`Priority for ${accessibleName}`}
                 onClose={() => {
                   setMenu(null);
                 }}
@@ -1755,7 +1712,7 @@ const GanttRow = memo(function GanttRow({
       className={`group group/row transition-[background-color,border-color] duration-150 [&>td:not(:last-child)>*]:transition-opacity [&>td:not(:last-child)>*]:duration-150 hover:bg-accent/[0.03] ${rowTintCls} focus-within:bg-accent/[0.04] ${isRowDragging ? '[&>td:not(:last-child)>*]:opacity-40' : isDone ? '[&>td:not(:last-child)>*]:opacity-65 hover:[&>td:not(:last-child)>*]:opacity-100 focus-within:[&>td:not(:last-child)>*]:opacity-100' : ''} ${dropIndicatorCls}`}
       tabIndex={0}
       role="row"
-      aria-label={`${item.id}: ${item.title}${item.isExternal ? `, from ${item.projectName || 'External project'}` : ''}, ${item.priority} priority, ${dueDate ? `due ${formatCompactIso(item.due)}` : 'unscheduled'}, ${item.status}`}
+      aria-label={`${isIssueRow ? `${item.id}: ` : ''}${item.title}${item.isExternal ? `, from ${item.projectName || 'External project'}` : ''}, ${item.priority} priority, ${dueDate ? `due ${formatCompactIso(item.due)}` : 'unscheduled'}, ${item.status}`}
       draggable={rowDragEnabled && !isSorted}
       onDragStart={(e) => {
         if (!rowDragEnabled || isSorted) {
@@ -2037,7 +1994,7 @@ const GanttRow = memo(function GanttRow({
                     {item.isExternal && isExternalReadOnly && !isAnyDrag && (
                       <Lock size={9} strokeWidth={1.5} className="shrink-0 opacity-85" aria-hidden="true" />
                     )}
-                    <span className="truncate">{isAnyDrag ? barLabel : isDone ? '✓ Done' : item.title}</span>
+                    <span className="truncate">{isAnyDrag ? barLabel : item.title}</span>
                   </span>
                 )}
 
