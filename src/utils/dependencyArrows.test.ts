@@ -1464,7 +1464,7 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
         violated: false,
         conflictCount: 0,
       }),
-    ).toBe('2 project dependencies: Operations Software → Shared Core (read-only)');
+    ).toBe('2 project dependencies: Operations Software (end) → Shared Core (start) (read-only)');
   });
 
   it('resolves shared projects under multiple expanded initiatives using nearest shared-container pair (and supports fanOutMode: all)', () => {
@@ -1494,7 +1494,7 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
         violated: false,
         conflictCount: 0,
       }),
-    ).toBe('Shared Core blocks Target Ops (read-only)');
+    ).toBe('Shared Core (end) → Target Ops (start) (read-only)');
 
     const all = resolveProjectDependencyEdges({
       projectRelations,

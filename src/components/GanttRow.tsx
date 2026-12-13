@@ -1566,8 +1566,9 @@ const GanttRow = memo(function GanttRow({
       case 'blockedBy':
       case 'blocks': {
         const isBlockedBy = key === 'blockedBy';
+        const isProjectRow = item.kind === 'project';
         const cellAttr = isBlockedBy ? { 'data-blocked-by-cell': cellAttrId } : { 'data-blocks-cell': cellAttrId };
-        if (!isIssueRow) {
+        if (!isIssueRow && !isProjectRow) {
           return (
             <div {...cellAttr} className="flex items-center min-w-0">
               <span className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>—</span>
@@ -1576,27 +1577,39 @@ const GanttRow = memo(function GanttRow({
         }
         const ids = isBlockedBy ? item.blockedBy : item.blocks;
         const anchorRef = isBlockedBy ? blockedByAnchorRef : blocksAnchorRef;
-        const entries = ids.map((id) => {
-          const linked = taskByIdMap?.get(id);
-          return linked ? `${id} · ${linked.title}` : id;
-        });
-        const emptyLabel = isBlockedBy ? 'No blockers' : 'Not blocking any issues';
+        const entries = isIssueRow
+          ? ids.map((id) => {
+              const linked = taskByIdMap?.get(id);
+              return linked ? `${id} · ${linked.title}` : id;
+            })
+          : ids;
+        const emptyLabel = isProjectRow
+          ? isBlockedBy
+            ? 'No project blockers'
+            : 'Not blocking any projects'
+          : isBlockedBy
+            ? 'No blockers'
+            : 'Not blocking any issues';
         const baseTitle = entries.length > 0 ? entries.join('\n') : emptyLabel;
-        const depTitle = item.isExternal
+        const depTitle = isProjectRow
           ? entries.length > 0
-            ? `${baseTitle}\nRead-only: external row shows partial links only`
-            : 'Read-only: external row shows partial links only'
-          : canEditDeps
+            ? `${baseTitle}\nRead-only: edit project dependencies in Linear`
+            : `${emptyLabel} (read-only)`
+          : item.isExternal
             ? entries.length > 0
-              ? `${baseTitle}\nClick to edit`
-              : `${emptyLabel} — click to add`
-            : baseTitle;
+              ? `${baseTitle}\nRead-only: external row shows partial links only`
+              : 'Read-only: external row shows partial links only'
+            : canEditDeps
+              ? entries.length > 0
+                ? `${baseTitle}\nClick to edit`
+                : `${emptyLabel} — click to add`
+              : baseTitle;
 
         const depContent =
           ids.length === 0 ? (
             <span className={`text-[11.5px] ${isDone ? 'text-text-primary' : 'text-text-muted'}`}>—</span>
           ) : (
-            <span className="block truncate font-mono text-[11.5px]">
+            <span className={`block truncate ${isProjectRow ? '' : 'font-mono '}text-[11.5px]`}>
               {ids.map((id, idx) => {
                 const isViolated = isBlockedBy && (depViolationSet?.has(id) ?? false);
                 return (

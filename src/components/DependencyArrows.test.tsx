@@ -939,8 +939,10 @@ describe('DependencyArrows component', () => {
     expect(stem.getAttribute('data-arrow-kind')).toBe('project');
     expect(stem.getAttribute('data-read-only')).toBe('true');
     expect(head.getAttribute('fill')).toBe(PROJECT_ARROW_COLOR_DARK);
-    expect(title?.textContent).toBe('Alpha Project blocks Beta Project (read-only)');
-    expect(hit.getAttribute('aria-label')).toBe('Project dependency: Alpha Project blocks Beta Project (read-only)');
+    expect(title?.textContent).toBe('Alpha Project (end) → Beta Project (start) (read-only)');
+    expect(hit.getAttribute('aria-label')).toBe(
+      'Project dependency: Alpha Project (end) → Beta Project (start) (read-only)',
+    );
 
     // Clicking / Enter selects with 'project' kind
     await act(async () => {
@@ -1078,7 +1080,7 @@ describe('DependencyArrows component', () => {
     expect(multiStem?.getAttribute('stroke-dasharray')).toBe('8 4');
     expect(multiHead?.getAttribute('fill')).toBe('#f97316');
     expect(multiHit?.getAttribute('aria-label')).toBe(
-      'Project dependency: 2 project dependencies (1 conflict): Operations Software → Beta Project (read-only)',
+      'Project dependency: 2 project dependencies (1 conflict): Operations Software (end) → Beta Project (start) (read-only)',
     );
 
     const singleStem = container?.querySelector('path[data-arrow-source="proj:p2"][data-arrow-target="proj:p3"]');
@@ -1086,7 +1088,7 @@ describe('DependencyArrows component', () => {
     expect(singleStem?.getAttribute('stroke')).toBe('#f97316');
     expect(singleStem?.getAttribute('stroke-dasharray')).toBe('8 4');
     expect(singleHit?.getAttribute('aria-label')).toBe(
-      'Project dependency: Beta Project blocks Gamma Project (conflict) (read-only)',
+      'Project dependency: Beta Project (end) → Gamma Project (start) (conflict) (read-only)',
     );
   });
 });

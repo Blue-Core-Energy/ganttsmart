@@ -599,6 +599,70 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     expect(doneFirstCell?.className).toContain('relative');
     expect(doneTr?.className).toContain(':not([data-reorder-grip])');
   });
+
+  it('renders read-only project dependency names in Blocked by and Blocks cells with violation highlighting while keeping initiative rows as em-dash (IT-229)', async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow
+          {...baseProps}
+          visibleColumns={['task', 'blockedBy', 'blocks']}
+          depViolation={['Core Platform']}
+          row={makeRow({
+            rowKey: 'proj:p-app',
+            kind: 'project',
+            id: 'APP',
+            uuid: 'p-app',
+            projectId: 'p-app',
+            title: 'Mobile App',
+            blockedBy: ['Core Platform', 'Auth Service'],
+            blocks: ['Web Launch'],
+          })}
+        />,
+      );
+    });
+
+    const blockedByCell = tbody?.querySelector<HTMLElement>('[data-blocked-by-cell="proj:p-app"]');
+    const blocksCell = tbody?.querySelector<HTMLElement>('[data-blocks-cell="proj:p-app"]');
+    expect(blockedByCell?.textContent).toBe('Core Platform, Auth Service');
+    expect(blocksCell?.textContent).toBe('Web Launch');
+    expect(blockedByCell?.querySelector('button')).toBeNull();
+    expect(blocksCell?.querySelector('button')).toBeNull();
+    expect(blockedByCell?.getAttribute('title')).toContain('Read-only');
+
+    const spans = Array.from(blockedByCell?.querySelectorAll('span span') ?? []);
+    const coreSpan = spans.find((s) => s.textContent === 'Core Platform');
+    const authSpan = spans.find((s) => s.textContent === 'Auth Service');
+    expect(coreSpan?.className).toContain('text-high');
+    expect(authSpan?.className).not.toContain('text-high');
+
+    // Clicking read-only project dependency cell does not open DependencyCellPopover
+    await act(async () => {
+      blockedByCell?.click();
+      await Promise.resolve();
+    });
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull();
+
+    // Initiative rows keep em-dash
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow
+          {...baseProps}
+          visibleColumns={['task', 'blockedBy', 'blocks']}
+          row={makeRow({
+            rowKey: 'init:i-1',
+            kind: 'initiative',
+            id: 'INIT',
+            uuid: 'i-1',
+            title: 'Program Alpha',
+          })}
+        />,
+      );
+    });
+    expect(tbody?.querySelector('[data-blocked-by-cell="init:i-1"]')?.textContent).toBe('—');
+    expect(tbody?.querySelector('[data-blocks-cell="init:i-1"]')?.textContent).toBe('—');
+  });
 });
 
 describe('GanttRow numeric duration editor (IT-284)', () => {

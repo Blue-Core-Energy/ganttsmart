@@ -82,6 +82,7 @@ import {
   type FreezeUpToSetting,
 } from '@/utils/scheduleColumns';
 import {
+  buildProjectDependencyNameMaps,
   computeDepViolations,
   computeProjectDepViolations,
   filterTasks,
@@ -982,13 +983,13 @@ export default function GanttChart({
   const isGroupedByProject = projectGroups.length >= 2;
 
   const searchPlaceholder = isProjectScope ? 'Search tasks…' : 'Search items…';
-  const unifiedRows = useMemo(() => propRows ?? [], [propRows]);
+  const rawUnifiedRows = useMemo(() => propRows ?? [], [propRows]);
   const effectiveProjectsById = useMemo<ReadonlyMap<string, ProjectViolationSchedule>>(() => {
     if (isProjectScope || !projectRelations || projectRelations.length === 0) {
       return projectsById ?? EMPTY_PROJECTS_BY_ID;
     }
     let map: Map<string, ProjectViolationSchedule> | null = null;
-    for (const r of unifiedRows) {
+    for (const r of rawUnifiedRows) {
       if (r.kind !== 'project') continue;
       const pid = r.projectId ?? r.uuid;
       if (!pid || projectsById?.has(pid)) continue;
@@ -1005,7 +1006,31 @@ export default function GanttChart({
       }
     }
     return map ?? projectsById ?? EMPTY_PROJECTS_BY_ID;
-  }, [isProjectScope, projectRelations, projectsById, unifiedRows]);
+  }, [isProjectScope, projectRelations, projectsById, rawUnifiedRows]);
+
+  const unifiedRows = useMemo(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0 || effectiveProjectsById.size === 0) {
+      return rawUnifiedRows;
+    }
+    const { blocksById, blockedByById } = buildProjectDependencyNameMaps(projectRelations, effectiveProjectsById);
+    if (blocksById.size === 0 && blockedByById.size === 0) return rawUnifiedRows;
+    let next: GanttRowItem[] | null = null;
+    for (let i = 0; i < rawUnifiedRows.length; i++) {
+      const r = rawUnifiedRows[i];
+      if (!r || r.kind !== 'project' || r.blocks.length > 0 || r.blockedBy.length > 0) continue;
+      const pid = r.projectId ?? r.uuid;
+      const blocks = pid ? blocksById.get(pid) : undefined;
+      const blockedBy = pid ? blockedByById.get(pid) : undefined;
+      if (!blocks && !blockedBy) continue;
+      if (!next) next = rawUnifiedRows.slice();
+      next[i] = {
+        ...r,
+        ...(blocks ? { blocks } : {}),
+        ...(blockedBy ? { blockedBy } : {}),
+      };
+    }
+    return next ?? rawUnifiedRows;
+  }, [isProjectScope, projectRelations, effectiveProjectsById, rawUnifiedRows]);
 
   const projectDepViolations = useMemo(() => {
     if (isProjectScope || !projectRelations || projectRelations.length === 0 || effectiveProjectsById.size === 0) {
@@ -2127,7 +2152,7 @@ export default function GanttChart({
     const barKey = row.kind === 'issue' ? row.id : row.rowKey;
     const rowMilestoneDrag =
       milestoneDrag && row.milestones?.some((m) => m.id === milestoneDrag.id) ? milestoneDrag : null;
-    const hasDeps = row.kind === 'issue' && row.blocks.length + row.blockedBy.length > 0;
+    const hasDeps = (row.kind === 'issue' || row.kind === 'project') && row.blocks.length + row.blockedBy.length > 0;
     const isCritical = Boolean(showCriticalPath && row.kind === 'issue' && criticalTaskIds?.has(row.id));
     const isDimmedByCriticalPath = showCriticalPath && !isCritical;
     return (
@@ -2140,7 +2165,7 @@ export default function GanttChart({
             ? (primaryTasksByProject.get(row.projectId) ?? EMPTY_TASKS)
             : undefined
         }
-        taskByIdMap={hasDeps ? taskByIdMap : undefined}
+        taskByIdMap={hasDeps && row.kind === 'issue' ? taskByIdMap : undefined}
         getTaskByIdMap={getTaskByIdMap}
         depth={row.depth}
         childCount={row.childCount}

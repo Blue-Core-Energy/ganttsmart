@@ -139,10 +139,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-228-flag-violated-project-dependencies-with-the",
+    "commit": "andrew/it-229-surface-project-dependencies-in-table-cells",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 307969,
-    "initialLoadGzip": 88822,
+    "initialLoadGzip": 88825,
     "chunks": {
       "App.js": {
         "raw": 14566,
@@ -165,8 +165,8 @@
         "gzip": 3657
       },
       "GanttView.js": {
-        "raw": 364632,
-        "gzip": 101600
+        "raw": 366006,
+        "gzip": 102027
       },
       "MilestonePanel.js": {
         "raw": 5788,
@@ -174,11 +174,11 @@
       },
       "SortBuilderPopover.js": {
         "raw": 4319,
-        "gzip": 1638
+        "gzip": 1636
       },
       "autosizeColumns.js": {
-        "raw": 2898,
-        "gzip": 1454
+        "raw": 2964,
+        "gzip": 1467
       },
       "es.js": {
         "raw": 12503,

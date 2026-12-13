@@ -712,6 +712,7 @@ export function useLinearData(
         showExternal,
         sortRules,
         daysOff: durationDaysOff,
+        projectRelations,
       }),
     [
       activeScope,
@@ -724,6 +725,7 @@ export function useLinearData(
       showExternal,
       sortRules,
       durationDaysOff,
+      projectRelations,
     ],
   );
 
@@ -743,6 +745,7 @@ export function useLinearData(
       showExternal,
       sortRules,
       daysOff: durationDaysOff,
+      projectRelations,
     });
   }, [
     unfilteredTreeResult,
@@ -757,6 +760,7 @@ export function useLinearData(
     showExternal,
     sortRules,
     durationDaysOff,
+    projectRelations,
   ]);
 
   const activeLoaded = selectedProjectId ? tasksByProjectId.get(selectedProjectId) : undefined;

@@ -1223,4 +1223,45 @@ describe('workspaceTree', () => {
       ]);
     });
   });
+
+  describe('project dependency table cells (IT-229)', () => {
+    it('populates blocks and blockedBy on project rows with related project names for finish-to-start relations', () => {
+      const res = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map(),
+        expandedRowKeys: new Set(['init:init-ops']),
+        customOrder: [],
+        filters: defaultFilters,
+        projectRelations: [
+          {
+            id: 'r-fs',
+            projectId: 'proj-ops',
+            relatedProjectId: 'proj-shared',
+            anchorType: 'end',
+            relatedAnchorType: 'start',
+            projectMilestoneId: null,
+            relatedProjectMilestoneId: null,
+          },
+          {
+            id: 'r-ss-ignored',
+            projectId: 'proj-shared',
+            relatedProjectId: 'proj-ops',
+            anchorType: 'start',
+            relatedAnchorType: 'start',
+            projectMilestoneId: null,
+            relatedProjectMilestoneId: null,
+          },
+        ],
+      });
+
+      const opsRow = res.rows.find((r) => r.kind === 'project' && r.projectId === 'proj-ops');
+      const sharedRow = res.rows.find((r) => r.kind === 'project' && r.projectId === 'proj-shared');
+      expect(opsRow?.blocks).toEqual(['Shared Core']);
+      expect(opsRow?.blockedBy).toEqual([]);
+      expect(sharedRow?.blockedBy).toEqual(['Ops MVP']);
+      expect(sharedRow?.blocks).toEqual([]);
+    });
+  });
 });
