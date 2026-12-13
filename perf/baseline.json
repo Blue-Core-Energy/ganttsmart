@@ -127,14 +127,14 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-226-render-finish-to-start-project-dependency",
+    "commit": "andrew/it-280-hide-the-table-search-bar-behind-a-magnifying",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 307258,
-    "initialLoadGzip": 88802,
+    "initialLoadRaw": 307427,
+    "initialLoadGzip": 88814,
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5065
+        "gzip": 5066
       },
       "ColumnContextMenu.js": {
         "raw": 2076,
@@ -142,15 +142,15 @@
       },
       "DetailPanel.js": {
         "raw": 16015,
-        "gzip": 4072
+        "gzip": 4073
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3655
+        "gzip": 3656
       },
       "GanttView.js": {
-        "raw": 361608,
-        "gzip": 100678
+        "raw": 361881,
+        "gzip": 100780
       },
       "MilestonePanel.js": {
         "raw": 5789,
@@ -158,7 +158,7 @@
       },
       "SortBuilderPopover.js": {
         "raw": 4318,
-        "gzip": 1636
+        "gzip": 1634
       },
       "es.js": {
         "raw": 12503,
@@ -170,15 +170,15 @@
       },
       "export.js": {
         "raw": 3724,
-        "gzip": 1646
+        "gzip": 1644
       },
       "html2canvas.js": {
         "raw": 199409,
         "gzip": 45864
       },
       "index.css": {
-        "raw": 70778,
-        "gzip": 12266
+        "raw": 70947,
+        "gzip": 12279
       },
       "index.js": {
         "raw": 6723,

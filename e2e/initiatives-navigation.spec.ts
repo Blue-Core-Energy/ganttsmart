@@ -267,6 +267,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     expect(projectIssueFetches).toEqual(['proj-ops-mvp']);
 
     // 1) Search "OPS" (matches OPS-1 & OPS-2): all 3 auto-expanded levels lock with container-aware tooltips
+    await page.locator('th[data-column-key="task"]').getByTestId('search-toggle').click();
     const searchInput = page.locator('th[data-column-key="task"]').getByRole('searchbox', { name: 'Search items…' });
     await searchInput.fill('OPS');
 
@@ -316,6 +317,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     expect(projectIssueFetches).toEqual([]);
 
     // Searching for an issue inside an unloaded project shows the "Load all N projects" banner
+    await page.locator('th[data-column-key="task"]').getByTestId('search-toggle').click();
     const searchInput = page.locator('th[data-column-key="task"]').getByRole('searchbox', { name: 'Search items…' });
     await searchInput.fill('Telemetry');
     const loadAllBtn = page.getByTestId('load-all-projects-btn');

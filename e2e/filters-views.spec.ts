@@ -156,9 +156,14 @@ test.describe('GanttSmart GCP app', () => {
     await expect(exportButton).toHaveCount(0);
     await expect(accountButton).toBeFocused();
 
-    // Search lives in the Issue column header and filters task bars
+    // Search lives behind a magnifying glass toggle in the Issue column header and filters task bars (IT-280)
     const taskHeader = page.locator('th[data-column-key="task"]');
+    const searchToggle = taskHeader.getByTestId('search-toggle');
+    await expect(searchToggle).toBeVisible();
+    await expect(taskHeader.locator('[data-search-input="true"]')).toHaveCount(0);
+    await searchToggle.click();
     const search = taskHeader.getByRole('searchbox', { name: 'Search tasks…' });
+    await expect(search).toBeFocused();
     await expect(page.getByTestId('filter-bar').locator('input')).toHaveCount(0);
     await search.fill('manifold');
     await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
@@ -166,12 +171,12 @@ test.describe('GanttSmart GCP app', () => {
     await taskHeader.getByRole('button', { name: 'Clear search' }).click();
     await expect(page.locator('[data-task-bar="ENG-102"]')).toBeVisible();
 
-    // Pressing Escape inside the header search input clears and blurs it
+    // Pressing Escape inside the header search input clears, collapses, and restores focus to the toggle
     await search.fill('rig');
     await expect(page.locator('[data-task-bar="ENG-101"]')).toHaveCount(0);
     await search.press('Escape');
-    await expect(search).toHaveValue('');
-    await expect(search).not.toBeFocused();
+    await expect(taskHeader.locator('[data-search-input="true"]')).toHaveCount(0);
+    await expect(searchToggle).toBeFocused();
     await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
 
     // Assignee filtering lives directly in the Assignee column header
@@ -404,6 +409,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // Escape inside an inline unscheduled row's due-date picker does not clear header search
     const taskHeader = page.locator('th[data-column-key="task"]');
+    await taskHeader.getByTestId('search-toggle').click();
     const headerSearch = taskHeader.getByRole('searchbox', { name: 'Search tasks…' });
     await headerSearch.fill('ENG-10');
     const unschedDateTrigger = page.locator('tr[data-task-id="ENG-106"] button[data-due-cell="ENG-106"]');

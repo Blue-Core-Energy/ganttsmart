@@ -96,6 +96,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.locator('[data-milestone-diamond]')).toHaveCount(0);
 
     // Set a task search filter to verify Escape in project search doesn't clear task search
+    await page.getByTestId('search-toggle').click();
     const taskSearch = page.getByPlaceholder('Search tasks…');
     await taskSearch.fill('manifold');
     await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();

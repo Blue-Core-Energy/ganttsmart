@@ -408,6 +408,19 @@ export default function GanttChart({
     kind?: DependencyEdgeKind;
   } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const isSearchOpen = searchExpanded || Boolean(filters?.search);
+  const prevFilterSearchRef = useRef(filters?.search ?? '');
+
+  useEffect(() => {
+    const cur = filters?.search ?? '';
+    const prev = prevFilterSearchRef.current;
+    prevFilterSearchRef.current = cur;
+    if (prev && !cur && document.activeElement !== searchInputRef.current) {
+      setSearchExpanded(false);
+    }
+  }, [filters?.search]);
 
   const handleSelectArrow = useCallback((sourceId: string, targetId: string, kind?: DependencyEdgeKind) => {
     setSelectedArrow((prev) => {
@@ -2523,54 +2536,97 @@ export default function GanttChart({
                           )}
                         </button>
                       )}
-                      {key === 'task' && filters && onFiltersChange && (
-                        <div
-                          data-export-hide
-                          title=""
-                          className="relative flex items-center flex-1 min-w-0 max-w-[200px] ml-auto print:hidden normal-case tracking-normal font-normal select-text"
-                        >
-                          <Search
-                            size={12}
-                            strokeWidth={1.5}
-                            className="absolute left-2 text-text-muted pointer-events-none shrink-0"
-                            aria-hidden="true"
-                          />
-                          <input
-                            ref={searchInputRef}
-                            type="search"
-                            data-search-input="true"
-                            aria-label={searchPlaceholder}
-                            placeholder={searchPlaceholder}
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={filters.search}
-                            onFocus={() => {
-                              setContextMenuCol(null);
-                            }}
-                            onChange={(e) => {
-                              onFiltersChange({ ...filters, search: e.target.value });
-                            }}
-                            className={`h-7 w-full min-w-0 pl-6 ${
-                              filters.search ? 'pr-7' : 'pr-2'
-                            } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
-                          />
-                          {filters.search && (
-                            <button
-                              type="button"
-                              aria-label="Clear search"
-                              title="Clear search"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onFiltersChange({ ...filters, search: '' });
-                                searchInputRef.current?.focus();
+                      {key === 'task' &&
+                        filters &&
+                        onFiltersChange &&
+                        (isSearchOpen ? (
+                          <div
+                            data-export-hide
+                            title=""
+                            className="relative flex items-center flex-1 min-w-0 max-w-[200px] ml-auto print:hidden normal-case tracking-normal font-normal select-text"
+                          >
+                            <Search
+                              size={12}
+                              strokeWidth={1.5}
+                              className="absolute left-2 text-text-muted pointer-events-none shrink-0"
+                              aria-hidden="true"
+                            />
+                            <input
+                              ref={searchInputRef}
+                              type="search"
+                              data-search-input="true"
+                              aria-label={searchPlaceholder}
+                              placeholder={searchPlaceholder}
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={filters.search}
+                              onFocus={() => {
+                                setContextMenuCol(null);
                               }}
-                              className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
-                            >
-                              <X size={10} strokeWidth={1.5} aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                      )}
+                              onBlur={() => {
+                                if (!filters.search) setSearchExpanded(false);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (filters.search) onFiltersChange({ ...filters, search: '' });
+                                  setSearchExpanded(false);
+                                  requestAnimationFrame(() => {
+                                    searchToggleRef.current?.focus();
+                                  });
+                                }
+                              }}
+                              onChange={(e) => {
+                                onFiltersChange({ ...filters, search: e.target.value });
+                              }}
+                              className={`h-7 w-full min-w-0 pl-6 ${
+                                filters.search ? 'pr-7' : 'pr-2'
+                              } bg-bg-card border border-border-primary rounded-md text-text-primary text-xs font-normal normal-case tracking-normal outline-none transition-colors hover:border-border-secondary focus:border-accent placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden`}
+                            />
+                            {filters.search && (
+                              <button
+                                type="button"
+                                aria-label="Clear search"
+                                title="Clear search"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSearchExpanded(true);
+                                  onFiltersChange({ ...filters, search: '' });
+                                  searchInputRef.current?.focus();
+                                }}
+                                className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer"
+                              >
+                                <X size={10} strokeWidth={1.5} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            ref={searchToggleRef}
+                            type="button"
+                            data-testid="search-toggle"
+                            data-export-hide
+                            aria-label={searchPlaceholder}
+                            aria-expanded={false}
+                            title={searchPlaceholder}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenFilterKey(null);
+                              setContextMenuCol(null);
+                              setSearchExpanded(true);
+                              requestAnimationFrame(() => {
+                                searchInputRef.current?.focus();
+                              });
+                            }}
+                            className="ml-auto inline-flex items-center justify-center w-6 h-6 -m-0.5 rounded transition-colors shrink-0 print:hidden text-text-muted/70 hover:text-text-primary hover:bg-bg-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <Search size={12} strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        ))}
                       {isFilterable && (
                         <button
                           ref={(el) => {
