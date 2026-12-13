@@ -1,3 +1,32 @@
+export interface IssueLabel {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface IssueCycle {
+  id: string;
+  name?: string | null;
+  number: number;
+  startsAt?: string | null;
+  endsAt?: string | null;
+}
+
+export interface IssueSubIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  statusType: string;
+  completedAt?: string | null;
+}
+
+export interface ProjectTeamInfo {
+  id: string;
+  name: string;
+  key?: string | null;
+}
+
 export interface Task {
   id: string; // display identifier (e.g., "SEED-14")
   uuid: string; // Linear UUID for mutations
@@ -14,18 +43,29 @@ export interface Task {
   assigneeId?: string | null;
   url: string; // direct Linear URL
   teamId: string; // team UUID for workflow states
+  teamName?: string | null;
+  teamKey?: string | null;
   blocks: string[];
   blockedBy: string[];
   progress: number;
   totalChildren: number;
   completedChildren: number;
   completedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  estimate?: number | null;
+  labels?: IssueLabel[];
+  cycle?: IssueCycle | null;
+  subIssues?: IssueSubIssue[];
   /** Display identifier of the parent issue (e.g., "ENG-100") when this is a sub-issue; matches another task's `id` */
   parentId?: string | null;
+  parentTitle?: string | null;
   /** True when `due` was derived from project.targetDate (issue has no explicit due date) */
   isDueImplicit?: boolean;
   /** Linear project milestone this issue belongs to, if any */
   milestoneId?: string | null;
+  milestoneName?: string | null;
+  milestoneTargetDate?: string | null;
   /** Linear project UUID when known (populated for cross-project dependency tasks) */
   projectId?: string | null;
   /** Linear project name when task comes from another project */
@@ -89,6 +129,8 @@ export interface InitiativeNode {
   targetDateResolution: DateResolution | null;
   parentInitiativeId: string | null;
   completedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ProjectStatus {
@@ -117,8 +159,11 @@ export interface ProjectNode {
   leadName: string;
   leadId: string | null;
   initiativeIds: string[];
+  teams?: ProjectTeamInfo[];
   milestones: Milestone[];
   completedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type ProjectAnchor = 'start' | 'end' | 'milestone';

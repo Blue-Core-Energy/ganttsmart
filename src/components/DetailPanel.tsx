@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import type { DateResolution, DetailPanelItem, InitiativeHealth, InitiativeNode, ProjectNode, Task } from '@/types';
 import { stripScheduleBlockFromMarkdown } from '@/api/linear';
@@ -6,7 +6,6 @@ import { Avatar } from '@/utils/avatar';
 import { isSafeUrl } from '@/utils/url';
 import { priorityBadgeStyle, statusDotColorFor } from '@/utils/colors';
 import { countWorkdaysInclusive, formatDateShort, parseIsoLocal } from '@/utils/date';
-import { stripMarkdown } from '@/utils/markdown';
 import { calendarFor } from '@/utils/daysOff';
 import { isTaskDone } from '@/utils/scheduleState';
 import PriorityIcon from './PriorityIcon';
@@ -27,9 +26,25 @@ import {
   getDetailPanelScopeSelectHandler,
   getDetailPanelTask,
   getRemoveRelationHandler,
+  openDetailPanel,
   registerDetailPanelHandlers,
   subscribeDetailPanelContext,
 } from './detailPanelStore';
+
+const DetailPanelExtras = lazy(() => import('./DetailPanelExtras'));
+
+function RichMarkdown({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <Suspense
+      fallback={
+        <div className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words">{text}</div>
+      }
+    >
+      <DetailPanelExtras mode="markdown" text={text} />
+    </Suspense>
+  );
+}
 
 function formatResolutionLabel(resolution: DateResolution): string {
   switch (resolution) {
@@ -265,16 +280,21 @@ export default function DetailPanel() {
     const isDone = isTaskDone(currentTask);
     const hasNoDueDate = Boolean(currentTask.isUnscheduledExternal || currentTask.isUnscheduled) || !dueDate;
     const overdue = !isDone && !hasNoDueDate && daysLeft < 0;
-    const desc = currentTask.description ? stripMarkdown(currentTask.description) : '';
+    const cleanedDesc = stripScheduleBlockFromMarkdown(currentTask.description || '').trim();
     const statusDotColor = statusDotColorFor(currentTask.statusType);
 
     return (
       <>
         <div className="flex items-center justify-between px-5 py-4 border-b border-border-primary shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <span className="text-xs font-mono tabular-nums font-medium tracking-wide text-text-muted">
               {currentTask.id}
             </span>
+            {currentTask.teamName && (
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-[4px] bg-bg-hover text-text-secondary border border-border-primary truncate max-w-[120px]">
+                {currentTask.teamName}
+              </span>
+            )}
             <span className="text-[10px] text-text-muted">·</span>
             <PriorityBadge priority={currentTask.priority} compact />
             {currentTask.isExternal && (
@@ -415,6 +435,10 @@ export default function DetailPanel() {
                     </MetadataRow>
                   );
                 })()}
+
+              <Suspense fallback={null}>
+                <DetailPanelExtras mode="issue-meta" task={currentTask} />
+              </Suspense>
             </div>
           </div>
 
@@ -426,6 +450,10 @@ export default function DetailPanel() {
               percent={currentTask.progress}
             />
           )}
+
+          <Suspense fallback={null}>
+            <DetailPanelExtras mode="issue-subissues" task={currentTask} />
+          </Suspense>
 
           {(currentTask.blocks.length > 0 || currentTask.blockedBy.length > 0) && (
             <div className="px-5 pb-4">
@@ -455,7 +483,12 @@ export default function DetailPanel() {
             </div>
           )}
 
-          <DescriptionSection text={desc} />
+          <DescriptionSection text={cleanedDesc}>
+            {cleanedDesc ? <RichMarkdown text={cleanedDesc} /> : undefined}
+          </DescriptionSection>
+          <Suspense fallback={null}>
+            <DetailPanelExtras mode="timestamps" createdAt={currentTask.createdAt} updatedAt={currentTask.updatedAt} />
+          </Suspense>
         </div>
       </>
     );
@@ -464,7 +497,7 @@ export default function DetailPanel() {
   const renderProjectContent = (projData: ProjectNode) => {
     const proj = getDetailPanelProject(projData.id) ?? projData;
     const statusDotColor = statusDotColorFor(proj.statusType);
-    const desc = proj.description ? stripMarkdown(proj.description) : '';
+    const cleanedDesc = stripScheduleBlockFromMarkdown(proj.description || '').trim();
     const leadDisplay = proj.leadName || 'Unassigned';
     const projectIssues = getDetailPanelAllTasks().filter((t) => !t.isExternal && t.projectId === proj.id);
     const completedProjectIssues = projectIssues.filter((t) => isTaskDone(t)).length;
@@ -523,6 +556,10 @@ export default function DetailPanel() {
               <MetadataRow label="Priority">
                 <PriorityBadge priority={proj.priority} />
               </MetadataRow>
+
+              <Suspense fallback={null}>
+                <DetailPanelExtras mode="project-meta" proj={proj} />
+              </Suspense>
 
               {proj.startDate && (
                 <MetadataRow label="Start Date">
@@ -588,7 +625,12 @@ export default function DetailPanel() {
             </>
           )}
 
-          <DescriptionSection text={desc} />
+          <DescriptionSection text={cleanedDesc}>
+            {cleanedDesc ? <RichMarkdown text={cleanedDesc} /> : undefined}
+          </DescriptionSection>
+          <Suspense fallback={null}>
+            <DetailPanelExtras mode="timestamps" createdAt={proj.createdAt} updatedAt={proj.updatedAt} />
+          </Suspense>
         </div>
       </>
     );
@@ -599,10 +641,10 @@ export default function DetailPanel() {
     const statusDotColor = statusDotColorFor(init.statusType);
     const healthMeta = init.health ? initiativeHealthMeta(init.health) : null;
     const ownerDisplay = init.ownerName || 'Unassigned';
-    const cleanedContent = stripScheduleBlockFromMarkdown(init.content);
-    const overview =
-      (cleanedContent ? stripMarkdown(cleanedContent) : '') ||
-      (init.description ? stripMarkdown(init.description) : '');
+    const cleanedContent = stripScheduleBlockFromMarkdown(init.content || '').trim();
+    const cleanedDesc = stripScheduleBlockFromMarkdown(init.description || '').trim();
+    const overview = cleanedContent || cleanedDesc;
+    const parentInit = init.parentInitiativeId ? getDetailPanelInitiative(init.parentInitiativeId) : undefined;
     const childInits = getDetailPanelAllInitiatives().filter((c) => c.parentInitiativeId === init.id);
     const childProjs = getDetailPanelAllProjects().filter((p) => p.initiativeIds.includes(init.id));
     const totalChildItems = childInits.length + childProjs.length;
@@ -672,6 +714,20 @@ export default function DetailPanel() {
                 <PriorityBadge priority={init.priority} />
               </MetadataRow>
 
+              {parentInit && (
+                <MetadataRow label="Parent">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openDetailPanel({ kind: 'initiative', data: parentInit });
+                    }}
+                    className="text-xs font-medium text-accent hover:underline underline-offset-2 text-right truncate max-w-[240px] cursor-pointer"
+                  >
+                    {parentInit.name}
+                  </button>
+                </MetadataRow>
+              )}
+
               {init.startDate && (
                 <MetadataRow label="Start Date">
                   <span className="text-xs font-medium text-text-primary tabular-nums">
@@ -695,7 +751,16 @@ export default function DetailPanel() {
             </div>
           </div>
 
-          <DescriptionSection title="Overview" emptyText="No overview" text={overview} />
+          <Suspense fallback={null}>
+            <DetailPanelExtras mode="initiative-children" childInits={childInits} childProjs={childProjs} />
+          </Suspense>
+
+          <DescriptionSection title="Overview" emptyText="No overview" text={overview}>
+            {overview ? <RichMarkdown text={overview} /> : undefined}
+          </DescriptionSection>
+          <Suspense fallback={null}>
+            <DetailPanelExtras mode="timestamps" createdAt={init.createdAt} updatedAt={init.updatedAt} />
+          </Suspense>
         </div>
       </>
     );

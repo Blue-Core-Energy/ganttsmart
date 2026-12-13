@@ -139,10 +139,10 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-300-add-visual-spacing-between-consecutive-bars-so",
+    "commit": "andrew/it-294-show-full-linear-item-details-excluding",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
-    "initialLoadRaw": 307969,
-    "initialLoadGzip": 88824,
+    "initialLoadRaw": 308018,
+    "initialLoadGzip": 88826,
     "chunks": {
       "App.js": {
         "raw": 14566,
@@ -161,16 +161,20 @@
         "gzip": 3099
       },
       "DetailPanel.js": {
-        "raw": 16014,
-        "gzip": 4074
+        "raw": 18098,
+        "gzip": 4581
+      },
+      "DetailPanelExtras.js": {
+        "raw": 13775,
+        "gzip": 3907
       },
       "FeedbackDialog.js": {
         "raw": 12783,
         "gzip": 3654
       },
       "GanttView.js": {
-        "raw": 359187,
-        "gzip": 100623
+        "raw": 362040,
+        "gzip": 101509
       },
       "MilestonePanel.js": {
         "raw": 5788,
@@ -181,8 +185,8 @@
         "gzip": 1634
       },
       "autosizeColumns.js": {
-        "raw": 2964,
-        "gzip": 1467
+        "raw": 2997,
+        "gzip": 1481
       },
       "es.js": {
         "raw": 12503,
@@ -201,8 +205,8 @@
         "gzip": 45864
       },
       "index.css": {
-        "raw": 71489,
-        "gzip": 12288
+        "raw": 71538,
+        "gzip": 12291
       },
       "index.js": {
         "raw": 6723,
@@ -217,8 +221,8 @@
         "gzip": 127765
       },
       "panel-shared.js": {
-        "raw": 54995,
-        "gzip": 17844
+        "raw": 55011,
+        "gzip": 17834
       },
       "purify.es.js": {
         "raw": 30470,

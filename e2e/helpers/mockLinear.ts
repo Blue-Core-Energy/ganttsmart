@@ -104,14 +104,17 @@ export interface GqlIssueInput {
   dueDate?: string | null;
   url?: string;
   priority?: number;
+  estimate?: number | null;
   state?: { name: string; type: string };
   createdAt?: string;
+  updatedAt?: string;
   completedAt?: string | null;
   canceledAt?: string | null;
   assignee?: { id?: string; name: string } | null;
-  team?: { id: string } | null;
-  projectMilestone?: { id: string } | null;
-  parent?: { id?: string; identifier: string } | null;
+  team?: { id: string; name?: string; key?: string } | null;
+  cycle?: { id: string; name?: string; number: number; startsAt?: string; endsAt?: string } | null;
+  projectMilestone?: { id: string; name?: string; targetDate?: string } | null;
+  parent?: { id?: string; identifier: string; title?: string } | null;
 }
 
 export interface GqlProjectInput {
@@ -150,10 +153,13 @@ export function gqlIssue(issue: GqlIssueInput) {
     priority: issue.priority ?? 2,
     state: issue.state ?? { name: 'In Progress', type: 'started' },
     createdAt: issue.createdAt ?? '2026-01-01T00:00:00Z',
+    ...(issue.updatedAt !== undefined ? { updatedAt: issue.updatedAt } : {}),
+    ...(issue.estimate !== undefined ? { estimate: issue.estimate } : {}),
     completedAt: issue.completedAt ?? null,
     ...(issue.canceledAt !== undefined ? { canceledAt: issue.canceledAt } : {}),
     assignee: issue.assignee !== undefined ? issue.assignee : { name: 'Andrew Phillips' },
     team: issue.team !== undefined ? issue.team : { id: 'team-1' },
+    ...(issue.cycle !== undefined ? { cycle: issue.cycle } : {}),
     projectMilestone: issue.projectMilestone ?? null,
     ...(issue.parent !== undefined ? { parent: issue.parent } : {}),
   };

@@ -24,6 +24,9 @@ import {
   type InitiativeHealth,
   type InitiativeNode,
   type InitiativeStatus,
+  type IssueCycle,
+  type IssueLabel,
+  type IssueSubIssue,
   type Milestone,
   type Project,
   type ProjectAnchor,
@@ -31,6 +34,7 @@ import {
   type ProjectRelationNode,
   type ProjectStatus,
   type ProjectSummary,
+  type ProjectTeamInfo,
   type Task,
   type WorkflowState,
 } from '@/types';
@@ -109,6 +113,8 @@ interface RawInitiativeNode {
   targetDate?: string | null;
   targetDateResolution?: string | null;
   completedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   archivedAt?: string | null;
   parentInitiative?: { id?: string | null } | null;
   owner?: { id?: string | null; name?: string | null } | null;
@@ -124,7 +130,7 @@ export async function fetchInitiatives(): Promise<InitiativeNode[]> {
     DIRECTORY_MAX_PAGES,
     async (after) => {
       const data = await gql<{ initiatives?: PageConnection<RawInitiativeNode> }>(
-        `query InitiativesDirectory($after: String) { initiatives(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description content url status health priority targetDate targetDateResolution completedAt archivedAt parentInitiative { id } owner { id name } } pageInfo { hasNextPage endCursor } } }`,
+        `query InitiativesDirectory($after: String) { initiatives(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description content url status health priority targetDate targetDateResolution completedAt createdAt updatedAt archivedAt parentInitiative { id } owner { id name } } pageInfo { hasNextPage endCursor } } }`,
         { after },
       );
       return data.initiatives;
@@ -155,6 +161,8 @@ export async function fetchInitiatives(): Promise<InitiativeNode[]> {
         targetDateResolution: normalizeDateResolution(node.targetDateResolution),
         parentInitiativeId: node.parentInitiative?.id ?? null,
         ...(node.completedAt ? { completedAt: node.completedAt } : {}),
+        ...(node.createdAt ? { createdAt: node.createdAt } : {}),
+        ...(node.updatedAt ? { updatedAt: node.updatedAt } : {}),
       });
     },
   );
@@ -173,10 +181,13 @@ interface RawProjectDirectoryNode {
   targetDateResolution?: string | null;
   priority?: number | null;
   completedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   canceledAt?: string | null;
   archivedAt?: string | null;
   status?: { id?: string | null; name?: string | null; type?: string | null } | null;
   lead?: { id?: string | null; name?: string | null } | null;
+  teams?: { nodes?: Array<{ id?: string | null; name?: string | null; key?: string | null }> } | null;
   initiatives?: { nodes?: Array<{ id?: string | null }> } | null;
 }
 
@@ -190,7 +201,7 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
     DIRECTORY_MAX_PAGES,
     async (after) => {
       const data = await gql<{ projects?: PageConnection<RawProjectDirectoryNode> }>(
-        `query ProjectDirectory($after: String) { projects(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description url startDate startDateResolution targetDate targetDateResolution priority completedAt canceledAt archivedAt status { id name type } lead { id name } initiatives(first: 20) { nodes { id } } } pageInfo { hasNextPage endCursor } } }`,
+        `query ProjectDirectory($after: String) { projects(first: ${DIRECTORY_PAGE_SIZE}, after: $after) { nodes { id slugId name description url startDate startDateResolution targetDate targetDateResolution priority completedAt createdAt updatedAt canceledAt archivedAt status { id name type } lead { id name } teams(first: 10) { nodes { id name key } } initiatives(first: 20) { nodes { id } } } pageInfo { hasNextPage endCursor } } }`,
         { after },
       );
       return data.projects;
@@ -202,6 +213,12 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
       const initiativeIds = (node.initiatives?.nodes ?? [])
         .map((i) => i.id)
         .filter((id): id is string => typeof id === 'string' && id.length > 0);
+      const teams: ProjectTeamInfo[] = [];
+      for (const t of node.teams?.nodes ?? []) {
+        if (t.id && t.name) {
+          teams.push(compact({ id: t.id, name: t.name, key: t.key ?? undefined }));
+        }
+      }
       byId.set(node.id, {
         id: node.id,
         slugId: node.slugId ?? null,
@@ -220,8 +237,11 @@ export async function fetchProjectDirectory(): Promise<ProjectNode[]> {
         leadName: node.lead?.name || 'Unassigned',
         leadId: node.lead?.id ?? null,
         initiativeIds,
+        ...(teams.length > 0 ? { teams } : {}),
         milestones: [],
         ...(node.completedAt ? { completedAt: node.completedAt } : {}),
+        ...(node.createdAt ? { createdAt: node.createdAt } : {}),
+        ...(node.updatedAt ? { updatedAt: node.updatedAt } : {}),
       });
     },
   );
@@ -436,17 +456,17 @@ export function fetchProjectMilestonesBatch(
 }
 
 const PROJECT_ISSUE_FIELDS =
-  'id identifier title description dueDate url priority state { name type } createdAt completedAt canceledAt assignee { id name } team { id } projectMilestone { id } parent { identifier }';
+  'id identifier title description dueDate url priority estimate state { name type } createdAt updatedAt completedAt canceledAt assignee { id name } team { id name key } cycle { id name number startsAt endsAt } projectMilestone { id name targetDate } parent { identifier title }';
 
 const PROJECT_ISSUES_MAX_PAGES = 20;
 export const ISSUE_DETAILS_BATCH_SIZE = 25;
-const ISSUE_DETAILS_CHILD_PAGE_SIZE = 50;
+const ISSUE_DETAILS_CHILD_PAGE_SIZE = 25;
 const ISSUE_DETAILS_MAX_PAGES = 20;
 
 const RELATED_ISSUE_FIELDS =
-  'id identifier title description dueDate url priority completedAt canceledAt state { name type } assignee { id name } team { id } projectMilestone { id } project { id name startDate targetDate }';
+  'id identifier title description dueDate url priority estimate createdAt updatedAt completedAt canceledAt state { name type } assignee { id name } team { id } projectMilestone { id } project { id name startDate targetDate }';
 
-const ISSUE_CHILD_FIELDS = 'id completedAt canceledAt state { name type }';
+const ISSUE_CHILD_FIELDS = 'id identifier title completedAt canceledAt state { name type }';
 
 interface IssueScalarSource {
   id: string;
@@ -455,11 +475,21 @@ interface IssueScalarSource {
   description?: string | null;
   url?: string | null;
   priority?: number | null;
+  estimate?: number | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   completedAt?: string | null;
   state?: IssueStateLike | null;
   assignee?: { id?: string; name?: string | null } | null;
-  team?: { id?: string } | null;
-  projectMilestone?: { id?: string } | null;
+  team?: { id?: string; name?: string | null; key?: string | null } | null;
+  cycle?: {
+    id?: string | null;
+    name?: string | null;
+    number?: number | null;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  } | null;
+  projectMilestone?: { id?: string; name?: string | null; targetDate?: string | null } | null;
 }
 
 function mapIssueScalars(
@@ -467,6 +497,16 @@ function mapIssueScalars(
   schedule: { startDate: string | null; due: string; isDueImplicit: boolean },
 ) {
   const priorityVal = typeof node.priority === 'number' ? node.priority : 0;
+  const cycle: IssueCycle | undefined =
+    node.cycle?.id && typeof node.cycle.number === 'number'
+      ? compact({
+          id: node.cycle.id,
+          name: node.cycle.name ?? undefined,
+          number: node.cycle.number,
+          startsAt: node.cycle.startsAt ?? undefined,
+          endsAt: node.cycle.endsAt ?? undefined,
+        })
+      : undefined;
   return {
     id: node.identifier,
     uuid: node.id,
@@ -482,9 +522,17 @@ function mapIssueScalars(
     assignee: node.assignee?.name || 'Unassigned',
     assigneeId: node.assignee?.id ?? null,
     teamId: node.team?.id || '',
+    ...(node.team?.name ? { teamName: node.team.name } : {}),
+    ...(node.team?.key ? { teamKey: node.team.key } : {}),
+    ...(typeof node.estimate === 'number' ? { estimate: node.estimate } : {}),
+    ...(node.createdAt ? { createdAt: node.createdAt } : {}),
+    ...(node.updatedAt ? { updatedAt: node.updatedAt } : {}),
+    ...(cycle ? { cycle } : {}),
     ...(node.completedAt ? { completedAt: node.completedAt } : {}),
     ...(schedule.isDueImplicit ? { isDueImplicit: true } : {}),
     milestoneId: node.projectMilestone?.id ?? null,
+    ...(node.projectMilestone?.name ? { milestoneName: node.projectMilestone.name } : {}),
+    ...(node.projectMilestone?.targetDate ? { milestoneTargetDate: node.projectMilestone.targetDate } : {}),
   };
 }
 
@@ -516,14 +564,23 @@ export async function fetchIssues(
     dueDate: string | null;
     url: string;
     priority: number;
+    estimate?: number | null;
     state: { name: string; type: string } | null;
     createdAt: string;
+    updatedAt?: string | null;
     completedAt: string | null;
     canceledAt?: string | null;
     assignee: { id?: string; name: string } | null;
-    team: { id: string } | null;
-    projectMilestone: { id: string } | null;
-    parent?: { identifier: string } | null;
+    team: { id: string; name?: string | null; key?: string | null } | null;
+    cycle?: {
+      id?: string | null;
+      name?: string | null;
+      number?: number | null;
+      startsAt?: string | null;
+      endsAt?: string | null;
+    } | null;
+    projectMilestone: { id: string; name?: string | null; targetDate?: string | null } | null;
+    parent?: { identifier: string; title?: string | null } | null;
   }
 
   type IssuePageConnection = PageConnection<IssueNode>;
@@ -612,6 +669,8 @@ export async function fetchIssues(
 
   const relationsMap: Record<string, { blocks: string[]; blockedBy: string[] }> = {};
   const childrenMap: Record<string, { total: number; completed: number }> = {};
+  const labelsMap: Record<string, IssueLabel[]> = {};
+  const subIssuesMap: Record<string, IssueSubIssue[]> = {};
 
   interface ExternalCandidate {
     node: {
@@ -622,12 +681,15 @@ export async function fetchIssues(
       dueDate?: string | null;
       url?: string;
       priority?: number;
+      estimate?: number | null;
+      createdAt?: string | null;
+      updatedAt?: string | null;
       completedAt?: string | null;
       canceledAt?: string | null;
       state?: { name?: string | null; type?: string | null } | null;
       assignee?: { id?: string; name: string } | null;
-      team?: { id: string } | null;
-      projectMilestone?: { id: string } | null;
+      team?: { id: string; name?: string | null; key?: string | null } | null;
+      projectMilestone?: { id: string; name?: string | null; targetDate?: string | null } | null;
       project?: { id: string; name: string; startDate?: string | null; targetDate?: string | null } | null;
     };
     blocksLocalIds: Set<string>;
@@ -654,20 +716,30 @@ export async function fetchIssues(
         dueDate?: string | null;
         url?: string;
         priority?: number;
+        estimate?: number | null;
+        createdAt?: string | null;
+        updatedAt?: string | null;
         completedAt?: string | null;
         canceledAt?: string | null;
         state?: IssueStateLike | null;
         assignee?: { id?: string; name: string } | null;
-        team?: { id: string } | null;
-        projectMilestone?: { id: string } | null;
+        team?: { id: string; name?: string | null; key?: string | null } | null;
+        projectMilestone?: { id: string; name?: string | null; targetDate?: string | null } | null;
         project?: { id: string; name: string; startDate?: string | null; targetDate?: string | null } | null;
       } | null;
     }
     interface ChildNode {
       id: string;
+      identifier?: string | null;
+      title?: string | null;
       completedAt: string | null;
       canceledAt?: string | null;
       state?: IssueStateLike | null;
+    }
+    interface LabelNode {
+      id?: string | null;
+      name?: string | null;
+      color?: string | null;
     }
     type RelConnection = PageConnection<RelNode>;
     type ChildConnection = PageConnection<ChildNode>;
@@ -735,12 +807,13 @@ export async function fetchIssues(
             nodes?: Array<{
               id?: string;
               identifier?: string;
+              labels?: { nodes?: LabelNode[] } | null;
               relations?: RelConnection | null;
               children?: ChildConnection | null;
             } | null>;
           };
         }>(
-          `query($ids: [ID!]!) { issues(first: ${ISSUE_DETAILS_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id identifier relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes { type relatedIssue {${RELATED_ISSUE_FIELDS}} } pageInfo { hasNextPage endCursor } } children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes {${ISSUE_CHILD_FIELDS}} pageInfo { hasNextPage endCursor } } } } }`,
+          `query($ids: [ID!]!) { issues(first: ${ISSUE_DETAILS_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id identifier labels(first: 15) { nodes { id name color } } relations(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes { type relatedIssue {${RELATED_ISSUE_FIELDS}} } pageInfo { hasNextPage endCursor } } children(first: ${ISSUE_DETAILS_CHILD_PAGE_SIZE}) { nodes {${ISSUE_CHILD_FIELDS}} pageInfo { hasNextPage endCursor } } } } }`,
           { ids: batchIds },
         );
 
@@ -793,6 +866,9 @@ export async function fetchIssues(
                     dueDate: related.dueDate,
                     url: related.url,
                     priority: related.priority,
+                    estimate: related.estimate,
+                    createdAt: related.createdAt,
+                    updatedAt: related.updatedAt,
                     completedAt: related.completedAt,
                     canceledAt: related.canceledAt,
                     state: related.state,
@@ -817,11 +893,35 @@ export async function fetchIssues(
           }
           relationsMap[identifier] = { blocks, blockedBy };
 
+          const labels: IssueLabel[] = [];
+          for (const lbl of node.labels?.nodes ?? []) {
+            if (lbl.id && lbl.name) {
+              labels.push({ id: lbl.id, name: lbl.name, color: lbl.color || '#6b7280' });
+            }
+          }
+          if (labels.length > 0) labelsMap[identifier] = labels;
+
           const children = rawChildren.filter((c) => !isIgnoredIssueState(c.state, c.canceledAt));
           childrenMap[identifier] = {
             total: children.length,
             completed: children.filter((c) => c.completedAt !== null).length,
           };
+          const subIssues: IssueSubIssue[] = [];
+          for (const c of children) {
+            if (c.identifier && c.title) {
+              subIssues.push(
+                compact({
+                  id: c.id,
+                  identifier: c.identifier,
+                  title: c.title,
+                  status: c.state?.name || '',
+                  statusType: c.state?.type || '',
+                  completedAt: c.completedAt ?? undefined,
+                }),
+              );
+            }
+          }
+          if (subIssues.length > 0) subIssuesMap[identifier] = subIssues;
         }
       } catch {
         console.warn('Failed to fetch relations/children — continuing without them');
@@ -911,6 +1011,8 @@ export async function fetchIssues(
     const rel = relationsMap[n.identifier] || { blocks: [], blockedBy: [] };
     const ch = childrenMap[n.identifier] || { total: 0, completed: 0 };
     const progress = ch.total > 0 ? Math.round((ch.completed / ch.total) * 100) : 0;
+    const labels = labelsMap[n.identifier];
+    const subIssues = subIssuesMap[n.identifier];
 
     return {
       ...mapIssueScalars(n, { startDate: scheduleOf(n).startDate, due, isDueImplicit }),
@@ -920,6 +1022,9 @@ export async function fetchIssues(
       totalChildren: ch.total,
       completedChildren: ch.completed,
       parentId: n.parent?.identifier ?? null,
+      ...(n.parent?.title ? { parentTitle: n.parent.title } : {}),
+      ...(labels ? { labels } : {}),
+      ...(subIssues ? { subIssues } : {}),
       projectId,
       projectName,
     };

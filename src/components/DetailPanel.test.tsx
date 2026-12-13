@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   makeInitiative as buildInitiative,
@@ -79,6 +79,10 @@ const makeInitiative = (overrides: Partial<InitiativeNode> = {}): InitiativeNode
 describe('DetailPanel', () => {
   let container: HTMLDivElement | null = null;
   let root: Root | null = null;
+
+  beforeAll(async () => {
+    await import('./DetailPanelExtras');
+  });
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -553,5 +557,141 @@ describe('DetailPanel', () => {
       setRemoveRelationHandler(null);
       popover.remove();
     }
+  });
+
+  it('renders full issue metadata, clickable parent/sub-issues, formatted Markdown without comments, and sanitizes unsafe links (IT-294)', async () => {
+    const parentTask = makeTask({ id: 'ENG-90', uuid: 'u-90', title: 'Primary Loop' });
+    const childTask = makeTask({
+      id: 'ENG-102',
+      uuid: 'u-102',
+      title: 'Cold-loop sweep',
+      status: 'Done',
+      statusType: 'completed',
+    });
+    const fullIssue = makeTask({
+      id: 'ENG-101',
+      title: 'Calibrate relief valve',
+      description: [
+        '## Checklist',
+        '',
+        '- Verify **cracking pressure** at `280 bar`',
+        '- Read [safe link](https://linear.app/docs) and [xss](javascript:alert(1))',
+        '',
+        '**GanttSmart Schedule**',
+        'start: 2026-06-01',
+        'end: 2026-06-15',
+      ].join('\n'),
+      teamName: 'Engineering',
+      teamKey: 'ENG',
+      estimate: 5,
+      labels: [
+        { id: 'lbl-1', name: 'Safety', color: '#ef4444' },
+        { id: 'lbl-bad', name: 'Untrusted', color: 'javascript:alert(1)' },
+      ],
+      cycle: { id: 'cyc-24', name: 'Cycle 24', number: 24, startsAt: '2026-06-01', endsAt: '2026-06-14' },
+      milestoneId: 'ms-1',
+      milestoneName: 'Ops Beta',
+      milestoneTargetDate: '2026-06-18',
+      parentId: 'ENG-90',
+      parentTitle: 'Primary Loop',
+      totalChildren: 1,
+      completedChildren: 1,
+      progress: 100,
+      subIssues: [
+        {
+          id: 'u-102',
+          identifier: 'ENG-102',
+          title: 'Cold-loop sweep',
+          status: 'Done',
+          statusType: 'completed',
+        },
+      ],
+      createdAt: '2026-06-01T10:00:00Z',
+      updatedAt: '2026-06-10T15:00:00Z',
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      setDetailPanelTaskMap([parentTask, fullIssue, childTask]);
+      openDetailPanel(fullIssue);
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(container?.textContent).toContain('Engineering');
+    expect(container?.textContent).toContain('5 pts');
+    expect(container?.textContent).toContain('Safety');
+    expect(container?.textContent).toContain('Cycle 24');
+    expect(container?.textContent).toContain('Ops Beta');
+    expect(container?.textContent).toContain('ENG-90 · Primary Loop');
+    expect(container?.textContent).toContain('ENG-102');
+    expect(container?.textContent).toContain('Cold-loop sweep');
+    expect(container?.textContent).toContain('Created Jun 1, 2026');
+    expect(container?.textContent).toContain('Updated Jun 10, 2026');
+    expect(container?.textContent).not.toContain('GanttSmart Schedule');
+    expect(container?.textContent).not.toContain('Comments');
+
+    // Formatted Markdown elements
+    expect(container?.querySelector('strong')?.textContent).toBe('cracking pressure');
+    expect(container?.querySelector('code')?.textContent).toBe('280 bar');
+    expect(container?.querySelector('a[href="https://linear.app/docs"]')?.textContent).toBe('safe link');
+    expect(container?.querySelector('a[href^="javascript:"]')).toBeNull();
+    const untrustedDot = Array.from(container?.querySelectorAll('span') ?? []).find(
+      (s) => s.children.length === 0 && s.textContent.trim() === 'Untrusted',
+    )?.previousElementSibling as HTMLElement | null;
+    expect(untrustedDot?.style.backgroundColor).toBe('#6b7280');
+
+    // Clicking sub-issue switches DetailPanel to ENG-102
+    const subBtn = Array.from(container?.querySelectorAll('button') ?? []).find((b) =>
+      b.textContent.includes('Cold-loop sweep'),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      subBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(container?.querySelector('#detail-panel-title')?.textContent).toBe('Cold-loop sweep');
+  });
+
+  it('renders Project teams, clickable linked Initiatives, and Initiative parent/child hierarchy links (IT-294)', async () => {
+    const parentInit = makeInitiative({ id: 'init-0', name: 'Top Strategy' });
+    const childInit = makeInitiative({
+      id: 'init-1',
+      name: 'Global Reliability',
+      parentInitiativeId: 'init-0',
+      createdAt: '2026-01-05T00:00:00Z',
+      updatedAt: '2026-02-06T00:00:00Z',
+    });
+    const proj = makeProject({
+      id: 'proj-1',
+      name: 'Platform Overhaul',
+      teams: [{ id: 't-1', name: 'Core Systems', key: 'CORE' }],
+      initiativeIds: ['init-1'],
+      createdAt: '2026-03-01T00:00:00Z',
+      updatedAt: '2026-03-15T00:00:00Z',
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      setDetailPanelInitiativeMap([parentInit, childInit]);
+      setDetailPanelProjectMap([proj]);
+      openDetailPanel({ kind: 'project', data: proj });
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(container?.textContent).toContain('Core Systems');
+    expect(container?.textContent).toContain('Created Mar 1, 2026');
+    expect(container?.textContent).toContain('Updated Mar 15, 2026');
+
+    const initPill = Array.from(container?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === 'Global Reliability',
+    );
+    await act(async () => {
+      await Promise.resolve();
+      initPill?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(container?.querySelector('#detail-panel-title')?.textContent).toBe('Global Reliability');
+    expect(container?.textContent).toContain('Top Strategy');
+    expect(container?.textContent).toContain('Sub-initiatives & Projects (1)');
+    expect(container?.textContent).toContain('Created Jan 5, 2026');
   });
 });

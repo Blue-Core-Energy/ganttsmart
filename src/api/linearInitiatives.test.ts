@@ -438,4 +438,54 @@ describe('Project & Initiative mutations + external links', () => {
     });
     expect(dedup.created).toBe(false);
   });
+
+  it('maps teams and createdAt/updatedAt timestamps on projects and initiatives (IT-294)', async () => {
+    linearRequestMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          initiatives: {
+            nodes: [
+              {
+                id: 'init-1',
+                name: 'Reliability',
+                status: 'Active',
+                createdAt: '2026-01-10T00:00:00Z',
+                updatedAt: '2026-02-20T00:00:00Z',
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          projects: {
+            nodes: [
+              {
+                id: 'p-1',
+                name: 'Core Platform',
+                status: { id: 'ps-1', name: 'In Progress', type: 'started' },
+                teams: { nodes: [{ id: 't-1', name: 'Platform', key: 'PLAT' }] },
+                createdAt: '2026-03-01T00:00:00Z',
+                updatedAt: '2026-03-10T00:00:00Z',
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }),
+      );
+
+    const inits = await fetchInitiatives();
+    expect(inits[0]).toMatchObject({
+      createdAt: '2026-01-10T00:00:00Z',
+      updatedAt: '2026-02-20T00:00:00Z',
+    });
+
+    const projs = await fetchProjectDirectory();
+    expect(projs[0]).toMatchObject({
+      teams: [{ id: 't-1', name: 'Platform', key: 'PLAT' }],
+      createdAt: '2026-03-01T00:00:00Z',
+      updatedAt: '2026-03-10T00:00:00Z',
+    });
+  });
 });

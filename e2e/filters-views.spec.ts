@@ -2308,4 +2308,88 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('displays enriched Linear metadata and formatted Markdown without comments in DetailPanel (IT-294)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await bootApp(page);
+
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        viewer: () => ({ viewer: { id: 'user-1', name: 'Andrew Phillips' } }),
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectDirectory: () => ({ projects: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        workflowStates: () => ({
+          team: { states: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] } },
+        }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            targetDate: isoOffsetDays(14),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                title: 'Inspect manifold pressure',
+                description:
+                  '## Checks\n\n- Verify **relief valve** at `280 bar`\n- See [Linear Spec](https://linear.app/docs)',
+                dueDate: isoOffsetDays(5),
+                estimate: 5,
+                createdAt: '2026-05-01T00:00:00Z',
+                updatedAt: '2026-05-04T00:00:00Z',
+                team: { id: 'team-1', name: 'Engineering', key: 'ENG' },
+                cycle: { id: 'cyc-24', name: 'Cycle 24', number: 24, startsAt: '2026-05-01', endsAt: '2026-05-14' },
+                projectMilestone: { id: 'ms-1', name: 'Ops Beta', targetDate: '2026-05-20' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'ENG-101',
+                labels: { nodes: [{ id: 'lbl-1', name: 'Safety', color: '#ef4444' }] },
+                relations: { nodes: [] },
+                children: { nodes: [] },
+              },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                updatedAt: '2026-05-04T00:00:00Z',
+                comments: { nodes: [] },
+              },
+            ],
+          },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+    await page.locator('[data-task-title="ENG-101"]').click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Engineering');
+    await expect(dialog).toContainText('Safety');
+    await expect(dialog).toContainText('Cycle 24');
+    await expect(dialog).toContainText('Ops Beta');
+    await expect(dialog).toContainText('5 pts');
+    await expect(dialog.locator('strong')).toHaveText('relief valve');
+    await expect(dialog.locator('code')).toHaveText('280 bar');
+    await expect(dialog.locator('a', { hasText: 'Linear Spec' })).toHaveAttribute('href', 'https://linear.app/docs');
+    await expect(dialog).toContainText('Created May 1, 2026');
+    await expect(dialog).toContainText('Updated May 4, 2026');
+    await expect(dialog).not.toContainText('Comments');
+
+    expect(errors).toEqual([]);
+  });
 });
