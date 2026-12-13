@@ -350,9 +350,7 @@ const MilestoneSubRow = memo(function MilestoneSubRow({
             data-column-key={key}
             data-frozen={isSticky ? 'true' : undefined}
             data-frozen-edge={isLastFrozen ? 'true' : undefined}
-            className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
-              key === 'task' ? 'px-3.5' : 'px-3'
-            } ${isSticky ? 'sticky z-[6]' : ''} ${
+            className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell px-3 ${isSticky ? 'sticky z-[6]' : ''} ${
               isFirstCol
                 ? 'border-l-2 border-l-transparent group-hover:border-l-accent group-focus-within:border-l-accent'
                 : ''

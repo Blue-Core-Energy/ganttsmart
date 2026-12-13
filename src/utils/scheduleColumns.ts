@@ -29,7 +29,7 @@ export interface ColumnDef {
 /** Canonical left-to-right order. Showing or hiding a column never reorders the rest. */
 export const COLUMN_DEFS: ColumnDef[] = [
   { key: 'id', label: 'ID', pickerLabel: 'Issue ID', defaultWidth: 80, minWidth: 70 },
-  { key: 'task', label: 'Issue', defaultWidth: 300, minWidth: 220, required: true },
+  { key: 'task', label: 'Issue', defaultWidth: 220, minWidth: 160, required: true },
   { key: 'assignee', label: 'Assignee', defaultWidth: 128, minWidth: 90 },
   { key: 'status', label: 'Status', defaultWidth: 128, minWidth: 90 },
   { key: 'start', label: 'Start', pickerLabel: 'Start date', defaultWidth: 112, minWidth: 70 },
@@ -84,6 +84,8 @@ const WIDTH_MIGRATIONS: readonly WidthMigration[] = [
   { flagKey: 'gantt_column_widths_id_120', columns: ['id'], from: 96, to: 120 },
   // ID narrowed back from 120px to 80px now that PROJ/INIT badges are hidden from ID cells (IT-276).
   { flagKey: 'gantt_column_widths_id_80', columns: ['id'], from: 120, to: 80 },
+  // Task/Item column narrowed from 300px to 220px now that the reorder grip sits at the far left (IT-298).
+  { flagKey: 'gantt_column_widths_task_220', columns: ['task'], from: 300, to: 220 },
 ];
 
 const defByKey = new Map(COLUMN_DEFS.map((c) => [c.key, c]));
