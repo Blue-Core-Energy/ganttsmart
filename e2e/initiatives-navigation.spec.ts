@@ -141,9 +141,15 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
 
     await page.goto('/app?scope=workspace');
 
-    // Rename BC15 Gen 1 inline
+    // Clicking an Initiative or Project name opens DetailPanel (IT-283)
     const initRow = page.locator('tr[data-row-key="init:init-root"]');
-    await initRow.locator('[data-task-title="init:init-root"]').dblclick();
+    await initRow.locator('[data-task-title="init:init-root"]').click();
+    await expect(page.locator('#detail-panel-title')).toHaveText('BC15 Gen 1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-panel-title')).toHaveCount(0);
+
+    // Rename BC15 Gen 1 inline via pencil button
+    await initRow.locator('[data-rename-title="init:init-root"]').click();
     const titleInput = initRow.locator('input[data-inline-edit="title"]');
     await titleInput.fill('BC15 Gen 1 Updated');
     await titleInput.press('Enter');
@@ -189,6 +195,11 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await page.getByTestId('folder-breadcrumb-trigger').click();
     await page.getByRole('option', { name: /^BC15 Gen 1\b/ }).click();
     const projRow = page.locator('tr[data-row-key="proj:proj-core"]');
+    await projRow.locator('[data-task-title="proj:proj-core"]').click();
+    await expect(page.locator('#detail-panel-title')).toHaveText('Shared Core');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-panel-title')).toHaveCount(0);
+
     await projRow.locator('[data-status-cell="proj:proj-core"]').click();
     await page.getByRole('option', { name: 'In Progress' }).click();
     await expect(page.getByText('Status → In Progress')).toBeVisible();

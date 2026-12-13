@@ -427,14 +427,17 @@ test.describe('GanttSmart GCP app', () => {
     await page.mouse.up();
     expect(updates).toHaveLength(5);
 
-    // ---- Title rename ----
+    // ---- Title click opens DetailPanel & pencil / F2 triggers rename (IT-283) ----
     const title101 = page.locator('[data-task-title="ENG-101"]');
+    const rename101 = page.locator('[data-rename-title="ENG-101"]');
     await title101.click();
     await expect(titleInput).toHaveCount(0);
+    await expect(page.getByText('Manifold details')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.getByText('Manifold details')).toHaveCount(0);
 
-    // Double-click + Enter saves
-    await title101.dblclick();
+    // Rename pencil + Enter saves
+    await rename101.click();
     await expect(titleInput).toBeFocused();
     await expect(titleInput).toHaveValue('Design valve manifold');
     await page.keyboard.press('ArrowDown');
@@ -446,7 +449,7 @@ test.describe('GanttSmart GCP app', () => {
     expect(updates[5]).toEqual({ id: 'uuid-1', title: 'Design valve manifold v2' });
 
     // Escape cancels and restores the original title without a request
-    await title101.dblclick();
+    await rename101.click();
     await titleInput.fill('Throwaway title');
     await page.keyboard.press('Escape');
     await expect(titleInput).toHaveCount(0);
@@ -454,18 +457,19 @@ test.describe('GanttSmart GCP app', () => {
     expect(updates).toHaveLength(6);
 
     // Empty and unchanged titles are ignored cleanly
-    await title101.dblclick();
+    await rename101.click();
     await titleInput.fill('   ');
     await page.keyboard.press('Enter');
     await expect(title101).toHaveText('Design valve manifold v2');
-    await title101.dblclick();
+    await rename101.click();
     await page.keyboard.press('Enter');
     await expect(title101).toHaveText('Design valve manifold v2');
     expect(updates).toHaveLength(6);
 
-    // Blur saves
+    // Blur saves (via F2 shortcut)
     const title102 = page.locator('[data-task-title="ENG-102"]');
-    await title102.dblclick();
+    await page.locator('tr[data-task-id="ENG-102"]').focus();
+    await page.keyboard.press('F2');
     await titleInput.fill('Pressure test rig (blur)');
     await page.mouse.click(5, 300);
     await expect(title102).toHaveText('Pressure test rig (blur)');
@@ -473,7 +477,7 @@ test.describe('GanttSmart GCP app', () => {
 
     // Failed rename rolls back
     failNextUpdate = true;
-    await title102.dblclick();
+    await page.locator('[data-rename-title="ENG-102"]').click();
     await titleInput.fill('Will not stick');
     await page.keyboard.press('Enter');
     await expect(page.getByText('Failed to rename issue: Permission denied')).toBeVisible();

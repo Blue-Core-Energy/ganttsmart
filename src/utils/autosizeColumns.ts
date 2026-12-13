@@ -120,8 +120,16 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
         const violationLookupKey = row.kind === 'issue' ? row.id : row.kind === 'project' ? row.projectId : null;
         const hasViolation = Boolean(violationLookupKey && (depViolations?.get(violationLookupKey)?.length ?? 0) > 0);
         const statusDotW = showStatusDotInTask ? 22 : 0;
+        const renameBtnW = row.isUnscheduledExternal ? 0 : 26;
         cellWidth =
-          28 + indent + gutterW + (hasViolation ? 16 : 0) + measureText(row.title, `500 13px ${sans}`) + statusDotW + 6;
+          28 +
+          indent +
+          gutterW +
+          (hasViolation ? 16 : 0) +
+          measureText(row.title, `500 13px ${sans}`) +
+          renameBtnW +
+          statusDotW +
+          6;
         break;
       }
       case 'assignee': {
