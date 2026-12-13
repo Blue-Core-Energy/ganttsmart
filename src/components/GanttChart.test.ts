@@ -4744,6 +4744,14 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
     }
   });
 
+  const flushAutosize = async () => {
+    await act(async () => {
+      await import('../utils/autosizeColumns');
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
   it('autosizes single and all visible columns via divider double-click, Enter key, and ColumnContextMenu including off-screen virtualized rows (IT-277)', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     localStorage.removeItem('gantt_column_widths');
@@ -4790,7 +4798,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         taskSep?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
         await Promise.resolve();
       });
-      await flushContextMenu();
+      await flushAutosize();
       const taskWidthAfterDblClick = Number.parseInt(
         host.querySelector<HTMLElement>('th[data-column-key="task"]')?.style.width ?? '0',
         10,
@@ -4806,7 +4814,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         assigneeSep?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await Promise.resolve();
       });
-      await flushContextMenu();
+      await flushAutosize();
       const assigneeWidthAfterEnter = Number.parseInt(
         host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
         10,
@@ -4826,7 +4834,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         autosizeAllBtn?.click();
         await Promise.resolve();
       });
-      await flushContextMenu();
+      await flushAutosize();
       const idWidthAfterAll = Number.parseInt(
         host.querySelector<HTMLElement>('th[data-column-key="id"]')?.style.width ?? '0',
         10,
