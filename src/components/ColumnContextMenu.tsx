@@ -8,6 +8,8 @@ interface Props {
   freezeUpTo: FreezeUpToSetting;
   exceedsLimit: boolean;
   onSelectFreeze: (value: FreezeUpToSetting) => void;
+  onAutosizeColumn: () => void;
+  onAutosizeAllColumns: () => void;
   onOpenColumnPicker: () => void;
   onClose: (restoreFocus?: boolean) => void;
 }
@@ -24,6 +26,8 @@ export default function ColumnContextMenu({
   freezeUpTo,
   exceedsLimit,
   onSelectFreeze,
+  onAutosizeColumn,
+  onAutosizeAllColumns,
   onOpenColumnPicker,
   onClose,
 }: Props) {
@@ -72,6 +76,48 @@ export default function ColumnContextMenu({
       })}
 
       <div ref={sepRef} role="separator" className="border-t border-border-primary my-1" />
+
+      <button
+        type="button"
+        role="menuitem"
+        data-autosize-column={columnKey}
+        onClick={(e) => {
+          onAutosizeColumn();
+          onClose(e.detail === 0);
+        }}
+        className={ENABLED_CLS}
+      >
+        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M5 5L2 8l3 3M11 5l3 3-3 3M2 8h12" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+        <span className="truncate flex-1">{`Autosize \u201C${columnLabel}\u201D`}</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        data-autosize-all-columns="true"
+        onClick={(e) => {
+          onAutosizeAllColumns();
+          onClose(e.detail === 0);
+        }}
+        className={ENABLED_CLS}
+      >
+        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path
+              d="M1 3v10M15 3v10M5.5 6L3.5 8l2 2M10.5 6l2 2-2 2M3.5 8h9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        <span className="truncate flex-1">Autosize all columns</span>
+      </button>
+
+      <div role="separator" className="border-t border-border-primary my-1" />
 
       <button
         type="button"

@@ -2225,4 +2225,81 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('autosizes individual and all visible columns via divider double-click and header context menu, persisting across reload (IT-277)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            issues: [
+              gqlIssue({
+                id: 'u-1',
+                identifier: 'ENG-101',
+                title: 'Long aerospace valve manifold thermal qualification test task',
+                dueDate: isoOffsetDays(4),
+                assignee: { id: 'usr-1', name: 'Alexandria Montgomery' },
+              }),
+              gqlIssue({
+                id: 'u-2',
+                identifier: 'ENG-102',
+                title: 'Short',
+                dueDate: isoOffsetDays(6),
+                assignee: { id: 'usr-2', name: 'Bo' },
+              }),
+            ],
+          }),
+        relations: () => ({ issues: { nodes: [] } }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+      },
+    });
+    await page.goto('/app');
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
+
+    const taskHeader = page.locator('th[data-column-key="task"]');
+    const assigneeHeader = page.locator('th[data-column-key="assignee"]');
+    const taskBefore = await taskHeader.boundingBox();
+    const assigneeBefore = await assigneeHeader.boundingBox();
+    expect(taskBefore).not.toBeNull();
+    expect(assigneeBefore).not.toBeNull();
+    if (!taskBefore || !assigneeBefore) return;
+
+    // 1. Double-click Issue resize divider -> widens Issue column to fit long title
+    await page.locator('[data-column-resize="task"]').dblclick();
+    await expect.poll(async () => (await taskHeader.boundingBox())?.width ?? 0).toBeGreaterThan(taskBefore.width + 40);
+    const taskAfterDblClick = await taskHeader.boundingBox();
+    expect(taskAfterDblClick).not.toBeNull();
+    if (!taskAfterDblClick) return;
+
+    // 2. Context menu "Autosize all columns" -> fits Assignee to "Alexandria Montgomery"
+    await assigneeHeader.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Assignee column options' });
+    await expect(menu.getByRole('menuitem', { name: /Autosize .*Assignee/ })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Autosize all columns' }).click();
+
+    await expect
+      .poll(async () => (await assigneeHeader.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(assigneeBefore.width + 15);
+    const assigneeAfterAll = await assigneeHeader.boundingBox();
+    expect(assigneeAfterAll).not.toBeNull();
+    if (!assigneeAfterAll) return;
+
+    // 3. Autosized widths persist across reload
+    await page.reload();
+    await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
+    expect((await taskHeader.boundingBox())?.width).toBeCloseTo(taskAfterDblClick.width, 0);
+    expect((await assigneeHeader.boundingBox())?.width).toBeCloseTo(assigneeAfterAll.width, 0);
+
+    expect(errors).toEqual([]);
+  });
 });

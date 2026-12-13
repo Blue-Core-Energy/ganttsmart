@@ -7,7 +7,7 @@ import GanttChart from './GanttChart';
 import { registerMilestonePanelHandlers } from './milestonePanelStore';
 import { makeFilters, makeIssueRow, makeMilestone, makeRow, makeTask as buildTask } from '@/test/factories';
 import { computeLayoutDensity } from '@/utils/ganttLayout';
-import { DEFAULT_VISIBLE_COLUMNS, MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
+import { DEFAULT_COLUMN_WIDTHS, DEFAULT_VISIBLE_COLUMNS, MAX_COLUMN_WIDTH } from '@/utils/scheduleColumns';
 import type { Milestone, RowInlineEditHandlers, Task } from '@/types';
 
 const makeTask = (overrides: Partial<Task> = {}): Task =>
@@ -4239,6 +4239,8 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         'Freeze up to \u201CAssignee\u201D',
         'Unfreeze columns',
         'Reset freeze to auto',
+        'Autosize \u201CAssignee\u201D',
+        'Autosize all columns',
         'Choose columns…',
       ]);
       expect(items[0]?.getAttribute('aria-checked')).toBe('false');
@@ -4315,7 +4317,9 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         await Promise.resolve();
       });
       await flushContextMenu();
-      const chooseBtn = document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+      const chooseBtn = Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]'),
+      ).at(-1);
       await act(async () => {
         chooseBtn?.click();
         await Promise.resolve();
@@ -4398,7 +4402,8 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       // First enabled item (Unfreeze columns) receives initial focus; ArrowDown/Home/End navigate enabled items
       const unfreezeItem = checkboxes[1];
       const resetItem = checkboxes[2];
-      const chooseItem = menu?.querySelector<HTMLButtonElement>('[role="menuitem"]') ?? null;
+      const chooseItem =
+        Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []).at(-1) ?? null;
       expect(document.activeElement).toBe(unfreezeItem);
 
       await act(async () => {
@@ -4730,6 +4735,106 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
     } finally {
       localStorage.removeItem('gantt_columns');
       localStorage.removeItem('gantt_columns_id_added');
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('autosizes single and all visible columns via divider double-click, Enter key, and ColumnContextMenu including off-screen virtualized rows (IT-277)', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.removeItem('gantt_column_widths');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    // 70 rows (> ROW_VIRTUALIZATION_THRESHOLD = 60); row #69 is off-screen virtualized with a long title & assignee
+    const tasks = Array.from({ length: 70 }, (_, idx) =>
+      makeTask({
+        id: `ENG-${idx + 1}`,
+        uuid: `u-${idx + 1}`,
+        title:
+          idx === 68 ? 'Extremely detailed cryogenic propellant manifold pressure calibration task' : `Task ${idx + 1}`,
+        assignee: idx === 68 ? 'Maximilian Bartholomew-Fitzpatrick' : 'Al',
+      }),
+    );
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks,
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const taskSep = host.querySelector<HTMLElement>('[data-column-resize="task"]');
+      const assigneeSep = host.querySelector<HTMLElement>('[data-column-resize="assignee"]');
+      expect(taskSep).not.toBeNull();
+      expect(assigneeSep).not.toBeNull();
+
+      // 1. Double-clicking divider fits task column to off-screen virtualized row #69 and persists
+      await act(async () => {
+        taskSep?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const taskWidthAfterDblClick = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="task"]')?.style.width ?? '0',
+        10,
+      );
+      expect(taskWidthAfterDblClick).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.task);
+      expect(taskWidthAfterDblClick).toBeLessThanOrEqual(MAX_COLUMN_WIDTH);
+      expect(JSON.parse(localStorage.getItem('gantt_column_widths') ?? '{}')).toMatchObject({
+        task: taskWidthAfterDblClick,
+      });
+
+      // 2. Pressing Enter on a resize handle autosizes that column
+      await act(async () => {
+        assigneeSep?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const assigneeWidthAfterEnter = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
+        10,
+      );
+      expect(assigneeWidthAfterEnter).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.assignee);
+
+      // 3. Context menu "Autosize all columns" fits remaining columns (e.g., id & due) cleanly
+      const idTh = host.querySelector<HTMLElement>('th[data-column-key="id"]');
+      await act(async () => {
+        idTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const autosizeAllBtn = document.body.querySelector<HTMLButtonElement>('[data-autosize-all-columns="true"]');
+      expect(autosizeAllBtn).not.toBeNull();
+      await act(async () => {
+        autosizeAllBtn?.click();
+        await Promise.resolve();
+      });
+      await flushContextMenu();
+      const idWidthAfterAll = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="id"]')?.style.width ?? '0',
+        10,
+      );
+      expect(idWidthAfterAll).toBeGreaterThanOrEqual(70);
+      expect(idWidthAfterAll).toBeLessThanOrEqual(MAX_COLUMN_WIDTH);
+    } finally {
+      localStorage.removeItem('gantt_column_widths');
       await act(async () => {
         await Promise.resolve();
         root.unmount();

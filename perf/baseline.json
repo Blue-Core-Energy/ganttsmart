@@ -17,8 +17,8 @@
         "gzip": 5330
       },
       "ColumnContextMenu.js": {
-        "raw": 2076,
-        "gzip": 991
+        "raw": 3381,
+        "gzip": 1228
       },
       "panel-shared.js": {
         "raw": 54371,
@@ -127,18 +127,18 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-290-allow-reordering-columns-in-the-column-picker",
+    "commit": "andrew/it-277-add-autosize-column-option-to-fit-column",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 307969,
-    "initialLoadGzip": 88823,
+    "initialLoadGzip": 88824,
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5066
+        "gzip": 5069
       },
       "ColumnContextMenu.js": {
-        "raw": 2076,
-        "gzip": 992
+        "raw": 3381,
+        "gzip": 1228
       },
       "ColumnPickerPopover.js": {
         "raw": 5836,
@@ -153,16 +153,20 @@
         "gzip": 3657
       },
       "GanttView.js": {
-        "raw": 361732,
-        "gzip": 100734
+        "raw": 362601,
+        "gzip": 101000
       },
       "MilestonePanel.js": {
-        "raw": 5789,
-        "gzip": 2254
+        "raw": 5788,
+        "gzip": 2258
       },
       "SortBuilderPopover.js": {
-        "raw": 4318,
-        "gzip": 1630
+        "raw": 4319,
+        "gzip": 1637
+      },
+      "autosizeColumns.js": {
+        "raw": 2781,
+        "gzip": 1406
       },
       "es.js": {
         "raw": 12503,
