@@ -143,7 +143,7 @@ describe('normalizeColumnWidths', () => {
   });
 
   it('clamps widths to each column minimum', () => {
-    expect(normalizeColumnWidths({ task: 10 }).task).toBe(220);
+    expect(normalizeColumnWidths({ task: 10 }).task).toBe(160);
     expect(normalizeColumnWidths({ due: 0 }).due).toBe(70);
   });
 
@@ -487,9 +487,19 @@ describe('persistence', () => {
       localStorage.setItem('gantt_column_widths_duration_96', '1');
       localStorage.setItem('gantt_column_widths_id_120', '1');
       localStorage.setItem('gantt_column_widths_id_80', '1');
-      const legacyCustom = { ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 104, duration: 80, id: 96 };
+      localStorage.setItem('gantt_column_widths_task_220', '1');
+      const legacyCustom = { ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 104, duration: 80, id: 96, task: 300 };
       localStorage.setItem('gantt_column_widths', JSON.stringify(legacyCustom));
       expect(loadColumnWidths()).toEqual(legacyCustom);
+    });
+
+    it('narrows legacy default 300px task width to 220px once while preserving custom widths (IT-298)', () => {
+      localStorage.setItem('gantt_column_widths', JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, task: 300 }));
+      expect(loadColumnWidths().task).toBe(220);
+      expect(localStorage.getItem('gantt_column_widths_task_220')).toBe('1');
+
+      saveColumnWidths({ ...DEFAULT_COLUMN_WIDTHS, task: 300 });
+      expect(loadColumnWidths().task).toBe(300);
     });
   });
 
@@ -720,13 +730,13 @@ describe('computeStickyColumnOffsets', () => {
     });
 
     it('clamps frozen columns downward when cumulative width exceeds MAX_FROZEN_WIDTH_RATIO', () => {
-      // id (80) + task (300) + assignee (128) = 508 <= 520 (0.65 * 800), + status (128) = 636 > 520
+      // id (80) + task (220) + assignee (128) = 428 <= 520 (0.65 * 800), + status (128) = 556 > 520
       const res = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
         viewportWidth: 800,
         freezeUpTo: 'due',
       });
       expect(res.lastFrozenKey).toBe('assignee');
-      expect(res.offsets).toEqual({ id: 0, task: 80, assignee: 380 });
+      expect(res.offsets).toEqual({ id: 0, task: 80, assignee: 300 });
 
       // Even first column exceeds 0.65 * 100 = 65 -> empty
       const tiny = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
@@ -737,7 +747,7 @@ describe('computeStickyColumnOffsets', () => {
     });
 
     it('computes getFrozenWidthUpTo and exceedsMaxFrozenWidth accurately', () => {
-      expect(getFrozenWidthUpTo('assignee', cols, DEFAULT_COLUMN_WIDTHS)).toBe(80 + 300 + 128);
+      expect(getFrozenWidthUpTo('assignee', cols, DEFAULT_COLUMN_WIDTHS)).toBe(80 + 220 + 128);
       expect(getFrozenWidthUpTo('priority', cols, DEFAULT_COLUMN_WIDTHS)).toBe(0);
       expect(exceedsMaxFrozenWidth('status', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(true);
       expect(exceedsMaxFrozenWidth('assignee', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);

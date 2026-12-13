@@ -949,56 +949,59 @@ const GanttRow = memo(function GanttRow({
 
   const titleSizeCls = rowHeight >= 40 ? 'text-[13px] leading-snug' : 'text-[12.5px] leading-snug';
 
+  const reorderGrip = (
+    <span
+      data-reorder-grip={cellAttrId}
+      data-disabled={isSorted ? 'true' : undefined}
+      className={`absolute left-[2px] top-1/2 -translate-y-1/2 z-[1] text-text-muted transition-opacity ${
+        isSorted
+          ? 'opacity-30 cursor-not-allowed'
+          : `opacity-0 group-hover:opacity-60 hover:!opacity-100 ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`
+      }`}
+      onMouseDown={
+        isSorted
+          ? (e) => {
+              e.stopPropagation();
+            }
+          : () => {
+              setRowDragEnabled(true);
+            }
+      }
+      onMouseUp={
+        isSorted
+          ? undefined
+          : () => {
+              setRowDragEnabled(false);
+            }
+      }
+      onClick={
+        isSorted
+          ? (e) => {
+              e.stopPropagation();
+              toast('Clear active sort to reorder rows manually', 'info');
+            }
+          : undefined
+      }
+      title={isSorted ? 'Clear active sort to reorder rows manually' : 'Drag to reorder (Alt+↑/↓)'}
+      aria-hidden="true"
+    >
+      <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+        <circle cx="3" cy="2.5" r="1.2" />
+        <circle cx="7" cy="2.5" r="1.2" />
+        <circle cx="3" cy="7" r="1.2" />
+        <circle cx="7" cy="7" r="1.2" />
+        <circle cx="3" cy="11.5" r="1.2" />
+        <circle cx="7" cy="11.5" r="1.2" />
+      </svg>
+    </span>
+  );
+
   function renderCell(key: ColumnKey) {
     switch (key) {
       case 'task': {
         const indent = computeTaskIndent(effectiveDepth);
         return (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              data-reorder-grip={cellAttrId}
-              data-disabled={isSorted ? 'true' : undefined}
-              className={`shrink-0 -ml-2 text-text-muted transition-opacity ${
-                isSorted
-                  ? 'opacity-30 cursor-not-allowed'
-                  : `opacity-0 group-hover:opacity-60 hover:!opacity-100 ${isRowDragging ? 'cursor-grabbing' : 'cursor-grab'}`
-              }`}
-              onMouseDown={
-                isSorted
-                  ? (e) => {
-                      e.stopPropagation();
-                    }
-                  : () => {
-                      setRowDragEnabled(true);
-                    }
-              }
-              onMouseUp={
-                isSorted
-                  ? undefined
-                  : () => {
-                      setRowDragEnabled(false);
-                    }
-              }
-              onClick={
-                isSorted
-                  ? (e) => {
-                      e.stopPropagation();
-                      toast('Clear active sort to reorder rows manually', 'info');
-                    }
-                  : undefined
-              }
-              title={isSorted ? 'Clear active sort to reorder rows manually' : 'Drag to reorder (Alt+↑/↓)'}
-              aria-hidden="true"
-            >
-              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-                <circle cx="3" cy="2.5" r="1.2" />
-                <circle cx="7" cy="2.5" r="1.2" />
-                <circle cx="3" cy="7" r="1.2" />
-                <circle cx="7" cy="7" r="1.2" />
-                <circle cx="3" cy="11.5" r="1.2" />
-                <circle cx="7" cy="11.5" r="1.2" />
-              </svg>
-            </span>
+          <div className="flex items-center gap-2 min-w-0">
             <div
               className="min-w-0 flex-1 flex items-center gap-1"
               style={indent > 0 ? { paddingLeft: indent } : undefined}
@@ -1857,8 +1860,8 @@ const GanttRow = memo(function GanttRow({
             data-frozen={isSticky ? 'true' : undefined}
             data-frozen-edge={isLastFrozen ? 'true' : undefined}
             className={`border-b border-r border-border-primary align-middle overflow-hidden gantt-sticky-cell ${
-              key === 'task' ? 'px-3.5' : 'px-3'
-            } ${isSticky ? 'sticky z-[6]' : ''} ${
+              isFirstCol ? 'pl-4 pr-3' : 'px-3'
+            } ${isSticky ? 'sticky z-[6]' : 'relative'} ${
               isFirstCol
                 ? `border-l-2 ${isHighlighted ? 'border-l-accent' : isCritical ? 'border-l-critical' : item.isExternal ? 'border-l-accent/45' : 'border-l-transparent'} group-hover:border-l-accent group-focus-within:border-l-accent`
                 : ''
@@ -1871,6 +1874,7 @@ const GanttRow = memo(function GanttRow({
               height: rowHeight,
             }}
           >
+            {isFirstCol && reorderGrip}
             {renderCell(key)}
           </td>
         );

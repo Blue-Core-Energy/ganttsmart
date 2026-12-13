@@ -540,6 +540,48 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     expect(grip?.className).toContain('cursor-not-allowed');
     expect(grip?.className).toContain('opacity-30');
   });
+
+  it('renders reorder grip in the leftmost visible column before ID (or task when ID is hidden) and toggles draggable on mousedown/mouseup (IT-298)', async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow
+          {...baseProps}
+          visibleColumns={['id', 'task', 'status']}
+          row={makeRow({ rowKey: 'ENG-1', id: 'ENG-1' })}
+        />,
+      );
+    });
+
+    const idCell = tbody?.querySelector('td[data-column-key="id"]');
+    const taskCell = tbody?.querySelector('td[data-column-key="task"]');
+    expect(idCell?.querySelector('[data-reorder-grip="ENG-1"]')).not.toBeNull();
+    expect(taskCell?.querySelector('[data-reorder-grip="ENG-1"]')).toBeNull();
+
+    const grip = idCell?.querySelector<HTMLElement>('[data-reorder-grip="ENG-1"]');
+    const tr = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="ENG-1"]');
+    expect(tr?.getAttribute('draggable')).toBe('false');
+
+    act(() => {
+      grip?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(tr?.getAttribute('draggable')).toBe('true');
+
+    act(() => {
+      grip?.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(tr?.getAttribute('draggable')).toBe('false');
+
+    // When ID is hidden, grip follows leftmost visible column (task)
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow {...baseProps} visibleColumns={['task', 'status']} row={makeRow({ rowKey: 'ENG-1', id: 'ENG-1' })} />,
+      );
+    });
+    expect(tbody?.querySelector('td[data-column-key="task"] [data-reorder-grip="ENG-1"]')).not.toBeNull();
+    expect(tbody?.querySelector('td[data-column-key="status"] [data-reorder-grip="ENG-1"]')).toBeNull();
+  });
 });
 
 describe('GanttRow numeric duration editor (IT-284)', () => {

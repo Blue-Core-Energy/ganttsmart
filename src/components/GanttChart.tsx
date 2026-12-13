@@ -446,7 +446,7 @@ export default function GanttChart({
   const [colScaleDisabled, setColScaleDisabled] = useState(false);
 
   const effectiveColWidths = useMemo(() => {
-    // Only auto-compact below ~1216px (where default 5 columns = 788px exceed 65% of viewportWidth);
+    // Only auto-compact when visible columns exceed 65% of viewportWidth (default 5 columns = 668px);
     // at 1280px+ desktop widths, adding optional columns should unpin horizontally rather than shrinking columns.
     if (colScaleDisabled || viewportWidth <= 0 || viewportWidth > 1215) return colWidths;
     const rawTotal = totalColumnWidth(visibleColumns, colWidths);
@@ -2057,9 +2057,7 @@ export default function GanttChart({
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
               data-frozen-edge={isLastFrozen ? 'true' : undefined}
-              className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell ${
-                key === 'task' ? 'px-3.5' : 'px-3'
-              } ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
+              className={`border-b border-r border-border-primary align-middle overflow-hidden bg-bg-header gantt-sticky-cell px-3 ${isSticky ? 'sticky z-[5]' : 'relative z-[4]'} ${
                 isFirstCol ? 'border-l-2 border-l-transparent' : ''
               } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
               style={{
@@ -2209,9 +2207,7 @@ export default function GanttChart({
               data-column-key={key}
               data-frozen={isSticky ? 'true' : undefined}
               data-frozen-edge={isLastFrozen ? 'true' : undefined}
-              className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky ${
-                key === 'task' ? 'px-3.5' : 'px-3'
-              } ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
+              className={`border-b-2 border-r border-border-primary align-middle overflow-hidden bg-bg-primary gantt-sticky-cell sticky px-3 ${isSticky ? 'z-[8]' : 'z-[7]'} ${isFirstCol ? 'border-l-2 border-l-transparent' : ''} ${
                 isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''
               }`}
               style={{
@@ -2460,7 +2456,7 @@ export default function GanttChart({
                     data-frozen-edge={isLastFrozen ? 'true' : undefined}
                     data-filter-active={isFilterActive ? 'true' : undefined}
                     aria-sort={sortRule ? (sortRule.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    className={`${thBase} group/th overflow-hidden ${key === 'task' ? 'px-3.5' : 'px-3'} ${
+                    className={`${thBase} group/th overflow-hidden px-3 ${
                       isSticky ? 'sticky top-0 z-[10]' : 'sticky top-0 z-[9]'
                     } ${isLastFrozen ? 'border-r-border-secondary shadow-[2px_0_4px_-1px_rgba(0,0,0,0.2)]' : ''}`}
                     style={{
