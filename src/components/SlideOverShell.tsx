@@ -166,17 +166,21 @@ export function DescriptionSection({
   title = 'Description',
   emptyText = 'No description',
   text,
+  children,
 }: {
   title?: string;
   emptyText?: string;
   text: string;
+  children?: ReactNode;
 }) {
   return (
     <>
       <div className="mx-5 border-t border-border-primary" />
       <div className="px-5 py-4">
         <div className="text-[11px] font-medium text-text-muted mb-2.5">{title}</div>
-        {text ? (
+        {children ? (
+          children
+        ) : text ? (
           <div className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap break-words">{text}</div>
         ) : (
           <p className="text-xs text-text-muted italic">{emptyText}</p>

@@ -705,7 +705,7 @@ describe('fetchIssues', () => {
     expect(linearRequestMock).toHaveBeenCalledTimes(4);
     expect(queries[1]).toContain('project {');
     expect(queries[1]).toContain('startDate');
-    expect(queries[1]).toContain('projectMilestone { id }');
+    expect(queries[1]).toContain('projectMilestone { id');
     expect(queries[1]).not.toMatch(/\bparent\s*\{/);
     expect(queries.some((q) => q.includes('ScheduleComments'))).toBe(true);
     expect(queries.some((q) => q.includes('ExternalProjectMilestones'))).toBe(true);
@@ -796,6 +796,75 @@ describe('fetchIssues', () => {
         ],
       },
     ]);
+  });
+
+  it('maps labels, team, cycle, milestone, estimate, subIssues, and timestamps without fetching comments (IT-294)', async () => {
+    routeByQuery(
+      {
+        'project(id:': makeProjectPayload({
+          issues: {
+            nodes: [
+              makeIssueNode({
+                id: 'uuid-1',
+                identifier: 'ENG-1',
+                title: 'Full metadata issue',
+                estimate: 3,
+                createdAt: '2026-05-01T10:00:00Z',
+                updatedAt: '2026-05-05T12:00:00Z',
+                team: { id: 'team-1', name: 'Engineering', key: 'ENG' },
+                cycle: { id: 'cyc-24', name: 'Cycle 24', number: 24, startsAt: '2026-05-01', endsAt: '2026-05-14' },
+                projectMilestone: { id: 'ms-1', name: 'Beta', targetDate: '2026-05-20' },
+                parent: { identifier: 'ENG-0', title: 'Epic Parent' },
+              }),
+            ],
+          },
+        }),
+        ScheduleComments: { issues: { nodes: [] } },
+      },
+      {
+        fallback: {
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'ENG-1',
+                labels: { nodes: [{ id: 'lbl-1', name: 'Safety', color: '#ef4444' }] },
+                relations: { nodes: [] },
+                children: {
+                  nodes: [
+                    {
+                      id: 'child-1',
+                      identifier: 'ENG-2',
+                      title: 'Subtask A',
+                      completedAt: null,
+                      state: { name: 'In Progress', type: 'started' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    );
+
+    const res = await fetchIssues('proj-1');
+    expect(res.tasks[0]).toMatchObject({
+      teamName: 'Engineering',
+      teamKey: 'ENG',
+      estimate: 3,
+      createdAt: '2026-05-01T10:00:00Z',
+      updatedAt: '2026-05-05T12:00:00Z',
+      cycle: { id: 'cyc-24', name: 'Cycle 24', number: 24, startsAt: '2026-05-01', endsAt: '2026-05-14' },
+      milestoneName: 'Beta',
+      milestoneTargetDate: '2026-05-20',
+      parentId: 'ENG-0',
+      parentTitle: 'Epic Parent',
+      labels: [{ id: 'lbl-1', name: 'Safety', color: '#ef4444' }],
+      subIssues: [
+        { id: 'child-1', identifier: 'ENG-2', title: 'Subtask A', status: 'In Progress', statusType: 'started' },
+      ],
+    });
   });
 
   it('degrades gracefully when ExternalProjectMilestones fails and batches >25 external projects', async () => {
@@ -1029,11 +1098,11 @@ describe('fetchIssues sub-issue parents', () => {
     expect(byId.get('ENG-4')?.parentId).toBe('ENG-1');
   });
 
-  it('selects parent { identifier } on both project issue connections', async () => {
+  it('selects parent { identifier title } on both project issue connections', async () => {
     const { queries } = await fetchWithParents();
     const projectQuery = queries.find((q) => q.includes('project(id:')) ?? '';
     expect(projectQuery).not.toBe('');
-    expect(projectQuery.match(/parent \{ identifier \}/g)).toHaveLength(2);
+    expect(projectQuery.match(/parent \{ identifier title \}/g)).toHaveLength(2);
   });
 
   it('keeps the project issues query far below Linear 10,000 complexity limit with parent selected', async () => {
@@ -1041,10 +1110,14 @@ describe('fetchIssues sub-issue parents', () => {
     const projectQuery = queries.find((q) => q.includes('project(id:')) ?? '';
     expect(projectQuery).not.toBe('');
     const withParent = estimateLinearQueryComplexity(projectQuery);
-    const withoutParent = estimateLinearQueryComplexity(projectQuery.replaceAll('parent { identifier }', ''));
+    const withoutParent = estimateLinearQueryComplexity(projectQuery.replaceAll('parent { identifier title }', ''));
     expect(withParent).toBeLessThan(10000);
     // parent is a single object per issue: a few percent of the query, not a multiplier
     expect(withParent - withoutParent).toBeLessThan(withoutParent * 0.25);
+
+    const detailsQuery = queries.find((q) => q.includes('labels(first:')) ?? '';
+    expect(detailsQuery).not.toBe('');
+    expect(estimateLinearQueryComplexity(detailsQuery)).toBeLessThan(10000);
   });
 });
 
@@ -2983,6 +3056,7 @@ describe('fetchIssueByIdentifier', () => {
       assignee: 'Bob',
       assigneeId: 'user-2',
       teamId: 'team-2',
+      updatedAt: '2026-11-01T00:00:00Z',
       blocks: [],
       blockedBy: [],
       progress: 0,
@@ -3194,7 +3268,7 @@ describe('IT-196 Linear GraphQL hardening', () => {
       expect(res.tasks.find((t) => t.id === 'ENG-1')?.totalChildren).toBe(1);
     });
 
-    it('batches Query 2 at ISSUE_DETAILS_BATCH_SIZE (25), uses first: 50, and paginates truncated relations & children', async () => {
+    it('batches Query 2 at ISSUE_DETAILS_BATCH_SIZE (25), uses first: 25, and paginates truncated relations & children', async () => {
       const nodes = Array.from({ length: 30 }, (_, i) =>
         makeIssueNode({ id: `u-${i}`, identifier: `ENG-${i + 1}`, title: `Task ${i + 1}` }),
       );
@@ -3289,8 +3363,8 @@ describe('IT-196 Linear GraphQL hardening', () => {
       expect(query2Batches[0]).toHaveLength(25);
       expect(query2Batches[1]).toHaveLength(5);
       expect(query2Text).toContain('issues(first: 25');
-      expect(query2Text).toContain('relations(first: 50)');
-      expect(query2Text).toContain('children(first: 50)');
+      expect(query2Text).toContain('relations(first: 25)');
+      expect(query2Text).toContain('children(first: 25)');
 
       const t0 = res.tasks.find((t) => t.id === 'ENG-1');
       expect(t0).toBeDefined();
