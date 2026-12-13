@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   CalendarX,
   ChevronDown,
   CircleCheckBig,
@@ -9,10 +10,13 @@ import {
   MessageSquarePlus,
   RefreshCw,
   Route,
+  X,
 } from 'lucide-react';
 import type { ThemePreference } from '@/hooks/useTheme';
 import type { ActiveScope, InitiativeNode, ProjectNode } from '@/types';
 import { Avatar } from '@/utils/avatar';
+import { DEFAULT_VISIBLE_COLUMNS, getColumnLabel, type ColumnKey } from '@/utils/scheduleColumns';
+import type { SortRule } from '@/utils/tasks';
 import { isSafeUrl } from '@/utils/url';
 import AnchoredPopover from './AnchoredPopover';
 import ErrorBoundary from './ErrorBoundary';
@@ -24,6 +28,7 @@ import ThemeToggle from './ThemeToggle';
 import { toastError, toastReload, toastSuccess } from './toastStore';
 
 const FeedbackDialog = lazy(() => import('./FeedbackDialog'));
+const SortBuilderPopover = lazy(() => import('./SortBuilderPopover'));
 
 interface Props {
   projectName: string;
@@ -49,6 +54,11 @@ interface Props {
   daysOffCount?: number;
   showCriticalPath?: boolean;
   onToggleCriticalPath?: () => void;
+  sortRules?: readonly SortRule[];
+  visibleColumns?: readonly ColumnKey[];
+  isProjectScope?: boolean;
+  onSortRulesChange?: (rules: SortRule[]) => void;
+  onClearSort?: () => void;
 }
 
 const iconBtn =
@@ -92,12 +102,18 @@ export default memo(function Header({
   daysOffCount = 0,
   showCriticalPath = false,
   onToggleCriticalPath,
+  sortRules = [],
+  visibleColumns = DEFAULT_VISIBLE_COLUMNS,
+  isProjectScope = true,
+  onSortRulesChange,
+  onClearSort,
 }: Props) {
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [showFeedbackDialog, setShowFeedbackDialog] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
+  const [sortBuilderOpen, setSortBuilderOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'png' | 'pdf' | null>(null);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountBtnRef = useRef<HTMLButtonElement>(null);
@@ -105,8 +121,21 @@ export default memo(function Header({
   const disconnectBtnRef = useRef<HTMLButtonElement>(null);
   const cancelDisconnectBtnRef = useRef<HTMLButtonElement>(null);
   const legendBtnRef = useRef<HTMLButtonElement>(null);
+  const sortTriggerRef = useRef<HTMLButtonElement>(null);
   const exportSubmenuId = useId();
   const legendPanelId = useId();
+
+  const hasSort = sortRules.length > 0;
+  const sortChipLabel = hasSort
+    ? `Sorted: ${sortRules.map((r) => `${getColumnLabel(r.key, isProjectScope)} ${r.direction === 'asc' ? '↑' : '↓'}`).join(', ')}`
+    : 'Sort';
+
+  const clearSort = () => {
+    setSortBuilderOpen(false);
+    if (onClearSort) onClearSort();
+    else onSortRulesChange?.([]);
+    sortTriggerRef.current?.focus();
+  };
 
   const closeAccountMenu = useCallback((opts?: { returnFocus?: boolean }) => {
     setShowAccountMenu(false);
@@ -234,6 +263,7 @@ export default memo(function Header({
           type="button"
           onClick={() => {
             setShowLegend(false);
+            setSortBuilderOpen(false);
             closeAccountMenu();
             setShowFeedbackDialog(true);
           }}
@@ -263,6 +293,80 @@ export default memo(function Header({
               />
             </Suspense>
           </ErrorBoundary>
+        )}
+
+        {/* Multi-column Sort trigger & active summary chip */}
+        {onSortRulesChange && (
+          <>
+            <span
+              data-export-hide
+              className={`inline-flex items-center shrink-0 ${
+                hasSort ? 'h-8 rounded-md border border-accent/40 bg-accent/10 text-accent-text' : ''
+              }`}
+            >
+              <button
+                ref={sortTriggerRef}
+                type="button"
+                data-testid="sort-builder-trigger"
+                aria-haspopup="dialog"
+                aria-expanded={sortBuilderOpen}
+                title={hasSort ? sortChipLabel : 'Sort schedule'}
+                onClick={() => {
+                  const next = !sortBuilderOpen;
+                  if (next) {
+                    setShowLegend(false);
+                    closeAccountMenu();
+                  }
+                  setSortBuilderOpen(next);
+                }}
+                className={
+                  hasSort
+                    ? 'inline-flex items-center gap-1.5 h-full px-2.5 rounded-l-[4px] text-xs font-medium hover:bg-accent/20 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent whitespace-nowrap'
+                    : `${ghostBtn} border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`
+                }
+              >
+                <ArrowUpDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                <span className={hasSort ? 'truncate' : ''} style={hasSort ? { maxWidth: 200 } : undefined}>
+                  {sortChipLabel}
+                </span>
+              </button>
+              {hasSort && (
+                <button
+                  type="button"
+                  data-testid="clear-sort-chip"
+                  aria-label="Clear sort"
+                  title="Clear sort"
+                  onClick={clearSort}
+                  className="h-full w-6 inline-flex items-center justify-center rounded-r-[4px] border-l border-accent/30 hover:bg-accent/20 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <X size={12} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              )}
+            </span>
+            {sortBuilderOpen && (
+              <ErrorBoundary
+                fallback={null}
+                onError={() => {
+                  setSortBuilderOpen(false);
+                }}
+              >
+                <Suspense fallback={null}>
+                  <SortBuilderPopover
+                    anchorRef={sortTriggerRef}
+                    align="end"
+                    onClose={(restoreFocus) => {
+                      setSortBuilderOpen(false);
+                      if (restoreFocus) sortTriggerRef.current?.focus();
+                    }}
+                    sortRules={sortRules}
+                    visibleColumns={visibleColumns}
+                    isProjectScope={isProjectScope}
+                    onChange={onSortRulesChange}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+          </>
         )}
 
         {/* Critical Path toggle */}
@@ -301,7 +405,10 @@ export default memo(function Header({
           data-export-hide
           onClick={() => {
             const next = !showLegend;
-            if (next) closeAccountMenu();
+            if (next) {
+              setSortBuilderOpen(false);
+              closeAccountMenu();
+            }
             setShowLegend(next);
           }}
           aria-expanded={showLegend}
@@ -360,6 +467,7 @@ export default memo(function Header({
                 closeAccountMenu();
               } else {
                 setShowLegend(false);
+                setSortBuilderOpen(false);
                 setShowAccountMenu(true);
               }
             }}

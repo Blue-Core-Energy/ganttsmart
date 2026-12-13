@@ -10,6 +10,8 @@ import type GanttChartType from './GanttChart';
 
 type ChartProps = React.ComponentProps<typeof GanttChartType>;
 const capturedChartProps: ChartProps[] = [];
+const capturedHeaderProps: Array<Record<string, unknown>> = [];
+const capturedFilterBarProps: Array<Record<string, unknown>> = [];
 let mockHookReturn: Record<string, unknown>;
 
 vi.mock('@/hooks/useLinearData', () => ({
@@ -29,11 +31,17 @@ vi.mock('@/api/linear', () => ({
 }));
 
 vi.mock('@/components/Header', () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    capturedHeaderProps.push(props);
+    return null;
+  },
 }));
 
 vi.mock('@/components/FilterBar', () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    capturedFilterBarProps.push(props);
+    return null;
+  },
 }));
 
 vi.mock('@/components/Onboarding', () => ({
@@ -155,6 +163,8 @@ describe('GanttView deferredFilters alignment (IT-250)', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     localStorage.setItem('gantt_onboarding_done', '1');
     capturedChartProps.length = 0;
+    capturedHeaderProps.length = 0;
+    capturedFilterBarProps.length = 0;
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -227,5 +237,13 @@ describe('GanttView deferredFilters alignment (IT-250)', () => {
     expect(nextProps?.allExpanded).toBe(mockHookReturn['allExpanded']);
     expect(nextProps?.onExpandAll).toBe(mockHookReturn['expandAll']);
     expect(nextProps?.onCollapseAll).toBe(mockHookReturn['collapseAll']);
+
+    const headerProps = capturedHeaderProps[capturedHeaderProps.length - 1];
+    const filterBarProps = capturedFilterBarProps[capturedFilterBarProps.length - 1];
+    expect(headerProps?.['onSortRulesChange']).toBe(mockHookReturn['setSortRules']);
+    expect(headerProps?.['sortRules']).toBe(mockHookReturn['sortRules']);
+    expect(headerProps?.['isProjectScope']).toBe(true);
+    expect(filterBarProps?.['onSortRulesChange']).toBeUndefined();
+    expect(filterBarProps?.['sortRules']).toBeUndefined();
   });
 });
