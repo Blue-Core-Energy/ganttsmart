@@ -2562,6 +2562,7 @@ export default function GanttChart({
                               value={filters.search}
                               onFocus={() => {
                                 setContextMenuCol(null);
+                                setSearchExpanded(true);
                               }}
                               onBlur={() => {
                                 if (!filters.search) setSearchExpanded(false);

@@ -523,7 +523,7 @@ describe('GanttChart column header filters', () => {
       expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
       expect(host.querySelector('[data-testid="search-toggle"]')).not.toBeNull();
 
-      // When filters.search is non-empty, search bar renders open; Clear keeps it open, Escape clears + collapses
+      // When filters.search is non-empty, search bar renders open; blurring while non-empty keeps it open
       act(() => {
         root.render(
           createElement(
@@ -539,20 +539,125 @@ describe('GanttChart column header filters', () => {
 
       const input = host.querySelector<HTMLInputElement>('th[data-column-key="task"] input[data-search-input="true"]');
       expect(input?.value).toBe('manifold');
+      act(() => {
+        input?.focus();
+        input?.blur();
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+
+      // Focusing a pre-populated input and backspacing to empty keeps it open and focused until blur
+      act(() => {
+        input?.focus();
+      });
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+
+      // External clear (while input is not focused) collapses back to search-toggle
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'manifold' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      const repopulatedInput = host.querySelector<HTMLInputElement>(
+        'th[data-column-key="task"] input[data-search-input="true"]',
+      );
+      expect(repopulatedInput).not.toBeNull();
 
       const clearBtn = host.querySelector<HTMLButtonElement>(
         'th[data-column-key="task"] button[aria-label="Clear search"]',
       );
       expect(clearBtn).not.toBeNull();
-      await act(async () => {
-        await Promise.resolve();
+      const clearMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      act(() => {
+        clearBtn?.dispatchEvent(clearMouseDown);
         clearBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
+      expect(clearMouseDown.defaultPrevented).toBe(true);
       expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: '' });
+      // After Clear click, re-rendering with search: '' keeps input open & focused
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+      expect(document.activeElement).toBe(host.querySelector('input[data-search-input="true"]'));
 
+      // External clear while unfocused collapses search input back to toggle
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'valve' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      act(() => {
+        host.querySelector<HTMLInputElement>('input[data-search-input="true"]')?.blur();
+      });
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
+      expect(host.querySelector('[data-testid="search-toggle"]')).not.toBeNull();
+
+      // Re-open with query and verify Escape clears & collapses
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'manifold' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      const escapeInput = host.querySelector<HTMLInputElement>(
+        'th[data-column-key="task"] input[data-search-input="true"]',
+      );
       onFiltersChange.mockClear();
       await act(async () => {
-        input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        escapeInput?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         await Promise.resolve();
       });
       expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: '' });
