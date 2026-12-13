@@ -510,14 +510,21 @@ function arrowWaypoints(
   const entryX = Math.max(minColX, options?.entryX ?? (isV ? toX : toX - ENTRY_STUB));
 
   if (isV) {
-    if (options?.exitX === undefined && options?.laneY === undefined && entryX >= fromX + 4) {
+    if (
+      options?.exitX === undefined &&
+      options?.laneY === undefined &&
+      entryX >= fromX + (options?.entryX !== undefined ? 2 : 4)
+    ) {
       return [
         { x: fromX, y: fromY },
         { x: entryX, y: fromY },
         { x: entryX, y: toY },
       ];
     }
-  } else if (toX - fromX >= ARROW_DIRECT_MIN_GAP) {
+  } else if (
+    toX - fromX >= ARROW_DIRECT_MIN_GAP ||
+    (options?.turnX !== undefined && options.exitX === undefined && options.laneY === undefined)
+  ) {
     const turnX = Math.max(minColX, options?.turnX ?? defaultTurnX({ fromX }));
     return [
       { x: fromX, y: fromY },
@@ -1384,7 +1391,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         const keepForwardVertical =
           vArrow &&
           !vArrow.violated &&
-          vArrow.toX >= vArrow.fromX &&
+          (vArrow.toX >= vArrow.fromX || vArrow.violated === false) &&
           vArrow.toX - vArrow.fromX < ENTRY_STUB &&
           trackFree;
         if (

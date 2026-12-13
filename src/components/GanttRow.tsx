@@ -51,8 +51,6 @@ import { useDragGesture } from '@/hooks/useDragGesture';
 import type { ActiveBarDrag } from './DependencyArrows';
 import CellMenu, { type CellMenuOption } from './CellMenu';
 import { openDetailPanel } from './detailPanelStore';
-
-const DependencyCellPopover = lazy(() => import('./DependencyCellPopover'));
 import InfoTooltip from './InfoTooltip';
 import NonWorkSpanOverlays from './NonWorkSpanOverlays';
 import PriorityIcon from './PriorityIcon';
@@ -60,6 +58,8 @@ import SingleDatePicker from './SingleDatePicker';
 import StatusIcon from './StatusIcon';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
 import { toast, toastError } from './toastStore';
+
+const DependencyCellPopover = lazy(() => import('./DependencyCellPopover'));
 
 const INITIATIVE_STATUSES: InitiativeStatus[] = ['Proposed', 'Planned', 'Active', 'Completed', 'Canceled'];
 const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
