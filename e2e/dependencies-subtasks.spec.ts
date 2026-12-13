@@ -306,8 +306,15 @@ test.describe('GanttSmart GCP app', () => {
     // ...and so are its status, assignee, and title cells: no dropdown triggers, no inline rename
     await expect(page.locator('[data-status-cell="CTRL-42"]')).toHaveCount(0);
     await expect(page.locator('[data-assignee-cell="CTRL-42"]')).toHaveCount(0);
-    await page.locator('[data-task-title="CTRL-42"]').dblclick();
+    await expect(page.locator('[data-rename-title="CTRL-42"]')).toHaveCount(0);
+    await page.locator('tr[data-task-id="CTRL-42"]').focus();
+    await page.keyboard.press('F2');
     await expect(page.locator('input[data-inline-edit="title"]')).toHaveCount(0);
+    // Clicking the external issue name still opens DetailPanel in read-only mode
+    await page.locator('[data-task-title="CTRL-42"]').click();
+    await expect(page.getByText('PLC cabinet wiring')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('PLC cabinet wiring')).toHaveCount(0);
     // A local row in the same table stays editable
     await expect(page.locator('[data-status-cell="COMM-101"]')).toBeVisible();
 

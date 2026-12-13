@@ -1064,21 +1064,55 @@ const GanttRow = memo(function GanttRow({
                     className={`min-w-0 flex-auto -my-0.5 px-1 py-0.5 rounded bg-bg-primary border border-accent ${titleSizeCls} font-medium text-text-primary outline-none`}
                   />
                 ) : (
-                  <div
-                    data-task-title={cellAttrId}
-                    className={`min-w-0 flex-auto ${titleSizeCls} font-medium truncate ${isDimmedByCriticalPath ? 'text-text-secondary' : 'text-text-primary'} ${isDone ? 'line-through' : ''}`}
-                    title={item.title}
-                    onDoubleClick={
-                      canInlineEdit
-                        ? (e) => {
-                            e.stopPropagation();
-                            startTitleEdit();
-                          }
-                        : undefined
-                    }
-                  >
-                    {item.title}
-                  </div>
+                  <>
+                    <button
+                      type="button"
+                      data-task-title={cellAttrId}
+                      aria-label={`View details for ${item.title}`}
+                      title={`${item.title} — click to view details`}
+                      style={{ paddingBlock: cellHitPad, marginBlock: -cellHitPad }}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerOpenDetail();
+                      }}
+                      className={`min-w-0 text-left cursor-pointer hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${titleSizeCls} font-medium truncate ${isDimmedByCriticalPath ? 'text-text-secondary' : 'text-text-primary'} ${isDone ? 'line-through' : ''}`}
+                    >
+                      {item.title}
+                    </button>
+                    {canInlineEdit && (
+                      <button
+                        type="button"
+                        data-rename-title={cellAttrId}
+                        aria-label={`Rename ${accessibleName}`}
+                        title="Rename (F2)"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startTitleEdit();
+                        }}
+                        className="w-6 h-6 -m-0.5 shrink-0 flex items-center justify-center rounded text-text-muted opacity-0 group-hover:opacity-60 hover:!opacity-100 focus-visible:opacity-100 hover:text-text-primary hover:bg-bg-hover cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <svg
+                          width="11"
+                          height="11"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M11.5 2.5a1.4 1.4 0 0 1 2 2L5 13l-3 1 1-3 8.5-8.5z" />
+                        </svg>
+                      </button>
+                    )}
+                  </>
                 )}
                 {/* Keep status dropdown reachable when the status column is hidden, stepping aside during rename */}
                 {!showsColumn('status') && !isEditingTitle && (

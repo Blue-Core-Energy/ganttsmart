@@ -176,8 +176,7 @@ async function main() {
     const initialLoadMs = performance.now() - tLoad0;
 
     // 1. Single-row title edit commit latency
-    const titleCell = page.locator('[data-task-title="ENG-1"]');
-    await titleCell.dblclick();
+    await page.locator('[data-rename-title="ENG-1"]').click();
     const input = page.locator('input[data-inline-edit="title"]');
     await input.fill('Smoke Task 1 Edited');
     const tEdit0 = performance.now();

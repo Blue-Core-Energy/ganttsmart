@@ -1113,3 +1113,210 @@ describe('GanttRow Critical Path highlighting (IT-287)', () => {
     expect(dimmedBar?.className).not.toMatch(/\bopacity-\d+/);
   });
 });
+
+describe('GanttRow title click & inline rename (IT-283)', () => {
+  let tbody: HTMLTableSectionElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const table = document.createElement('table');
+    tbody = document.createElement('tbody');
+    table.appendChild(tbody);
+    document.body.appendChild(table);
+    root = createRoot(tbody);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      await Promise.resolve();
+      root?.unmount();
+    });
+    tbody?.parentElement?.remove();
+    tbody = null;
+    root = null;
+    vi.unstubAllGlobals();
+  });
+
+  const noopInlineEdit: RowInlineEditHandlers = {
+    loadWorkflowStates: vi.fn(() => Promise.resolve([])),
+    loadAssignableUsers: vi.fn(() => Promise.resolve([])),
+    loadProjectStatuses: vi.fn(() => Promise.resolve([])),
+    setStatus: vi.fn(() => Promise.resolve()),
+    setAssignee: vi.fn(() => Promise.resolve()),
+    renameRow: vi.fn(() => Promise.resolve()),
+  };
+
+  const baseProps = {
+    today: new Date('2026-05-10T00:00:00'),
+    geometry: createTimelineGeometry({
+      chartStart: new Date('2026-05-01T00:00:00'),
+      totalDays: 30,
+      dayWidth: 20,
+      timeScale: 'day' as const,
+      fixedColsWidth: 0,
+      today: new Date('2026-05-10T00:00:00'),
+    }),
+    visibleColumns: DEFAULT_VISIBLE_COLUMNS,
+    colWidths: DEFAULT_COLUMN_WIDTHS,
+    onRescheduleRow: vi.fn(() => Promise.resolve()),
+    onRescheduleStartRow: vi.fn(() => Promise.resolve()),
+    onRescheduleRangeRow: vi.fn(() => Promise.resolve()),
+    rowInlineEdit: noopInlineEdit,
+    onMilestoneMouseDown: vi.fn(),
+    onMilestoneClick: vi.fn(),
+    onMilestoneKeyReschedule: vi.fn(),
+    onConnectStart: vi.fn(),
+    onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
+    onRemoveRelation: vi.fn(() => Promise.resolve()),
+    onReorder: vi.fn(),
+  };
+
+  it('opens DetailPanel on title click for issue, project, initiative, external, and unscheduled-external rows while pencil / F2 triggers rename', async () => {
+    const onOpenDetail = vi.fn();
+    const renameRow = vi.fn().mockResolvedValue(undefined);
+    const issueRow = makeRow({ id: 'ENG-10', uuid: 'u-10', title: 'Issue Ten' });
+    const projRow = makeRow({
+      rowKey: 'proj:p-1',
+      kind: 'project',
+      id: 'PROJ',
+      uuid: 'p-1',
+      title: 'Project Alpha',
+      projectId: 'p-1',
+      projectName: 'Project Alpha',
+    });
+    const initRow = makeRow({
+      rowKey: 'init:i-1',
+      kind: 'initiative',
+      id: 'INIT',
+      uuid: 'i-1',
+      title: 'Initiative One',
+    });
+    const extRow = makeRow({
+      id: 'EXT-1',
+      uuid: 'u-ext',
+      title: 'External Issue',
+      isExternal: true,
+    });
+    const unschedExtRow = makeRow({
+      id: 'EXT-2',
+      uuid: 'u-ext-2',
+      title: 'Unscheduled External',
+      isExternal: true,
+      isUnscheduledExternal: true,
+      due: '',
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <>
+          <GanttRow
+            {...baseProps}
+            row={issueRow}
+            rowInlineEdit={{ ...noopInlineEdit, renameRow }}
+            onOpenDetail={onOpenDetail}
+          />
+          <GanttRow
+            {...baseProps}
+            row={projRow}
+            rowInlineEdit={{ ...noopInlineEdit, renameRow }}
+            onOpenDetail={onOpenDetail}
+          />
+          <GanttRow
+            {...baseProps}
+            row={initRow}
+            rowInlineEdit={{ ...noopInlineEdit, renameRow }}
+            onOpenDetail={onOpenDetail}
+          />
+          <GanttRow
+            {...baseProps}
+            row={extRow}
+            isExternalReadOnly
+            rowInlineEdit={{ ...noopInlineEdit, renameRow }}
+            onOpenDetail={onOpenDetail}
+          />
+          <GanttRow
+            {...baseProps}
+            row={unschedExtRow}
+            rowInlineEdit={{ ...noopInlineEdit, renameRow }}
+            onOpenDetail={onOpenDetail}
+          />
+        </>,
+      );
+    });
+
+    const clickEl = async (selector: string) => {
+      const el = tbody?.querySelector<HTMLElement>(selector);
+      expect(el).not.toBeNull();
+      await act(async () => {
+        await Promise.resolve();
+        el?.click();
+      });
+      return el;
+    };
+
+    const issueTitleBtn = await clickEl('[data-task-title="ENG-10"]');
+    expect(issueTitleBtn?.getAttribute('aria-label')).toBe('View details for Issue Ten');
+    expect(onOpenDetail).toHaveBeenLastCalledWith(issueRow);
+    expect(tbody?.querySelector('input[data-inline-edit="title"]')).toBeNull();
+
+    await clickEl('[data-task-title="proj:p-1"]');
+    expect(onOpenDetail).toHaveBeenLastCalledWith(projRow);
+
+    await clickEl('[data-task-title="init:i-1"]');
+    expect(onOpenDetail).toHaveBeenLastCalledWith(initRow);
+
+    await clickEl('[data-task-title="EXT-1"]');
+    expect(onOpenDetail).toHaveBeenLastCalledWith(extRow);
+    expect(tbody?.querySelector('[data-rename-title="EXT-1"]')).toBeNull();
+
+    await clickEl('[data-task-title="EXT-2"]');
+    expect(onOpenDetail).toHaveBeenLastCalledWith(unschedExtRow);
+    expect(tbody?.querySelector('[data-rename-title="EXT-2"]')).toBeNull();
+    expect(onOpenDetail).toHaveBeenCalledTimes(5);
+
+    // Enter on focused title button does not double-fire via <tr> onKeyDown
+    if (issueTitleBtn) {
+      await act(async () => {
+        await Promise.resolve();
+        issueTitleBtn.focus();
+        issueTitleBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      expect(onOpenDetail).toHaveBeenCalledTimes(5);
+
+      // F2 while focused on the title button starts inline rename
+      await act(async () => {
+        await Promise.resolve();
+        issueTitleBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+      });
+      const f2Input = tbody?.querySelector<HTMLInputElement>('input[data-inline-edit="title"]');
+      expect(f2Input?.value).toBe('Issue Ten');
+      await act(async () => {
+        await Promise.resolve();
+        f2Input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(tbody?.querySelector('input[data-inline-edit="title"]')).toBeNull();
+    }
+
+    // Clicking the hover pencil button opens inline rename without calling onOpenDetail
+    await clickEl('[data-rename-title="proj:p-1"]');
+    expect(onOpenDetail).toHaveBeenCalledTimes(5);
+    const titleInput = tbody?.querySelector<HTMLInputElement>('input[data-inline-edit="title"]');
+    expect(titleInput).not.toBeNull();
+    expect(titleInput?.value).toBe('Project Alpha');
+
+    if (titleInput) {
+      await act(async () => {
+        await Promise.resolve();
+        Reflect.set(HTMLInputElement.prototype, 'value', 'Project Alpha v2', titleInput);
+        titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await Promise.resolve();
+        titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      expect(renameRow).toHaveBeenCalledWith(expect.objectContaining({ uuid: 'p-1' }), 'Project Alpha v2');
+    }
+  });
+});
