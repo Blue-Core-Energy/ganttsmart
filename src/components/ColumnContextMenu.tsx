@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Check, Columns3 } from 'lucide-react';
+import { Check, Columns3, MoveHorizontal, UnfoldHorizontal } from 'lucide-react';
 import type { ColumnKey, FreezeUpToSetting } from '@/utils/scheduleColumns';
 
 interface Props {
@@ -88,9 +88,7 @@ export default function ColumnContextMenu({
         className={ENABLED_CLS}
       >
         <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M5 5L2 8l3 3M11 5l3 3-3 3M2 8h12" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <MoveHorizontal size={12} strokeWidth={1.5} aria-hidden="true" />
         </span>
         <span className="truncate flex-1">{`Autosize \u201C${columnLabel}\u201D`}</span>
       </button>
@@ -106,13 +104,7 @@ export default function ColumnContextMenu({
         className={ENABLED_CLS}
       >
         <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path
-              d="M1 3v10M15 3v10M5.5 6L3.5 8l2 2M10.5 6l2 2-2 2M3.5 8h9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <UnfoldHorizontal size={12} strokeWidth={1.5} aria-hidden="true" />
         </span>
         <span className="truncate flex-1">Autosize all columns</span>
       </button>

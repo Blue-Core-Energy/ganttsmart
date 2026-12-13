@@ -281,6 +281,7 @@ function ResizeHandle({
       tabIndex={0}
       aria-orientation="vertical"
       aria-label={`Resize ${columnLabel} column`}
+      aria-keyshortcuts="ArrowLeft ArrowRight Enter"
       aria-valuenow={width}
       aria-valuemin={minWidth}
       aria-valuemax={maxWidth}
@@ -1177,27 +1178,32 @@ export default function GanttChart({
   const autosizeColumns = useCallback(
     (targets: readonly ColumnKey[]) => {
       if (targets.length === 0) return;
-      void import('@/utils/autosizeColumns').then(({ computeAutosizeAllColumns }) => {
-        if (!colScaleDisabledRef.current) {
-          colScaleDisabledRef.current = true;
-          setColScaleDisabled(true);
-        }
-        const next = computeAutosizeAllColumns(liveWidthsRef.current, targets, {
-          rows: unifiedRows,
-          visibleColumns,
-          isProjectScope,
-          hasFilters: Boolean(filters && onFiltersChange),
-          hasExpandableRow: hasAnyExpandableRow,
-          multiYear: isMultiYear,
-          today,
-          daysOff,
-          depViolations,
-          projectGroupNames: isGroupedByProject ? projectGroups.map((g) => g.name) : undefined,
+      void import('@/utils/autosizeColumns')
+        .then(({ computeAutosizeAllColumns }) => {
+          const base = colScaleDisabledRef.current ? liveWidthsRef.current : effectiveColWidthsRef.current;
+          if (!colScaleDisabledRef.current) {
+            colScaleDisabledRef.current = true;
+            setColScaleDisabled(true);
+          }
+          const next = computeAutosizeAllColumns(base, targets, {
+            rows: unifiedRows,
+            visibleColumns,
+            isProjectScope,
+            hasFilters: Boolean(filters && onFiltersChange),
+            hasExpandableRow: hasAnyExpandableRow,
+            multiYear: isMultiYear || chartStart.getFullYear() !== today.getFullYear(),
+            today,
+            daysOff,
+            depViolations,
+            projectGroupNames: isGroupedByProject ? projectGroups.map((g) => g.name) : undefined,
+          });
+          liveWidthsRef.current = next;
+          setSavedColWidths(next);
+          saveColumnWidths(next);
+        })
+        .catch(() => {
+          // Ignore chunk load failures (e.g., offline or stale deployment)
         });
-        liveWidthsRef.current = next;
-        setSavedColWidths(next);
-        saveColumnWidths(next);
-      });
     },
     [
       unifiedRows,
@@ -1207,6 +1213,7 @@ export default function GanttChart({
       onFiltersChange,
       hasAnyExpandableRow,
       isMultiYear,
+      chartStart,
       today,
       daysOff,
       depViolations,

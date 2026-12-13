@@ -4792,6 +4792,10 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       const assigneeSep = host.querySelector<HTMLElement>('[data-column-resize="assignee"]');
       expect(taskSep).not.toBeNull();
       expect(assigneeSep).not.toBeNull();
+      const assigneeBeforeDblClick = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
+        10,
+      );
 
       // 1. Double-clicking divider fits task column to off-screen virtualized row #69 and persists
       await act(async () => {
@@ -4805,6 +4809,12 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       );
       expect(taskWidthAfterDblClick).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.task);
       expect(taskWidthAfterDblClick).toBeLessThanOrEqual(MAX_COLUMN_WIDTH);
+      // Untouched compacted sibling column must not jump when autosizing a single column
+      const assigneeAfterTaskAutosize = Number.parseInt(
+        host.querySelector<HTMLElement>('th[data-column-key="assignee"]')?.style.width ?? '0',
+        10,
+      );
+      expect(assigneeAfterTaskAutosize).toBe(assigneeBeforeDblClick);
       expect(JSON.parse(localStorage.getItem('gantt_column_widths') ?? '{}')).toMatchObject({
         task: taskWidthAfterDblClick,
       });

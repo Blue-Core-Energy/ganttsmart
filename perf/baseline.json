@@ -17,8 +17,8 @@
         "gzip": 5330
       },
       "ColumnContextMenu.js": {
-        "raw": 3381,
-        "gzip": 1228
+        "raw": 2076,
+        "gzip": 991
       },
       "panel-shared.js": {
         "raw": 54371,
@@ -124,6 +124,18 @@
       "rawDelta": 19135,
       "gzipDelta": 4992,
       "reason": "IT-215 dropped date-fns from ColumnFilterPopover (GanttView.js -21,600 B raw / -5,598 B CI gzip), confining react-day-picker's shared date-fns modules into lazy esm.js (+19,135 B raw / +4,992 B CI gzip; net -2,465 B raw)"
+    },
+    "ColumnContextMenu.js": {
+      "from": "DetailPanel.js",
+      "rawDelta": 969,
+      "gzipDelta": 102,
+      "reason": "IT-277 adds Autosize column and Autosize all columns actions to lazy ColumnContextMenu.js (+969 B raw / +102 B gz over initialBaseline; DetailPanel.js shrank 9,548 B raw / 929 B gz)"
+    },
+    "panel-shared.js": {
+      "from": "MilestonePanel.js",
+      "rawDelta": 624,
+      "gzipDelta": 243,
+      "reason": "IT-277 imports MoveHorizontal and UnfoldHorizontal from lucide-react into lazy panel-shared.js (+624 B raw / +243 B gz; MilestonePanel.js shrank 4,090 B raw / 1,053 B gz)"
     }
   },
   "currentBaseline": {
@@ -134,39 +146,39 @@
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5069
+        "gzip": 5066
       },
       "ColumnContextMenu.js": {
-        "raw": 3381,
-        "gzip": 1228
+        "raw": 3045,
+        "gzip": 1093
       },
       "ColumnPickerPopover.js": {
         "raw": 5836,
-        "gzip": 2294
+        "gzip": 2292
       },
       "DetailPanel.js": {
         "raw": 16014,
-        "gzip": 4080
+        "gzip": 4078
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3657
+        "gzip": 3654
       },
       "GanttView.js": {
-        "raw": 362601,
-        "gzip": 101000
+        "raw": 362757,
+        "gzip": 101069
       },
       "MilestonePanel.js": {
         "raw": 5788,
-        "gzip": 2258
+        "gzip": 2257
       },
       "SortBuilderPopover.js": {
         "raw": 4319,
-        "gzip": 1637
+        "gzip": 1636
       },
       "autosizeColumns.js": {
-        "raw": 2781,
-        "gzip": 1406
+        "raw": 2852,
+        "gzip": 1436
       },
       "es.js": {
         "raw": 12503,
@@ -201,8 +213,8 @@
         "gzip": 127765
       },
       "panel-shared.js": {
-        "raw": 54371,
-        "gzip": 17601
+        "raw": 54995,
+        "gzip": 17844
       },
       "purify.es.js": {
         "raw": 30470,

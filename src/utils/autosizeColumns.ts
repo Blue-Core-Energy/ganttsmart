@@ -96,6 +96,7 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
     return formatDateCompact(iso, multiYear || (!Number.isNaN(d.getTime()) && d.getFullYear() !== todayYear));
   };
   const showStatusDotInTask = !visibleColumns.includes('status');
+  const firstColPad = isFirstCol ? 6 : 0;
 
   if (col === 'task' && projectGroupNames) {
     for (const name of projectGroupNames) {
@@ -124,19 +125,19 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
       }
       case 'assignee': {
         if (row.assignee) {
-          cellWidth = 24 + 28 + measureText(row.assignee, `400 11.5px ${sans}`) + 4;
+          cellWidth = 24 + firstColPad + 28 + measureText(row.assignee, `400 11.5px ${sans}`) + 4;
         }
         break;
       }
       case 'status': {
         const healthDotW = row.kind === 'initiative' && row.health ? 16 : 0;
-        cellWidth = 24 + 24 + measureText(row.status, `400 11.5px ${sans}`) + healthDotW + 4;
+        cellWidth = 24 + firstColPad + 24 + measureText(row.status, `400 11.5px ${sans}`) + healthDotW + 4;
         break;
       }
       case 'start': {
         if (row.startDate) {
           const text = `${row.isStartImplicit ? '~' : ''}${formatCompact(row.startDate)}`;
-          cellWidth = 24 + measureText(text, `400 11.5px ${mono}`) + 6;
+          cellWidth = 24 + firstColPad + measureText(text, `400 11.5px ${mono}`) + 6;
         }
         break;
       }
@@ -145,7 +146,7 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
           Boolean(row.due) && !row.isUnscheduled && !row.isDuePlaceholder && !row.isUnscheduledExternal;
         if (hasRealDue) {
           const text = `${row.isDueImplicit ? '~' : ''}${formatCompact(row.due)}`;
-          cellWidth = 24 + measureText(text, `400 11.5px ${mono}`) + 6;
+          cellWidth = 24 + firstColPad + measureText(text, `400 11.5px ${mono}`) + 6;
         }
         break;
       }
@@ -160,20 +161,20 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
           const workdays = isIssue
             ? countWorkdaysInclusive(startDate, dueDate, cal)
             : daysBetween(startDate, dueDate) + 1;
-          cellWidth = 24 + measureText(`${workdays}d`, `400 11.5px ${mono}`) + 4;
+          cellWidth = 24 + firstColPad + measureText(`${workdays}d`, `400 11.5px ${mono}`) + 4;
         }
         break;
       }
       case 'priority': {
         if (row.priority) {
-          cellWidth = 24 + 22 + measureText(row.priority, `500 11px ${sans}`) + 4;
+          cellWidth = 24 + firstColPad + 35 + measureText(row.priority, `500 11px ${sans}`) + 4;
         }
         break;
       }
       case 'progress': {
         if (row.totalChildren > 0) {
           const label = `${row.completedChildren}/${row.totalChildren}`;
-          cellWidth = 24 + 44 + measureText(label, `400 11px ${mono}`) + 4;
+          cellWidth = 24 + firstColPad + 44 + measureText(label, `400 11px ${mono}`) + 4;
         }
         break;
       }
@@ -181,7 +182,7 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
       case 'blocks': {
         const ids = row.kind === 'issue' ? (col === 'blockedBy' ? row.blockedBy : row.blocks) : [];
         if (ids.length > 0) {
-          cellWidth = 24 + measureText(ids.join(', '), `400 11.5px ${mono}`) + 6;
+          cellWidth = 24 + firstColPad + measureText(ids.join(', '), `400 11.5px ${mono}`) + 6;
         }
         break;
       }
