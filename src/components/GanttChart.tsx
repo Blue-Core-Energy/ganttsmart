@@ -210,6 +210,7 @@ function ResizeHandle({
   onResizeEnd,
   onResizeCancel,
   onStepResize,
+  onAutosize,
 }: {
   col: ColumnKey;
   columnLabel: string;
@@ -221,6 +222,7 @@ function ResizeHandle({
   onResizeEnd: () => void;
   onResizeCancel: () => void;
   onStepResize: (delta: number) => void;
+  onAutosize: () => void;
 }) {
   const startResizeGesture = useDragGesture();
   const handleMouseDown = useCallback(
@@ -251,9 +253,22 @@ function ResizeHandle({
         e.stopPropagation();
         const step = e.shiftKey ? 32 : 12;
         onStepResize(e.key === 'ArrowRight' ? step : -step);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        onAutosize();
       }
     },
-    [onStepResize],
+    [onStepResize, onAutosize],
+  );
+
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onAutosize();
+    },
+    [onAutosize],
   );
 
   return (
@@ -266,11 +281,13 @@ function ResizeHandle({
       tabIndex={0}
       aria-orientation="vertical"
       aria-label={`Resize ${columnLabel} column`}
+      aria-keyshortcuts="ArrowLeft ArrowRight Enter"
       aria-valuenow={width}
       aria-valuemin={minWidth}
       aria-valuemax={maxWidth}
       className="absolute right-0 top-0 bottom-0 w-[5px] cursor-col-resize z-10 group hover:bg-accent/30 focus-visible:bg-accent/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors"
       onMouseDown={handleMouseDown}
+      onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}
     >
       <div className="absolute right-0 top-0 bottom-0 w-px bg-border-primary group-hover:bg-accent group-focus-visible:bg-accent transition-colors" />
@@ -1157,6 +1174,53 @@ export default function GanttChart({
     end.setDate(end.getDate() + totalDays - 1);
     return chartStart.getFullYear() !== end.getFullYear();
   }, [chartStart, totalDays]);
+
+  const autosizeColumns = useCallback(
+    (targets: readonly ColumnKey[]) => {
+      if (targets.length === 0) return;
+      void import('@/utils/autosizeColumns')
+        .then(({ computeAutosizeAllColumns }) => {
+          const base = colScaleDisabledRef.current ? liveWidthsRef.current : effectiveColWidthsRef.current;
+          if (!colScaleDisabledRef.current) {
+            colScaleDisabledRef.current = true;
+            setColScaleDisabled(true);
+          }
+          const next = computeAutosizeAllColumns(base, targets, {
+            rows: unifiedRows,
+            visibleColumns,
+            isProjectScope,
+            hasFilters: Boolean(filters && onFiltersChange),
+            hasExpandableRow: hasAnyExpandableRow,
+            multiYear: isMultiYear || chartStart.getFullYear() !== today.getFullYear(),
+            today,
+            daysOff,
+            depViolations,
+            projectGroupNames: isGroupedByProject ? projectGroups.map((g) => g.name) : undefined,
+          });
+          liveWidthsRef.current = next;
+          setSavedColWidths(next);
+          saveColumnWidths(next);
+        })
+        .catch(() => {
+          // Ignore chunk load failures (e.g., offline or stale deployment)
+        });
+    },
+    [
+      unifiedRows,
+      visibleColumns,
+      isProjectScope,
+      filters,
+      onFiltersChange,
+      hasAnyExpandableRow,
+      isMultiYear,
+      chartStart,
+      today,
+      daysOff,
+      depViolations,
+      isGroupedByProject,
+      projectGroups,
+    ],
+  );
 
   // Calendar header (memoized): a top row of coarse groups (months, or years at month/quarter
   // scale) and a bottom row of cells matching the current time scale.
@@ -2709,6 +2773,9 @@ export default function GanttChart({
                       onResizeEnd={handleResizeEnd}
                       onResizeCancel={handleResizeCancel}
                       onStepResize={makeKeyboardResizeHandler(key)}
+                      onAutosize={() => {
+                        autosizeColumns([key]);
+                      }}
                     />
                   </th>
                 );
@@ -2974,6 +3041,12 @@ export default function GanttChart({
                     viewportWidth,
                   )}
                   onSelectFreeze={updateFreezeUpTo}
+                  onAutosizeColumn={() => {
+                    autosizeColumns([contextMenuCol]);
+                  }}
+                  onAutosizeAllColumns={() => {
+                    autosizeColumns(visibleColumns);
+                  }}
                   onOpenColumnPicker={() => {
                     setPickerOpen(true);
                   }}

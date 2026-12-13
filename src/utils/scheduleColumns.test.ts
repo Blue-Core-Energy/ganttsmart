@@ -22,7 +22,8 @@ import {
   reconcileSortWithVisibleColumns,
   type ColumnKey,
 } from './scheduleColumns';
-import { makeFilters } from '@/test/factories';
+import { computeAutosizeAllColumns, computeAutosizeColumnWidth } from './autosizeColumns';
+import { makeFilters, makeRow } from '@/test/factories';
 
 describe('column definitions', () => {
   it('gives every column a minimum no larger than its default', () => {
@@ -855,5 +856,87 @@ describe('reconcileSortWithVisibleColumns & isValidColumnKey', () => {
       nextSortRules: [],
       changed: true,
     });
+  });
+});
+
+describe('computeAutosizeColumnWidth and computeAutosizeAllColumns (IT-277)', () => {
+  const fixedMeasure = (text: string) => text.length * 8;
+
+  it('fits column width to longest row content, clamps to [minWidth, MAX_COLUMN_WIDTH], and honors depth indent', () => {
+    const rows = [
+      makeRow({ rowKey: 'ENG-1', id: 'ENG-1', title: 'Short', assignee: 'Al', depth: 0 }),
+      makeRow({
+        rowKey: 'ENG-2',
+        id: 'ENG-2',
+        title: 'Medium length aerospace propulsion harness task',
+        assignee: 'Alexandria Montgomery',
+        depth: 2,
+      }),
+    ];
+
+    const taskW = computeAutosizeColumnWidth('task', {
+      rows,
+      visibleColumns: ['id', 'task', 'assignee', 'status', 'due'],
+      hasExpandableRow: true,
+      measureText: fixedMeasure,
+    });
+    expect(taskW).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.task);
+    expect(taskW).toBeLessThan(MAX_COLUMN_WIDTH);
+
+    const assigneeW = computeAutosizeColumnWidth('assignee', {
+      rows,
+      visibleColumns: ['id', 'task', 'assignee'],
+      measureText: fixedMeasure,
+    });
+    expect(assigneeW).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.assignee);
+
+    // Extremely long titles clamp at MAX_COLUMN_WIDTH (600)
+    const hugeRows = [makeRow({ rowKey: 'ENG-9', id: 'ENG-9', title: 'X'.repeat(200) })];
+    expect(
+      computeAutosizeColumnWidth('task', {
+        rows: hugeRows,
+        visibleColumns: ['id', 'task'],
+        measureText: fixedMeasure,
+      }),
+    ).toBe(MAX_COLUMN_WIDTH);
+
+    // Very short content clamps down to column minWidth
+    const tinyRows = [makeRow({ rowKey: 'ENG-1', id: 'ENG-1', title: 'A', assignee: 'B' })];
+    expect(
+      computeAutosizeColumnWidth('task', {
+        rows: tinyRows,
+        visibleColumns: ['id', 'task'],
+        measureText: fixedMeasure,
+      }),
+    ).toBe(160);
+  });
+
+  it('ignores blank project/initiative IDs when autosizing ID and fits all visible columns together', () => {
+    const rows = [
+      makeRow({
+        rowKey: 'proj:p1',
+        kind: 'project',
+        id: 'SUPER-LONG-PROJECT-SLUG',
+        title: 'Alpha Project',
+        assignee: 'Bob',
+      }),
+      makeRow({ rowKey: 'ENG-1', kind: 'issue', id: 'ENG-1', title: 'Task A', assignee: 'Bob' }),
+    ];
+
+    const idW = computeAutosizeColumnWidth('id', {
+      rows,
+      visibleColumns: ['id', 'task'],
+      measureText: fixedMeasure,
+    });
+    expect(idW).toBe(88); // Header + picker trigger width; ignores SUPER-LONG-PROJECT-SLUG (would be 216px)
+
+    const next = computeAutosizeAllColumns(DEFAULT_COLUMN_WIDTHS, ['id', 'assignee'], {
+      rows: [makeRow({ rowKey: 'ENG-1234', id: 'ENG-1234', assignee: 'Christopher Robin' })],
+      visibleColumns: ['id', 'task', 'assignee'],
+      measureText: fixedMeasure,
+    });
+    expect(next.id).toBeGreaterThanOrEqual(70);
+    expect(next.assignee).toBeGreaterThan(DEFAULT_COLUMN_WIDTHS.assignee);
+    expect(next.due).toBe(DEFAULT_COLUMN_WIDTHS.due);
   });
 });

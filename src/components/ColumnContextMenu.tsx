@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Check, Columns3 } from 'lucide-react';
+import { Check, Columns3, MoveHorizontal, UnfoldHorizontal } from 'lucide-react';
 import type { ColumnKey, FreezeUpToSetting } from '@/utils/scheduleColumns';
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
   freezeUpTo: FreezeUpToSetting;
   exceedsLimit: boolean;
   onSelectFreeze: (value: FreezeUpToSetting) => void;
+  onAutosizeColumn: () => void;
+  onAutosizeAllColumns: () => void;
   onOpenColumnPicker: () => void;
   onClose: (restoreFocus?: boolean) => void;
 }
@@ -24,6 +26,8 @@ export default function ColumnContextMenu({
   freezeUpTo,
   exceedsLimit,
   onSelectFreeze,
+  onAutosizeColumn,
+  onAutosizeAllColumns,
   onOpenColumnPicker,
   onClose,
 }: Props) {
@@ -72,6 +76,40 @@ export default function ColumnContextMenu({
       })}
 
       <div ref={sepRef} role="separator" className="border-t border-border-primary my-1" />
+
+      <button
+        type="button"
+        role="menuitem"
+        data-autosize-column={columnKey}
+        onClick={(e) => {
+          onAutosizeColumn();
+          onClose(e.detail === 0);
+        }}
+        className={ENABLED_CLS}
+      >
+        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
+          <MoveHorizontal size={12} strokeWidth={1.5} aria-hidden="true" />
+        </span>
+        <span className="truncate flex-1">{`Autosize \u201C${columnLabel}\u201D`}</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        data-autosize-all-columns="true"
+        onClick={(e) => {
+          onAutosizeAllColumns();
+          onClose(e.detail === 0);
+        }}
+        className={ENABLED_CLS}
+      >
+        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-text-muted" aria-hidden="true">
+          <UnfoldHorizontal size={12} strokeWidth={1.5} aria-hidden="true" />
+        </span>
+        <span className="truncate flex-1">Autosize all columns</span>
+      </button>
+
+      <div role="separator" className="border-t border-border-primary my-1" />
 
       <button
         type="button"
