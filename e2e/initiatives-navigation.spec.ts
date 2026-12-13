@@ -472,7 +472,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     page,
   }) => {
     const errors = trackErrors(page);
-    await mockInitiativeWorkspace(page, {
+    const { relationDeletes } = await mockInitiativeWorkspace(page, {
       projectOverrides: {
         'proj-core': { startDate: '2026-10-15' },
       },
@@ -557,6 +557,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await page.keyboard.press('Delete');
     await page.keyboard.press('Backspace');
     await expect(projectArrow('init:init-ops/proj:proj-ops-mvp', 'proj:proj-core')).toHaveCount(1);
+    expect(relationDeletes).toEqual([]);
 
     // Collapsing Operations Software rolls the project arrow up onto init:init-ops -> proj:proj-core
     await page.locator('[data-collapse-toggle="init:init-ops"]').click();
@@ -817,6 +818,234 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     );
     await expect(rolledSs).toHaveAttribute('data-arrow-from-side', 'left');
     await expect(rolledSs).toHaveAttribute('data-arrow-to-side', 'left');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('covers sibling project arrows, multi-member rolled-up conflict counts, connection-dot absence & drop rejection on project/initiative bars, and milestone-anchored arrows (IT-230, IT-231)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    const { relationCreates, relationDeletes } = await mockInitiativeWorkspace(page, {
+      extraProjectCount: 2,
+      projectOverrides: {
+        // Ops MVP: 2026-03-01 -> 2026-09-30 (ms-ops-1 @ 2026-07-15)
+        // Shared Core: 2026-10-15 -> 2027-06-30 (ms-core-1 @ 2027-03-01)
+        // Workstream 01 (sibling under init-root): 2027-08-01 -> 2027-11-30 (ms-extra-1 @ 2026-06-01 violated vs ms-ops-1)
+        // Workstream 02 (under init-ops): 2026-04-01 -> 2026-11-15 (violated end->start vs Shared Core 2026-10-15)
+        'proj-core': { startDate: '2026-10-15' },
+        'proj-extra-1': {
+          startDate: '2027-08-01',
+          targetDate: '2027-11-30',
+          milestones: [{ id: 'ms-extra-1', name: 'Early Gate', targetDate: '2026-06-01' }],
+        },
+        'proj-extra-2': {
+          startDate: '2026-04-01',
+          targetDate: '2026-11-15',
+          initiatives: { nodes: [{ id: 'init-ops' }] },
+        },
+      },
+      projectRelations: [
+        {
+          // Sibling project-to-project arrow under init-root (Shared Core -> Workstream 01)
+          id: 'prel-sibling-fs',
+          projectId: 'proj-core',
+          relatedProjectId: 'proj-extra-1',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          // Rolled-up member 1 (healthy: Ops MVP ends 2026-09-30 < Shared Core 2026-10-15)
+          id: 'prel-ops-core-fs',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          // Rolled-up member 2 (violated: Workstream 02 ends 2026-11-15 >= Shared Core 2026-10-15)
+          id: 'prel-extra2-core-fs',
+          projectId: 'proj-extra-2',
+          relatedProjectId: 'proj-core',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          // Milestone -> milestone healthy (2027-03-01 >= 2026-07-15)
+          id: 'prel-ms-ok',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'milestone',
+          relatedAnchorType: 'milestone',
+          projectMilestoneId: 'ms-ops-1',
+          relatedProjectMilestoneId: 'ms-core-1',
+        },
+        {
+          // Milestone -> milestone violated (2026-06-01 < 2026-07-15)
+          id: 'prel-ms-bad',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-extra-1',
+          anchorType: 'milestone',
+          relatedAnchorType: 'milestone',
+          projectMilestoneId: 'ms-ops-1',
+          relatedProjectMilestoneId: 'ms-extra-1',
+        },
+      ],
+    });
+
+    await page.goto('/app?initiative=init-root');
+
+    // Expand Operations Software and Ops MVP so project bars, initiative bars, sibling projects, and OPS-1 are visible
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    const opsKey = 'init:init-ops/proj:proj-ops-mvp';
+    const coreKey = 'proj:proj-core';
+    const extraKey = 'proj:proj-extra-1';
+    await page.locator(`[data-collapse-toggle="${opsKey}"]`).click();
+    await expect(page.locator('tr[data-task-id="OPS-1"]')).toBeVisible();
+
+    // 1. Sibling project-to-project arrow renders between Shared Core and Workstream 01
+    await expect(
+      page.locator(
+        `svg path[data-arrow-kind="project"][data-arrow-source="${coreKey}"][data-arrow-target="${extraKey}"]`,
+      ),
+    ).toHaveCount(1);
+
+    // 2. Row-scoped check: issue row exposes 2 connect dots while project & initiative rows expose 0
+    await expect(page.locator('tr[data-task-id="OPS-1"] [data-connect-dot]')).toHaveCount(2);
+    await expect(page.locator(`tr[data-row-key="${opsKey}"] [data-connect-dot]`)).toHaveCount(0);
+    await expect(page.locator(`tr[data-row-key="${coreKey}"] [data-connect-dot]`)).toHaveCount(0);
+    await expect(page.locator('tr[data-row-key="init:init-ops"] [data-connect-dot]')).toHaveCount(0);
+
+    // Helper: scroll an element's horizontal center into the visible non-frozen timeline area
+    const scrollIntoVisibleTimeline = async (selector: string): Promise<{ x: number; y: number }> => {
+      const pt = await page.evaluate((sel) => {
+        const el = document.querySelector<HTMLElement>(sel);
+        const scroller = document.getElementById('gantt-export-target');
+        if (!el || !scroller) throw new Error(`Missing ${sel} or scroller`);
+        const frozenWidth = Array.from(scroller.querySelectorAll<HTMLElement>('thead th[data-frozen="true"]')).reduce(
+          (sum, th) => sum + th.getBoundingClientRect().width,
+          0,
+        );
+        const sRect = scroller.getBoundingClientRect();
+        const eRect = el.getBoundingClientRect();
+        const visLeft = sRect.left + frozenWidth + 20;
+        const visRight = sRect.right - 20;
+        const targetCenter = eRect.left + eRect.width / 2;
+        if (targetCenter < visLeft || targetCenter > visRight) {
+          const visibleWidth = Math.max(80, visRight - visLeft);
+          scroller.scrollLeft = Math.max(0, scroller.scrollLeft + (targetCenter - (visLeft + visibleWidth / 2)));
+        }
+        const nextRect = el.getBoundingClientRect();
+        const clampedX = Math.max(visLeft, Math.min(visRight, nextRect.left + nextRect.width / 2));
+        return { x: clampedX, y: nextRect.top + nextRect.height / 2 };
+      }, selector);
+      return pt;
+    };
+
+    // 3. Dragging an issue connect dot onto both a project bar and an initiative bar activates preview and rejects drop
+    const ops1Bar = page.locator('[data-task-bar="OPS-1"]');
+    const coreBar = page.locator(`[data-task-bar="${coreKey}"]`);
+    const initOpsBar = page.locator('[data-task-bar="init:init-ops"]');
+    const connectPreview = page.locator('[data-connect-preview]');
+
+    for (const [targetSel, targetBar] of [
+      [`[data-task-bar="${coreKey}"]`, coreBar],
+      ['[data-task-bar="init:init-ops"]', initOpsBar],
+    ] as const) {
+      await scrollIntoVisibleTimeline('[data-task-bar="OPS-1"]');
+      await ops1Bar.hover();
+      const dotBox = await page.locator('[data-task-id="OPS-1"] [data-connect-dot="blocks"]').boundingBox();
+      expect(dotBox).not.toBeNull();
+      if (!dotBox) return;
+
+      await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2);
+      await page.mouse.down();
+      const dropPt = await scrollIntoVisibleTimeline(targetSel);
+      await page.mouse.move(dropPt.x, dropPt.y, { steps: 5 });
+      await expect(connectPreview).toBeVisible();
+      await expect(targetBar).not.toHaveClass(/(?:^|\s)ring-accent(?:\s|$)|brightness-110|ring-urgent/);
+      await expect(targetBar).not.toHaveAttribute('data-connect-cycle', 'true');
+      await page.mouse.up();
+      await expect(connectPreview).toHaveCount(0);
+    }
+    expect(relationCreates).toEqual([]);
+    await expect(page.locator('svg path[data-arrow-kind="issue"][data-arrow-source="OPS-1"]')).toHaveCount(0);
+
+    // 4. Milestone-anchored project dependency arrows render onto milestone diamonds (healthy & violated)
+    const msOkSrc = `${opsKey}::ms:ms-ops-1`;
+    const msOkDst = `${coreKey}::ms:ms-core-1`;
+    const msBadDst = `${extraKey}::ms:ms-extra-1`;
+
+    const okArrow = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="${msOkSrc}"][data-arrow-target="${msOkDst}"]`,
+    );
+    const badArrow = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="${msOkSrc}"][data-arrow-target="${msBadDst}"]`,
+    );
+    await expect(okArrow).toHaveCount(1);
+    await expect(okArrow).toHaveAttribute('stroke-dasharray', '4 3');
+    await expect(okArrow).toHaveAttribute('data-read-only', 'true');
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${msOkSrc}->${msOkDst}"]`),
+    ).toHaveAttribute(
+      'aria-label',
+      'Project dependency: Ops MVP · Ops Beta (milestone) → Shared Core · Core GA (milestone) (read-only)',
+    );
+
+    await expect(badArrow).toHaveCount(1);
+    await expect(badArrow).toHaveAttribute('stroke', '#f97316');
+    await expect(badArrow).toHaveAttribute('stroke-dasharray', '8 4');
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${msOkSrc}->${msBadDst}"]`),
+    ).toHaveAttribute(
+      'aria-label',
+      'Project dependency: Ops MVP · Ops Beta (milestone) → Workstream 01 · Early Gate (milestone) (conflict) (read-only)',
+    );
+
+    // Selecting a milestone-anchored arrow highlights both project rows and Delete/Backspace is a read-only no-op
+    const okHit = page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${msOkSrc}->${msOkDst}"]`);
+    const clickPt = await okHit.evaluate((el) => {
+      const path = el as unknown as SVGPathElement;
+      const scroller = document.getElementById('gantt-export-target');
+      const frozenWidth = Array.from(
+        document.querySelectorAll<HTMLElement>('#gantt-export-target thead th[data-frozen="true"]'),
+      ).reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+      const mid = path.getPointAtLength(path.getTotalLength() / 2);
+      if (scroller) {
+        const visibleTimelineWidth = Math.max(100, scroller.clientWidth - frozenWidth);
+        scroller.scrollLeft = Math.max(0, mid.x - frozenWidth - visibleTimelineWidth / 2);
+      }
+      const matrix = path.getScreenCTM();
+      if (!matrix) throw new Error('Missing CTM');
+      return { x: mid.x * matrix.a + matrix.e, y: mid.y * matrix.d + matrix.f };
+    });
+    await page.mouse.click(clickPt.x, clickPt.y);
+    await expect(okArrow).toHaveAttribute('data-selected', 'true');
+    await expect(page.locator(`tr[data-row-key="${opsKey}"]`)).toHaveAttribute('data-highlighted', 'true');
+    await expect(page.locator(`tr[data-row-key="${coreKey}"]`)).toHaveAttribute('data-highlighted', 'true');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Backspace');
+    await expect(okArrow).toHaveCount(1);
+    expect(relationDeletes).toEqual([]);
+
+    // 5. Collapsing Operations Software rolls up multi-member conflict count AND milestone-anchored arrows onto init:init-ops
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="init:init-ops->${coreKey}"]`),
+    ).toHaveAttribute(
+      'aria-label',
+      'Project dependency: 2 project dependencies (1 conflict): Operations Software (end) → Shared Core (start) (read-only)',
+    );
+    await expect(
+      page.locator(
+        `svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops"][data-arrow-target="${msOkDst}"]`,
+      ),
+    ).toHaveCount(1);
+    const rolledBadMs = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops"][data-arrow-target="${msBadDst}"]`,
+    );
+    await expect(rolledBadMs).toHaveAttribute('stroke', '#f97316');
+    await expect(rolledBadMs).toHaveAttribute('stroke-dasharray', '8 4');
 
     expect(errors).toEqual([]);
   });
