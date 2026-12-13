@@ -9,6 +9,7 @@ import {
   loadDayWidthForScope,
   MAX_DAY_WIDTH,
   MIN_DAY_WIDTH,
+  normalizeWheelDelta,
   saveDayWidthForScope,
   wheelZoomFactor,
   ZOOM_STEP,
@@ -99,6 +100,16 @@ describe('wheelZoomFactor', () => {
     // 3 lines ≈ 48px, 1 page ≈ 400px
     expect(wheelZoomFactor(3, 1)).toBeCloseTo(wheelZoomFactor(48, 0), 6);
     expect(wheelZoomFactor(1, 2)).toBeCloseTo(wheelZoomFactor(400, 0), 6);
+  });
+});
+
+describe('normalizeWheelDelta', () => {
+  it('converts pixel, line, and page deltaMode values cleanly', () => {
+    expect(normalizeWheelDelta(0, 0)).toBe(0);
+    expect(normalizeWheelDelta(120, 0)).toBe(120);
+    expect(normalizeWheelDelta(3, 1)).toBe(48);
+    expect(normalizeWheelDelta(-1, 2)).toBe(-400);
+    expect(normalizeWheelDelta(Number.NaN, 0)).toBe(0);
   });
 });
 

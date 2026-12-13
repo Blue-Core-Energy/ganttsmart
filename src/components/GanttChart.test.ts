@@ -4516,4 +4516,122 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('pans horizontally on vertical mouse wheel over timeline header, Shift+wheel anywhere, and timeline body without vertical overflow while preserving vertical row scroll and Ctrl+wheel zoom (IT-297)', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onDayWidthChange = vi.fn();
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+              onDayWidthChange,
+            }),
+          ),
+        );
+      });
+
+      const scroller = host.querySelector<HTMLDivElement>('#gantt-export-target');
+      const timelineTh = host.querySelector<HTMLElement>('th[data-timeline-header="true"]');
+      const timelineBodyBg = host.querySelector<HTMLElement>('tbody [data-timeline-background]');
+      const taskTh = host.querySelector<HTMLElement>('th[data-column-key="task"]');
+      expect(scroller).not.toBeNull();
+      expect(timelineTh).not.toBeNull();
+      expect(timelineBodyBg).not.toBeNull();
+      expect(taskTh).not.toBeNull();
+      if (!scroller || !timelineTh || !timelineBodyBg || !taskTh) return;
+
+      let scrollHeightVal = 400;
+      Object.defineProperty(scroller, 'scrollWidth', { value: 1800, configurable: true });
+      Object.defineProperty(scroller, 'clientWidth', { value: 900, configurable: true });
+      Object.defineProperty(scroller, 'scrollHeight', { get: () => scrollHeightVal, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+      scroller.scrollLeft = 100;
+
+      const mkWheel = (init: WheelEventInit) => {
+        const ev = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+        if (init.shiftKey !== undefined) Object.defineProperty(ev, 'shiftKey', { value: init.shiftKey });
+        if (init.ctrlKey !== undefined) Object.defineProperty(ev, 'ctrlKey', { value: init.ctrlKey });
+        return ev;
+      };
+
+      // 1. Wheel over timeline header pans horizontally (pixel mode, line mode, page mode)
+      const headerWheelPx = mkWheel({ deltaY: 120, deltaMode: 0 });
+      timelineTh.dispatchEvent(headerWheelPx);
+      expect(headerWheelPx.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(220);
+
+      const headerWheelLine = mkWheel({ deltaY: -3, deltaMode: 1 });
+      timelineTh.dispatchEvent(headerWheelLine);
+      expect(headerWheelLine.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(172); // 220 - 48
+
+      const headerWheelPage = mkWheel({ deltaY: 1, deltaMode: 2 });
+      timelineTh.dispatchEvent(headerWheelPage);
+      expect(headerWheelPage.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(572); // 172 + 400
+
+      // 2. Wheel over timeline body pans horizontally when table has no vertical overflow
+      const bodyWheelNoOverflow = mkWheel({ deltaY: 80 });
+      timelineBodyBg.dispatchEvent(bodyWheelNoOverflow);
+      expect(bodyWheelNoOverflow.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(652);
+
+      // 3. When table overflows vertically, plain wheel over timeline body lets vertical scroll pass through,
+      //    while timeline header and Shift+wheel still pan horizontally
+      scrollHeightVal = 900;
+      const bodyWheelOverflow = mkWheel({ deltaY: 80 });
+      timelineBodyBg.dispatchEvent(bodyWheelOverflow);
+      expect(bodyWheelOverflow.defaultPrevented).toBe(false);
+      expect(scroller.scrollLeft).toBe(652);
+
+      const shiftWheel = mkWheel({ deltaY: 60, shiftKey: true });
+      taskTh.dispatchEvent(shiftWheel);
+      expect(shiftWheel.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(712);
+
+      const headerWheelOverflow = mkWheel({ deltaY: 50 });
+      timelineTh.dispatchEvent(headerWheelOverflow);
+      expect(headerWheelOverflow.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(762);
+
+      // 4. Plain wheel over schedule table cells does not hijack vertical scroll
+      const tableWheel = mkWheel({ deltaY: 100 });
+      taskTh.dispatchEvent(tableWheel);
+      expect(tableWheel.defaultPrevented).toBe(false);
+      expect(scroller.scrollLeft).toBe(762);
+
+      // 5. Native horizontal deltaX wheel passes through untouched
+      const trackpadHorizontal = mkWheel({ deltaX: 90, deltaY: 10 });
+      timelineTh.dispatchEvent(trackpadHorizontal);
+      expect(trackpadHorizontal.defaultPrevented).toBe(false);
+      expect(scroller.scrollLeft).toBe(762);
+
+      // 6. Ctrl+wheel still triggers zoom instead of horizontal pan
+      const ctrlWheel = mkWheel({ deltaY: -120, ctrlKey: true });
+      timelineTh.dispatchEvent(ctrlWheel);
+      expect(ctrlWheel.defaultPrevented).toBe(true);
+      expect(scroller.scrollLeft).toBe(762);
+      expect(onDayWidthChange).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
 });

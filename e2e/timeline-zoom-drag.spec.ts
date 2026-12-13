@@ -389,6 +389,30 @@ test.describe('GanttSmart GCP app', () => {
     });
     expect(rightEdgeState.tableRight).toBeGreaterThanOrEqual(rightEdgeState.containerRight - 2);
 
+    // 5. IT-297: Vertical wheel over timeline header (and Shift+wheel) pans horizontally; plain wheel over table does not
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('+');
+    }
+    await scroller.evaluate((el) => {
+      el.scrollLeft = 200;
+    });
+    const headerBox = await timelineHeader.boundingBox();
+    expect(headerBox).not.toBeNull();
+    if (!headerBox) return;
+    await page.mouse.move(1000, headerBox.y + headerBox.height / 2);
+    await page.mouse.wheel(0, 180);
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(300);
+
+    const beforeTableWheel = await scroller.evaluate((el) => el.scrollLeft);
+    await page.mouse.move(taskBox.x + 40, taskBox.y + taskBox.height / 2);
+    await page.mouse.wheel(0, 140);
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(beforeTableWheel);
+
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Shift');
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeLessThan(beforeTableWheel);
+
     expect(errors).toEqual([]);
   });
 
