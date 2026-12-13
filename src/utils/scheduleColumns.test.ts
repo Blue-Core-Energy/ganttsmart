@@ -105,23 +105,28 @@ describe('column definitions', () => {
 });
 
 describe('normalizeVisibleColumns', () => {
-  it('keeps the canonical order regardless of the order chosen', () => {
-    expect(normalizeVisibleColumns(['id', 'due', 'task', 'assignee'])).toEqual(['id', 'task', 'assignee', 'due']);
+  it('preserves caller-supplied custom column order and deduplicates repeated keys (IT-290)', () => {
+    expect(normalizeVisibleColumns(['id', 'due', 'task', 'assignee', 'due'])).toEqual([
+      'id',
+      'due',
+      'task',
+      'assignee',
+    ]);
   });
 
-  it('places duration, blockedBy, and blocks in canonical order', () => {
+  it('preserves custom order across duration, blockedBy, blocks, and progress', () => {
     expect(normalizeVisibleColumns(['blocks', 'duration', 'task', 'blockedBy', 'due', 'progress'])).toEqual([
-      'task',
-      'due',
-      'duration',
-      'progress',
-      'blockedBy',
       'blocks',
+      'duration',
+      'task',
+      'blockedBy',
+      'due',
+      'progress',
     ]);
   });
 
   it('always keeps the task column', () => {
-    expect(normalizeVisibleColumns(['due', 'id'])).toContain('task');
+    expect(normalizeVisibleColumns(['due', 'id'])).toEqual(['task', 'due', 'id']);
   });
 
   it('drops unknown and legacy project keys', () => {
@@ -222,9 +227,9 @@ describe('persistence', () => {
       expect(localStorage.getItem('gantt_columns')).toBe('["id","task","assignee","status","due"]');
     });
 
-    it('adds ID to older selections that already had it last, without duplicating it', () => {
+    it('preserves older selections that already had ID last without duplicating or reordering it', () => {
       localStorage.setItem('gantt_columns', JSON.stringify(['task', 'due', 'id']));
-      expect(loadVisibleColumns()).toEqual(['id', 'task', 'due']);
+      expect(loadVisibleColumns()).toEqual(['task', 'due', 'id']);
     });
 
     it('keeps ID hidden across reloads once the user has hidden it', () => {

@@ -1,8 +1,16 @@
-import { useCallback, useId, useRef } from 'react';
+import { lazy, Suspense, useId, useRef, type RefObject } from 'react';
 import { Columns3 } from 'lucide-react';
-import AnchoredPopover from '@/components/AnchoredPopover';
 import InfoTooltip from '@/components/InfoTooltip';
-import { COLUMN_DEFS, DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
+import type { ColumnKey } from '@/utils/scheduleColumns';
+
+const LazyColumnPickerPopover = lazy(() => import('./ColumnPickerPopover'));
+
+interface TriggerProps {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  menuId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
 
 interface Props {
   open: boolean;
@@ -11,33 +19,11 @@ interface Props {
   onChange: (next: ColumnKey[]) => void;
 }
 
-/**
- * Chooses which schedule columns are shown. Opened by right-clicking any column
- * header, or from the button this renders in the first header cell — right-click
- * alone would be out of reach for keyboard users.
- */
-export default function ColumnPicker({ open, onOpenChange, visible, onChange }: Props) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-
-  const close = useCallback(
-    (opts?: { returnFocus?: boolean }) => {
-      onOpenChange(false);
-      if (opts?.returnFocus) triggerRef.current?.focus();
-    },
-    [onOpenChange],
-  );
-
-  const toggle = (key: ColumnKey) => {
-    onChange(visible.includes(key) ? visible.filter((k) => k !== key) : [...visible, key]);
-  };
-
-  const optionalVisibleCount = COLUMN_DEFS.filter((d) => !d.required && visible.includes(d.key)).length;
-
+export function ColumnPickerTrigger({ triggerRef, menuId, open, onOpenChange }: TriggerProps) {
   return (
     <span className="inline-flex shrink-0">
       <InfoTooltip
-        content="Show or hide optional schedule columns. You can also right-click any column header."
+        content="Show, hide, or reorder schedule columns. You can also right-click any column header."
         disabled={open}
         align="start"
       >
@@ -64,71 +50,33 @@ export default function ColumnPicker({ open, onOpenChange, visible, onChange }: 
           </button>
         )}
       </InfoTooltip>
-
-      {open && (
-        <AnchoredPopover
-          anchorRef={triggerRef}
-          open={open}
-          onClose={(returnFocus) => {
-            close(returnFocus !== undefined ? { returnFocus } : undefined);
-          }}
-          gap={6}
-          closeOnScroll={false}
-          onPlaced={(el) => {
-            const first = el.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
-            first?.focus();
-          }}
-          id={menuId}
-          role="group"
-          aria-label="Columns"
-          className="z-50 w-[196px] bg-bg-card border border-border-secondary rounded-lg shadow-xl py-1 normal-case tracking-normal print:hidden"
-        >
-          {COLUMN_DEFS.map((def) => {
-            const checked = visible.includes(def.key);
-            // The task column alone is unreadable, so the last optional column holds
-            // rather than silently snapping the whole set back to the defaults
-            const isLastOptional = checked && !def.required && optionalVisibleCount === 1;
-            const locked = def.required || isLastOptional;
-            return (
-              <label
-                key={def.key}
-                className={`flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium text-text-primary ${
-                  locked ? 'opacity-50' : 'cursor-pointer hover:bg-bg-hover'
-                }`}
-                title={
-                  def.required
-                    ? 'The issue column is always shown'
-                    : isLastOptional
-                      ? 'Keep at least one column besides Issue'
-                      : undefined
-                }
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={locked}
-                  onChange={() => {
-                    toggle(def.key);
-                  }}
-                  className="w-3.5 h-3.5 accent-accent cursor-pointer disabled:cursor-default"
-                />
-                <span className="truncate">{def.pickerLabel ?? def.label}</span>
-              </label>
-            );
-          })}
-          <div className="border-t border-border-primary mt-1 pt-1 px-3 pb-1">
-            <button
-              type="button"
-              onClick={() => {
-                onChange([...DEFAULT_VISIBLE_COLUMNS]);
-              }}
-              className="inline-flex items-center h-6 text-[11px] text-text-muted hover:text-text-primary cursor-pointer underline underline-offset-2 decoration-dotted"
-            >
-              Reset to defaults
-            </button>
-          </div>
-        </AnchoredPopover>
-      )}
     </span>
+  );
+}
+
+/**
+ * Chooses and reorders which schedule columns are shown. Opened by right-clicking any column
+ * header, or from the button this renders in the first header cell — right-click
+ * alone would be out of reach for keyboard users.
+ */
+export default function ColumnPicker({ open, onOpenChange, visible, onChange }: Props) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  return (
+    <>
+      <ColumnPickerTrigger triggerRef={triggerRef} menuId={menuId} open={open} onOpenChange={onOpenChange} />
+      {open && (
+        <Suspense fallback={null}>
+          <LazyColumnPickerPopover
+            anchorRef={triggerRef}
+            menuId={menuId}
+            open={open}
+            onOpenChange={onOpenChange}
+            visible={visible}
+            onChange={onChange}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }
