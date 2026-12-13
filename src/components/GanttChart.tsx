@@ -42,6 +42,7 @@ import {
   resolveDependencyEdges,
   resolveMilestoneDependencyEdges,
   resolveProjectDependencyEdges,
+  stripMilestoneAnchorSuffix,
   type DependencyEdgeKind,
 } from '@/utils/dependencyArrows';
 import { computeLayoutDensity, DEFAULT_ROW_DENSITY, type RowDensity } from '@/utils/ganttLayout';
@@ -1003,6 +1004,7 @@ export default function GanttChart({
           targetDate: r.isDuePlaceholder || r.isUnscheduled || !r.due ? null : r.due,
           statusType: r.statusType,
           completedAt: r.completedAt,
+          ...(r.milestones ? { milestones: r.milestones } : {}),
         });
       }
     }
@@ -1613,8 +1615,10 @@ export default function GanttChart({
       compact({
         projectRelations,
         bars: chartLayout.bars,
+        milestoneAnchors: chartLayout.milestoneAnchors,
         projectHiddenInto,
         rowLabels: nonIssueRowLabels,
+        projectsById: effectiveProjectsById,
         violatedRelationIds: violatedProjectRelationIds,
       }),
     );
@@ -1622,8 +1626,10 @@ export default function GanttChart({
     isProjectScope,
     projectRelations,
     chartLayout.bars,
+    chartLayout.milestoneAnchors,
     projectHiddenInto,
     nonIssueRowLabels,
+    effectiveProjectsById,
     violatedProjectRelationIds,
   ]);
 
@@ -1702,7 +1708,10 @@ export default function GanttChart({
 
   const highlightedTaskIds = useMemo(() => {
     if (!activeSelectedArrow) return undefined;
-    return new Set([activeSelectedArrow.sourceId, activeSelectedArrow.targetId]);
+    return new Set([
+      stripMilestoneAnchorSuffix(activeSelectedArrow.sourceId),
+      stripMilestoneAnchorSuffix(activeSelectedArrow.targetId),
+    ]);
   }, [activeSelectedArrow]);
 
   const lastFrozenOffset =
@@ -3018,6 +3027,7 @@ export default function GanttChart({
           containerRef={innerRef}
           depViolations={depViolations}
           bars={chartLayout.bars}
+          milestoneAnchors={chartLayout.milestoneAnchors}
           obstacles={chartLayout.obstacles}
           timelineLeft={geometry.fixedColsWidth}
           contentWidth={geometry.contentWidth}

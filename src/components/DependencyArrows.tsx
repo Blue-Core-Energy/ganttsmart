@@ -7,6 +7,7 @@ import {
   formatArrowTooltip,
   resolveBarPair,
   routeDependencyArrows,
+  stripMilestoneAnchorSuffix,
   type ArrowEntrySide,
   type ArrowExitSide,
   type BarRect,
@@ -42,6 +43,8 @@ interface Props {
   depViolations?: Map<string, string[]>;
   /** Model-driven bar coordinates */
   bars: readonly BarRect[];
+  /** Inline project milestone diamond anchors for milestone-anchored project dependencies */
+  milestoneAnchors?: readonly BarRect[];
   /** Per-row obstacle rects (bars, narrow-bar labels, milestone pills) */
   obstacles?: readonly ObstacleRect[];
   /** Left X edge of the timeline area (`fixedColsWidth`); used for `minX` clamping and SVG `clipPath` */
@@ -345,6 +348,7 @@ export default memo(function DependencyArrows({
   containerRef,
   depViolations,
   bars,
+  milestoneAnchors,
   obstacles,
   timelineLeft,
   contentWidth,
@@ -447,9 +451,22 @@ export default memo(function DependencyArrows({
           )
         : bars;
 
-    const rawArrows = buildRawArrows(edges, effectiveBars, depViolations);
+    const allBars =
+      milestoneAnchors && milestoneAnchors.length > 0 ? [...effectiveBars, ...milestoneAnchors] : effectiveBars;
+    const rawArrows = buildRawArrows(edges, allBars, depViolations);
     return routeDependencyArrows(rawArrows, compact({ minX, obstacles, rowHeight, barHeight }));
-  }, [bars, edges, activeBarDrag, effectiveTimelineLeft, depViolations, minX, obstacles, rowHeight, barHeight]);
+  }, [
+    bars,
+    milestoneAnchors,
+    edges,
+    activeBarDrag,
+    effectiveTimelineLeft,
+    depViolations,
+    minX,
+    obstacles,
+    rowHeight,
+    barHeight,
+  ]);
 
   useLayoutEffect(() => {
     if (contentWidth !== undefined && contentHeight !== undefined) {
@@ -500,14 +517,14 @@ export default memo(function DependencyArrows({
 
   const matchesHoveredBar = useCallback(
     (a: Arrow): boolean => {
+      const srcBase = stripMilestoneAnchorSuffix(a.sourceId);
+      const dstBase = stripMilestoneAnchorSuffix(a.targetId);
       if (hoveredTaskId !== undefined) {
-        return hoveredTaskId !== null && (a.sourceId === hoveredTaskId || a.targetId === hoveredTaskId);
+        return hoveredTaskId !== null && (srcBase === hoveredTaskId || dstBase === hoveredTaskId);
       }
       if (!domHoveredTask) return false;
       const { id, rowKey } = domHoveredTask;
-      return (
-        a.sourceId === id || a.targetId === id || (rowKey !== null && (a.sourceId === rowKey || a.targetId === rowKey))
-      );
+      return srcBase === id || dstBase === id || (rowKey !== null && (srcBase === rowKey || dstBase === rowKey));
     },
     [hoveredTaskId, domHoveredTask],
   );
