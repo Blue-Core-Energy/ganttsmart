@@ -705,6 +705,7 @@ export default function GanttChart({
 
         const target = e.target instanceof Element ? e.target : null;
         const overHeader = Boolean(target?.closest('[data-timeline-header]'));
+        if (!e.shiftKey && !overHeader && target?.closest('[data-column-key]')) return;
         let shouldPanHorizontally = e.shiftKey || overHeader;
 
         if (!shouldPanHorizontally && el.scrollHeight <= el.clientHeight + 1) {
@@ -712,10 +713,13 @@ export default function GanttChart({
           const timelineLeftEdge = timelineTh
             ? timelineTh.getBoundingClientRect().left
             : el.getBoundingClientRect().left + (geometryRef.current?.fixedColsWidth ?? 0) - el.scrollLeft;
+          const frozenEdge = el.querySelector<HTMLElement>('th[data-frozen-edge="true"]');
+          const frozenRight = frozenEdge ? frozenEdge.getBoundingClientRect().right : -Infinity;
+          const visualTimelineLeft = Math.max(timelineLeftEdge, frozenRight);
           const overTimelineCell = Boolean(
             target?.closest('[data-timeline-background], [data-task-bar], [data-milestone-diamond]'),
           );
-          shouldPanHorizontally = overTimelineCell || e.clientX >= timelineLeftEdge;
+          shouldPanHorizontally = overTimelineCell || e.clientX >= visualTimelineLeft;
         }
 
         if (!shouldPanHorizontally) return;

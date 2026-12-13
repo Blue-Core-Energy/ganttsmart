@@ -4583,7 +4583,20 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       expect(headerWheelPage.defaultPrevented).toBe(true);
       expect(scroller.scrollLeft).toBe(572); // 172 + 400
 
-      // 2. Wheel over timeline body pans horizontally when table has no vertical overflow
+      // 2. Wheel over timeline body pans horizontally when table has no vertical overflow,
+      //    while plain wheel over schedule columns (even when scrolled past fixedColsWidth) does not
+      const taskTd = host.querySelector<HTMLElement>('td[data-column-key="task"]');
+      expect(taskTd).not.toBeNull();
+      const tableWheelNoOverflow = mkWheel({ deltaY: 100 });
+      taskTh.dispatchEvent(tableWheelNoOverflow);
+      expect(tableWheelNoOverflow.defaultPrevented).toBe(false);
+      expect(scroller.scrollLeft).toBe(572);
+
+      const tdWheelNoOverflow = mkWheel({ deltaY: 100 });
+      taskTd?.dispatchEvent(tdWheelNoOverflow);
+      expect(tdWheelNoOverflow.defaultPrevented).toBe(false);
+      expect(scroller.scrollLeft).toBe(572);
+
       const bodyWheelNoOverflow = mkWheel({ deltaY: 80 });
       timelineBodyBg.dispatchEvent(bodyWheelNoOverflow);
       expect(bodyWheelNoOverflow.defaultPrevented).toBe(true);

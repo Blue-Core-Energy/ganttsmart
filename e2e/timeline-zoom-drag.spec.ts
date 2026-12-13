@@ -389,19 +389,20 @@ test.describe('GanttSmart GCP app', () => {
     });
     expect(rightEdgeState.tableRight).toBeGreaterThanOrEqual(rightEdgeState.containerRight - 2);
 
-    // 5. IT-297: Vertical wheel over timeline header (and Shift+wheel) pans horizontally; plain wheel over table does not
-    for (let i = 0; i < 6; i++) {
+    // 5. IT-297: Vertical wheel over timeline header (and Shift+wheel) pans horizontally; plain wheel over frozen table does not (even past fixedColsWidth)
+    for (let i = 0; i < 12; i++) {
       await page.keyboard.press('+');
     }
     await scroller.evaluate((el) => {
-      el.scrollLeft = 200;
+      el.scrollLeft = 750;
     });
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(750);
     const headerBox = await timelineHeader.boundingBox();
     expect(headerBox).not.toBeNull();
     if (!headerBox) return;
     await page.mouse.move(1000, headerBox.y + headerBox.height / 2);
     await page.mouse.wheel(0, 180);
-    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(300);
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(850);
 
     const beforeTableWheel = await scroller.evaluate((el) => el.scrollLeft);
     await page.mouse.move(taskBox.x + 40, taskBox.y + taskBox.height / 2);
