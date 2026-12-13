@@ -1114,10 +1114,10 @@ test.describe('GanttSmart GCP app', () => {
     expect(box203).not.toBeNull();
     if (!box201 || !box202 || !box203) return;
 
-    // ENG-201 spans 7 days (-12d..-6d -> 196px)
-    expect(Math.round(box201.width)).toBe(196);
-    // ENG-202 spans 2 days (-6d..-5d -> 56px) and ends 1 day (28px) after ENG-201
-    expect(Math.round(box202.width)).toBe(56);
+    // ENG-201 spans 7 days (-12d..-6d -> 196px minus 6px visual inset = 190px)
+    expect(Math.round(box201.width)).toBe(190);
+    // ENG-202 spans 2 days (-6d..-5d -> 56px minus 6px visual inset = 50px) and ends 1 day (28px) after ENG-201
+    expect(Math.round(box202.width)).toBe(50);
     expect(Math.round(box202.x + box202.width - (box201.x + box201.width))).toBe(28);
     // ENG-203 (-2d..+3d) ends 8 days (224px) after ENG-202 (-5d)
     expect(Math.round(box203.x + box203.width - (box202.x + box202.width))).toBe(224);

@@ -1313,4 +1313,142 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('renders a 6px gap between consecutive back-to-back bars at day scale and avoids backwards arrow loops across day/week/month zoom (IT-300)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await bootApp(page);
+    await mockLinearGraphql(page, {
+      scheduleMock: defaultScheduleMock,
+      handlers: {
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'Demo Project' }] } }),
+        projectExternalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'Demo Project',
+            startDate: isoOffsetDays(-10),
+            targetDate: isoOffsetDays(30),
+            issues: [
+              gqlIssue({
+                id: 'uuid-seq-1',
+                identifier: 'SEQ-1',
+                title: 'Phase 1 design',
+                description: `${startTagOffsetDays(0)}\nPhase 1`,
+                dueDate: isoOffsetDays(3), // ends Day +3
+              }),
+              gqlIssue({
+                id: 'uuid-seq-2',
+                identifier: 'SEQ-2',
+                title: 'Phase 2 build',
+                description: `${startTagOffsetDays(4)}\nPhase 2`,
+                dueDate: isoOffsetDays(7), // starts Day +4 (consecutive back-to-back!)
+              }),
+              gqlIssue({
+                id: 'uuid-seq-3',
+                identifier: 'SEQ-3',
+                title: 'Violated overlap',
+                description: `${startTagOffsetDays(2)}\nOverlap`,
+                dueDate: isoOffsetDays(6), // starts Day +2 <= SEQ-1 due Day +3 (violated!)
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-seq-1',
+                identifier: 'SEQ-1',
+                relations: {
+                  nodes: [
+                    { type: 'blocks', relatedIssue: { identifier: 'SEQ-2' } },
+                    { type: 'blocks', relatedIssue: { identifier: 'SEQ-3' } },
+                  ],
+                },
+                children: { nodes: [] },
+              },
+            ],
+          },
+        }),
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'Todo', type: 'unstarted', position: 0 }] },
+        }),
+      },
+    });
+
+    await page.goto('/app');
+    const bar1 = page.locator('[data-task-bar="SEQ-1"]');
+    const bar2 = page.locator('[data-task-bar="SEQ-2"]');
+    const bar3 = page.locator('[data-task-bar="SEQ-3"]');
+    await expect(bar1).toBeVisible();
+    await expect(bar2).toBeVisible();
+
+    const [b1, b2, chartBox] = await Promise.all([
+      bar1.boundingBox(),
+      bar2.boundingBox(),
+      page.getByTestId('gantt-chart-body').boundingBox(),
+    ]);
+    expect(b1).not.toBeNull();
+    expect(b2).not.toBeNull();
+    expect(chartBox).not.toBeNull();
+    if (!b1 || !b2 || !chartBox) return;
+
+    // 6px visual gap between consecutive back-to-back bars at day scale
+    expect(b2.x - (b1.x + b1.width)).toBeCloseTo(6, 0);
+
+    // Non-violated consecutive arrow SEQ-1 -> SEQ-2 must never loop left behind SEQ-2's left edge
+    const assertNonBackwards = async () => {
+      const [box1, box2, cBox] = await Promise.all([
+        bar1.boundingBox(),
+        bar2.boundingBox(),
+        page.getByTestId('gantt-chart-body').boundingBox(),
+      ]);
+      if (!box1 || !box2 || !cBox) return;
+      const d =
+        (await page.locator('svg path[data-arrow-source="SEQ-1"][data-arrow-target="SEQ-2"]').getAttribute('d')) ?? '';
+      const xs: number[] = [];
+      for (const cmd of d.trim().split(/\s+(?=[MHVLQ])/)) {
+        const op = cmd[0];
+        const nums =
+          cmd
+            .slice(1)
+            .match(/-?[\d.]+/g)
+            ?.map(Number) ?? [];
+        if (op === 'M' || op === 'L' || op === 'H') {
+          if (nums[0] !== undefined) xs.push(nums[0]);
+        } else if (op === 'Q') {
+          if (nums[0] !== undefined) xs.push(nums[0]);
+          if (nums[2] !== undefined) xs.push(nums[2]);
+        }
+      }
+      expect(xs.length).toBeGreaterThan(0);
+      const seq1RightSvg = box1.x + box1.width - cBox.x;
+      const seq2LeftSvg = box2.x - cBox.x;
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(Math.min(seq1RightSvg, seq2LeftSvg) - 1);
+    };
+
+    await assertNonBackwards();
+
+    // Zoom out to week scale -> consecutive arrow stays forward/clear of SEQ-2 left edge
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('-');
+    }
+    await expect(page.locator('[data-today-line]').first()).toBeVisible();
+    await assertNonBackwards();
+
+    // Zoom out further to month scale -> stays clear of SEQ-2 left edge
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('-');
+    }
+    await expect(bar2).toBeVisible();
+    await assertNonBackwards();
+
+    // Genuinely violated dependency SEQ-1 -> SEQ-3 keeps orange dashed conflict treatment
+    await expect(bar3).toBeVisible();
+    const violatedArrow = page.locator('svg path[data-arrow-source="SEQ-1"][data-arrow-target="SEQ-3"]');
+    await expect(violatedArrow).toHaveAttribute('stroke', '#f97316');
+    await expect(violatedArrow).toHaveAttribute('stroke-dasharray', '8 4');
+
+    expect(errors).toEqual([]);
+  });
 });

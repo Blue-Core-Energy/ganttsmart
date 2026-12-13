@@ -139,42 +139,46 @@
     }
   },
   "currentBaseline": {
-    "commit": "andrew/it-229-surface-project-dependencies-in-table-cells",
+    "commit": "andrew/it-300-add-visual-spacing-between-consecutive-bars-so",
     "eagerChunks": ["index.css", "index.js", "react.js", "rolldown-runtime.js", "router.js", "theme-init.js"],
     "initialLoadRaw": 307969,
-    "initialLoadGzip": 88825,
+    "initialLoadGzip": 88824,
     "chunks": {
       "App.js": {
         "raw": 14566,
-        "gzip": 5068
+        "gzip": 5066
       },
       "ColumnContextMenu.js": {
         "raw": 3045,
-        "gzip": 1093
+        "gzip": 1091
       },
       "ColumnPickerPopover.js": {
         "raw": 5836,
         "gzip": 2293
       },
+      "DependencyCellPopover.js": {
+        "raw": 8119,
+        "gzip": 3099
+      },
       "DetailPanel.js": {
         "raw": 16014,
-        "gzip": 4076
+        "gzip": 4074
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3657
+        "gzip": 3654
       },
       "GanttView.js": {
-        "raw": 366006,
-        "gzip": 102027
+        "raw": 359187,
+        "gzip": 100623
       },
       "MilestonePanel.js": {
         "raw": 5788,
-        "gzip": 2257
+        "gzip": 2255
       },
       "SortBuilderPopover.js": {
-        "raw": 4319,
-        "gzip": 1636
+        "raw": 4327,
+        "gzip": 1634
       },
       "autosizeColumns.js": {
         "raw": 2964,

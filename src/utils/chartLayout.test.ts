@@ -107,13 +107,13 @@ describe('buildChartLayout', () => {
       expect(headerSlot.milestones.map((m) => m.id)).toEqual(['ms-in']);
     }
 
-    // Bars match row centers and fixedColsWidth origin
+    // Bars match row centers and fixedColsWidth origin (with 3px visual edge inset)
     expect(layout.bars).toEqual([
       {
         rowKey: 'ENG-1',
         id: 'ENG-1',
-        left: fixedColsWidth + 2 * dayWidth,
-        right: fixedColsWidth + 8 * dayWidth,
+        left: fixedColsWidth + 2 * dayWidth + 3,
+        right: fixedColsWidth + 8 * dayWidth - 3,
         top: row0Top + (ROW_HEIGHT - BAR_HEIGHT) / 2,
         bottom: row0Top + (ROW_HEIGHT + BAR_HEIGHT) / 2,
         centerY: row0Top + ROW_HEIGHT / 2,
@@ -122,8 +122,8 @@ describe('buildChartLayout', () => {
       {
         rowKey: 'ENG-2',
         id: 'ENG-2',
-        left: fixedColsWidth + 9 * dayWidth,
-        right: fixedColsWidth + 9 * dayWidth + MIN_BAR_VISUAL_WIDTH,
+        left: fixedColsWidth + 9 * dayWidth + 3,
+        right: fixedColsWidth + 9 * dayWidth + 3 + MIN_BAR_VISUAL_WIDTH,
         top: row1Top + (ROW_HEIGHT - BAR_HEIGHT) / 2,
         bottom: row1Top + (ROW_HEIGHT + BAR_HEIGHT) / 2,
         centerY: row1Top + ROW_HEIGHT / 2,
@@ -134,8 +134,8 @@ describe('buildChartLayout', () => {
     // Narrow bar label obstacle uses 'Ongoing' for isDuePlaceholder (regression check vs old drift bug)
     const labelObs = layout.obstacles.find((o) => o.kind === 'label');
     expect(labelObs).toEqual({
-      left: fixedColsWidth + 9 * dayWidth + MIN_BAR_VISUAL_WIDTH + 6,
-      right: fixedColsWidth + 9 * dayWidth + MIN_BAR_VISUAL_WIDTH + 6 + estimateNarrowBarLabelWidth('Ongoing'),
+      left: fixedColsWidth + 9 * dayWidth + 3 + MIN_BAR_VISUAL_WIDTH + 6,
+      right: fixedColsWidth + 9 * dayWidth + 3 + MIN_BAR_VISUAL_WIDTH + 6 + estimateNarrowBarLabelWidth('Ongoing'),
       top: row1Top + ROW_HEIGHT / 2 - 9,
       bottom: row1Top + ROW_HEIGHT / 2 + 9,
       ownerId: 'ENG-2',

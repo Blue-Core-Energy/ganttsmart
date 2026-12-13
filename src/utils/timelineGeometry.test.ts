@@ -5,6 +5,8 @@ import { computeLayoutDensity, DEFAULT_ROW_DENSITY, ROW_HEIGHT } from './ganttLa
 import {
   anchorDayOffset,
   anchoredScrollLeft,
+  BAR_EDGE_INSET_PX,
+  barEdgeInset,
   createTimelineGeometry,
   dayOffsetToMs,
   MILESTONE_LABEL_HEIGHT,
@@ -105,18 +107,20 @@ describe('TimelineGeometry', () => {
       today,
     });
 
-    it('computes inclusive [startDate, dueDate] bars and floors widths at dayWidth', () => {
+    it('computes inclusive [startDate, dueDate] bars with 3px edge inset (6px consecutive gap) and floors widths cleanly', () => {
+      const inset = barEdgeInset(dayWidth);
+      expect(inset).toBe(BAR_EDGE_INSET_PX);
       const withStart = geom.barRect({
         startDate: '2026-10-05',
         dueDate: '2026-10-13',
         isDone: false,
       });
       expect(withStart).toEqual({
-        left: 4 * dayWidth,
-        width: 9 * dayWidth,
-        right: 13 * dayWidth,
-        visualWidth: 9 * dayWidth,
-        visualRight: 13 * dayWidth,
+        left: 4 * dayWidth + inset,
+        width: 9 * dayWidth - 2 * inset,
+        right: 13 * dayWidth - inset,
+        visualWidth: 9 * dayWidth - 2 * inset,
+        visualRight: 13 * dayWidth - inset,
       });
 
       const singleDay = geom.barRect({
@@ -124,52 +128,87 @@ describe('TimelineGeometry', () => {
         dueDate: '2026-10-05',
         isDone: false,
       });
-      expect(singleDay.width).toBe(dayWidth);
-      expect(singleDay.visualWidth).toBe(dayWidth);
+      expect(singleDay.width).toBe(dayWidth - 2 * inset);
+      expect(singleDay.visualWidth).toBe(dayWidth - 2 * inset);
 
       const inverted = geom.barRect({
         startDate: '2026-10-10',
         dueDate: '2026-10-05',
         isDone: false,
       });
-      expect(inverted.width).toBe(dayWidth);
+      expect(inverted.width).toBe(dayWidth - 2 * inset);
+    });
+
+    it('maintains a constant 6px visual gap between consecutive back-to-back bars at larger zoom scales (IT-300)', () => {
+      for (const dw of [14, 28, 48, 60]) {
+        const g = createTimelineGeometry({
+          chartStart,
+          totalDays: 60,
+          dayWidth: dw,
+          timeScale: 'day',
+          fixedColsWidth: 400,
+          today,
+        });
+        const barA = g.barRect({ startDate: '2026-10-02', dueDate: '2026-10-05', isDone: false });
+        const barB = g.barRect({ startDate: '2026-10-06', dueDate: '2026-10-09', isDone: false });
+        expect(barB.left - barA.visualRight).toBe(6);
+        expect(barB.left - barA.right).toBe(6);
+      }
+
+      // Narrower coarse zoom scales down inset proportionally without inverting 1-day bars
+      const weekGeom = createTimelineGeometry({
+        chartStart,
+        totalDays: 140,
+        dayWidth: 8,
+        timeScale: 'week',
+        fixedColsWidth: 400,
+        today,
+      });
+      const wA = weekGeom.barRect({ startDate: '2026-10-02', dueDate: '2026-10-05', isDone: false });
+      const wB = weekGeom.barRect({ startDate: '2026-10-06', dueDate: '2026-10-09', isDone: false });
+      expect(wB.left - wA.right).toBe(4);
+      const w1d = weekGeom.barRect({ startDate: '2026-10-02', dueDate: '2026-10-02', isDone: false });
+      expect(w1d.width).toBe(4);
+      expect(w1d.visualWidth).toBe(MIN_BAR_VISUAL_WIDTH);
     });
 
     it('ends overdue bars verbatim on dueDate instead of extending to today', () => {
+      const inset = barEdgeInset(dayWidth);
       const withoutStart = geom.barRect({
         startDate: null,
         dueDate: '2026-10-13',
         isDone: false,
       });
-      expect(withoutStart.left).toBe(11 * dayWidth);
-      expect(withoutStart.width).toBe(2 * dayWidth);
+      expect(withoutStart.left).toBe(11 * dayWidth + inset);
+      expect(withoutStart.width).toBe(2 * dayWidth - 2 * inset);
 
       const futureWithoutStart = geom.barRect({
         startDate: null,
         dueDate: '2026-11-16',
         isDone: false,
       });
-      expect(futureWithoutStart.left).toBe(43 * dayWidth);
-      expect(futureWithoutStart.width).toBe(4 * dayWidth);
+      expect(futureWithoutStart.left).toBe(43 * dayWidth + inset);
+      expect(futureWithoutStart.width).toBe(4 * dayWidth - 2 * inset);
     });
 
     it('clamps negative left to 0 and enforces MIN_BAR_VISUAL_WIDTH for narrow bars', () => {
+      const inset = barEdgeInset(dayWidth);
       const onChartStart = geom.barRect({
         startDate: null,
         dueDate: '2026-10-01',
         isDone: false,
       });
       expect(onChartStart.left).toBe(0);
-      expect(onChartStart.width).toBe(dayWidth);
+      expect(onChartStart.width).toBe(dayWidth - inset);
 
       const beforeChartStart = geom.barRect({
         startDate: '2026-09-25',
         dueDate: '2026-10-03',
         isDone: false,
       });
-      // Sep 25..Oct 3 = 9 days, Sep 25 is -6 days -> 9 - 6 = 3 days remaining at left = 0
+      // Sep 25..Oct 3 = 9 days, Sep 25 is -6 days -> 9 - 6 = 3 days remaining at left = 0 (right edge inset 3px)
       expect(beforeChartStart.left).toBe(0);
-      expect(beforeChartStart.width).toBe(3 * dayWidth);
+      expect(beforeChartStart.width).toBe(3 * dayWidth - inset);
 
       const narrowGeom = createTimelineGeometry({
         chartStart,
@@ -184,7 +223,7 @@ describe('TimelineGeometry', () => {
         dueDate: '2026-10-07',
         isDone: false,
       });
-      expect(narrow.width).toBe(6);
+      expect(narrow.width).toBe(6 - 2 * barEdgeInset(2));
       expect(narrow.visualWidth).toBe(MIN_BAR_VISUAL_WIDTH);
       expect(narrow.visualRight).toBe(narrow.left + MIN_BAR_VISUAL_WIDTH);
     });

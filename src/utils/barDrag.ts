@@ -9,7 +9,7 @@ import {
   type WorkCalendar,
 } from './date';
 import { isTaskDone } from './tasks';
-import { MIN_BAR_VISUAL_WIDTH, type TimelineGeometry } from './timelineGeometry';
+import { barEdgeInset, MIN_BAR_VISUAL_WIDTH, type TimelineGeometry } from './timelineGeometry';
 
 type BarDragMode = 'none' | 'due' | 'start' | 'move';
 
@@ -52,7 +52,8 @@ export interface ResolvedBarDrag {
 
 /** Whether a bar is too narrow for inline text and falls back to a floating label pill. */
 function isNarrowBarWidth(barWidth: number, dayWidth: number): boolean {
-  return barWidth < Math.max(dayWidth * 1.8, 48);
+  const logicalWidth = barWidth + 2 * barEdgeInset(dayWidth);
+  return logicalWidth < Math.max(dayWidth * 1.8, 48);
 }
 
 /** Estimated pixel width of a floating narrow-bar label pill for arrow obstacle avoidance. */
@@ -152,9 +153,10 @@ export function resolveBarDrag({
     left = previewRect.left;
     width = previewRect.width;
   } else {
-    const maxStartDragPx = Math.max(0, baseRect.width - geometry.dayWidth);
+    const minBarWidth = Math.max(1, geometry.dayWidth - 2 * barEdgeInset(geometry.dayWidth));
+    const maxStartDragPx = Math.max(0, baseRect.width - minBarWidth);
     const clampedStartDragDelta = Math.min(startDragDelta, maxStartDragPx);
-    width = Math.max(baseRect.width + dragDelta - clampedStartDragDelta, geometry.dayWidth);
+    width = Math.max(baseRect.width + dragDelta - clampedStartDragDelta, minBarWidth);
     left = baseRect.left + clampedStartDragDelta + moveDelta;
   }
 

@@ -61,8 +61,9 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.locator('[data-task-bar="ENG-201"]')).toBeVisible();
     await expect(page.locator('[data-day-off]')).toHaveCount(0);
     const dayWidth = 28;
-    expect(await barWidth('ENG-201')).toBeCloseTo(3 * dayWidth, 0); // Mon–Wed
-    expect(await barWidth('ENG-202')).toBeCloseTo(3 * dayWidth, 0); // Wed–Fri
+    const inset = 6; // 3px visual inset per side
+    expect(await barWidth('ENG-201')).toBeCloseTo(3 * dayWidth - inset, 0); // Mon–Wed
+    expect(await barWidth('ENG-202')).toBeCloseTo(3 * dayWidth - inset, 0); // Wed–Fri
 
     // 1. Company-wide day off
     await addDayOffViaDialog(page, { label: 'Company Retreat', start: isoOffsetDays(wed) });
@@ -92,9 +93,9 @@ test.describe('GanttSmart GCP app', () => {
     await expect.poll(() => dueUpdates).toEqual([{ id: 'uuid-201', dueDate: isoOffsetDays(thu) }]);
     await expect.poll(() => startUpdates.map((u) => u.id)).toEqual(['uuid-202']);
     expect(startUpdates[0]?.body).toContain(`start: ${isoOffsetDays(thu)}`);
-    await expect.poll(() => barWidth('ENG-201')).toBeCloseTo(4 * dayWidth, 0); // Mon–Thu
-    await expect.poll(() => barWidth('ENG-202')).toBeCloseTo(2 * dayWidth, 0); // Thu–Fri
-    expect(await barWidth('ENG-203')).toBeCloseTo(2 * dayWidth, 0);
+    await expect.poll(() => barWidth('ENG-201')).toBeCloseTo(4 * dayWidth - inset, 0); // Mon–Thu
+    await expect.poll(() => barWidth('ENG-202')).toBeCloseTo(2 * dayWidth - inset, 0); // Thu–Fri
+    expect(await barWidth('ENG-203')).toBeCloseTo(2 * dayWidth - inset, 0);
 
     // 2. One person's day off for Nate on Thu: only Nate's tasks are affected
     await addDayOffViaDialog(page, { label: 'Nate Out', start: isoOffsetDays(thu), person: 'Nate Jones' });
@@ -115,7 +116,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect.poll(() => startUpdates.map((u) => u.id)).toEqual(['uuid-202', 'uuid-202']);
     expect(startUpdates[1]?.body).toContain(`start: ${isoOffsetDays(fri)}`);
     expect(dueUpdates).toEqual([{ id: 'uuid-201', dueDate: isoOffsetDays(thu) }]); // Andrew's task is untouched
-    await expect.poll(() => barWidth('ENG-202')).toBeCloseTo(1 * dayWidth, 0); // Fri only
+    await expect.poll(() => barWidth('ENG-202')).toBeCloseTo(1 * dayWidth - inset, 0); // Fri only
 
     expect(errors).toEqual([]);
   });
@@ -154,11 +155,11 @@ test.describe('GanttSmart GCP app', () => {
 
     await addDayOffViaDialog(page, { label: 'Retreat', start: isoOffsetDays(wed) });
     await expect.poll(() => dueUpdates.length).toBe(1);
-    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(4 * 28, 0);
+    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(4 * 28 - 6, 0);
 
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByText('Undone')).toHaveCount(0); // the toast action, not Ctrl+Z, so no extra toast
-    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(3 * 28, 0);
+    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(3 * 28 - 6, 0);
     await expect.poll(() => dueUpdates.length).toBe(2);
     expect(dueUpdates[1]).toEqual({ id: 'uuid-211', dueDate: isoOffsetDays(wed) });
 
@@ -199,12 +200,12 @@ test.describe('GanttSmart GCP app', () => {
 
     await addDayOffViaDialog(page, { label: 'Retreat', start: isoOffsetDays(wed) });
     await expect.poll(() => dueUpdates.length).toBe(1);
-    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(4 * 28, 0);
+    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(4 * 28 - 6, 0);
 
     // Press Ctrl+Z: reverts schedule locally and persists Linear GraphQL mutation
     await page.keyboard.press('Control+z');
     await expect(page.getByText('Undone')).toBeVisible();
-    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(3 * 28, 0);
+    await expect.poll(async () => (await bar.boundingBox())?.width ?? 0).toBeCloseTo(3 * 28 - 6, 0);
     await expect.poll(() => dueUpdates.slice(1)).toEqual([{ id: 'uuid-211', dueDate: isoOffsetDays(wed) }]);
 
     // Toast Undo button was consumed by Ctrl+Z: clicking it does not fire a duplicate revert mutation
