@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Lock } from 'lucide-react';
 import {
   PRIORITY_MAP,
@@ -50,7 +50,6 @@ import { isIgnoredTask } from '@/utils/issues';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import type { ActiveBarDrag } from './DependencyArrows';
 import CellMenu, { type CellMenuOption } from './CellMenu';
-import DependencyCellPopover from './DependencyCellPopover';
 import { openDetailPanel } from './detailPanelStore';
 import InfoTooltip from './InfoTooltip';
 import NonWorkSpanOverlays from './NonWorkSpanOverlays';
@@ -59,6 +58,8 @@ import SingleDatePicker from './SingleDatePicker';
 import StatusIcon from './StatusIcon';
 import { areGanttRowPropsEqual } from './ganttRowCompare';
 import { toast, toastError } from './toastStore';
+
+const DependencyCellPopover = lazy(() => import('./DependencyCellPopover'));
 
 const INITIATIVE_STATUSES: InitiativeStatus[] = ['Proposed', 'Planned', 'Active', 'Completed', 'Canceled'];
 const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
@@ -1671,19 +1672,21 @@ const GanttRow = memo(function GanttRow({
               )}
             </InfoTooltip>
             {menu === key && (
-              <DependencyCellPopover
-                task={popoverTask}
-                direction={key}
-                anchorRef={anchorRef}
-                allKnownTasks={getAllKnownTasks ? getAllKnownTasks() : []}
-                taskByIdMap={taskByIdMap ?? getTaskByIdMap?.()}
-                depViolation={depViolation}
-                onAddIdentifiers={(identifiers) => onCreateRelationsByIdentifiers(item.id, key, identifiers)}
-                onRemoveRelation={onRemoveRelation}
-                onClose={() => {
-                  setMenu(null);
-                }}
-              />
+              <Suspense fallback={null}>
+                <DependencyCellPopover
+                  task={popoverTask}
+                  direction={key}
+                  anchorRef={anchorRef}
+                  allKnownTasks={getAllKnownTasks ? getAllKnownTasks() : []}
+                  taskByIdMap={taskByIdMap ?? getTaskByIdMap?.()}
+                  depViolation={depViolation}
+                  onAddIdentifiers={(identifiers) => onCreateRelationsByIdentifiers(item.id, key, identifiers)}
+                  onRemoveRelation={onRemoveRelation}
+                  onClose={() => {
+                    setMenu(null);
+                  }}
+                />
+              </Suspense>
             )}
           </div>
         );

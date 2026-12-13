@@ -6,6 +6,14 @@ import { DEFAULT_ROW_DENSITY, type RowDensity } from './ganttLayout';
 /** Minimum interactive/visual width of a Gantt bar on the timeline, in px. */
 export const MIN_BAR_VISUAL_WIDTH = 20;
 
+/** Horizontal visual inset applied per bar edge at larger zoom levels (6px gap between consecutive bars). */
+export const BAR_EDGE_INSET_PX = 3;
+
+/** Per-side horizontal visual inset in px: constant 3px (6px total gap) at dayWidth >= 12, proportional below. */
+export function barEdgeInset(dayWidth: number): number {
+  return Math.min(BAR_EDGE_INSET_PX, Math.max(0, dayWidth * 0.25));
+}
+
 /** Height of a milestone label pill/diamond row band, in px. */
 export const MILESTONE_LABEL_HEIGHT = 16;
 
@@ -299,9 +307,21 @@ export function createTimelineGeometry({
       width = Math.max((barEndDay - barStartDay + 1) * dayWidth, dayWidth);
     }
 
+    const inset = barEdgeInset(dayWidth);
+    let clippedLeft = false;
     if (left < 0) {
       width = Math.max(width + left, dayWidth);
       left = 0;
+      clippedLeft = true;
+    }
+
+    if (inset > 0) {
+      if (clippedLeft) {
+        width = Math.max(width - inset, 1);
+      } else {
+        left += inset;
+        width = Math.max(width - 2 * inset, 1);
+      }
     }
 
     const visualWidth = Math.max(width, MIN_BAR_VISUAL_WIDTH);

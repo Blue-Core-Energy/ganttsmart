@@ -69,10 +69,10 @@ describe('barDrag', () => {
 
     it('computes resting rect, narrow flag, and label consistently', () => {
       const res = resolveBarDrag({ row: issue, geometry, today });
-      expect(res.left).toBe(3 * 20);
-      expect(res.width).toBe(2 * 20);
-      expect(res.visualWidth).toBe(40);
-      expect(res.visualRight).toBe(100);
+      expect(res.left).toBe(3 * 20 + 3);
+      expect(res.width).toBe(2 * 20 - 6);
+      expect(res.visualWidth).toBe(34);
+      expect(res.visualRight).toBe(97);
       expect(res.isNarrow).toBe(true);
       expect(res.label).toBe('5d late');
     });
@@ -85,7 +85,7 @@ describe('barDrag', () => {
         dragDelta: 40, // +2 days -> May 7
         mode: 'due',
       });
-      expect(extended.width).toBe(80);
+      expect(extended.width).toBe(74);
       expect(extended.label).toBe('May 7');
 
       const shrunkPastStart = resolveBarDrag({
@@ -95,7 +95,7 @@ describe('barDrag', () => {
         dragDelta: -100,
         mode: 'due',
       });
-      expect(shrunkPastStart.width).toBe(20);
+      expect(shrunkPastStart.width).toBe(14);
       expect(shrunkPastStart.label).toBe('May 4');
     });
 
@@ -107,12 +107,11 @@ describe('barDrag', () => {
         moveDelta: 40, // +2 days (May 4-5 Mon-Tue -> May 6-7 Wed-Thu)
         mode: 'move',
       });
-      expect(moved.left).toBe(5 * 20);
-      expect(moved.width).toBe(40);
+      expect(moved.left).toBe(5 * 20 + 3);
+      expect(moved.width).toBe(34);
       expect(moved.label).toBe('May 6 → May 7 (2d)');
 
-      // Moving left past chartStart (May 1) clamps left to 0 and trims width to remaining visible days
-      // May 4..7 (4 workdays) moved -5d lands on Apr 29..May 4 (skipping May 2-3 weekend); May 1..4 visible = 4 days = 80px
+      // Moving left past chartStart (May 1) clamps left to 0 and trims width to remaining visible days (minus right inset)
       const clampedLeft = resolveBarDrag({
         row: makeIssueRow(makeTask({ id: 'ENG-2', startDate: '2026-05-04', due: '2026-05-07' })),
         geometry,
@@ -121,12 +120,12 @@ describe('barDrag', () => {
         mode: 'move',
       });
       expect(clampedLeft.left).toBe(0);
-      expect(clampedLeft.width).toBe(80);
+      expect(clampedLeft.width).toBe(77);
       expect(clampedLeft.label).toBe('Apr 29 → May 4 (4d)');
 
       // Sub-day move (moveDays === 0) shifts smoothly without altering resting label
       const subDay = resolveBarDrag({ row: issue, geometry, today, moveDelta: 4, mode: 'move' });
-      expect(subDay.left).toBe(3 * 20 + 4);
+      expect(subDay.left).toBe(3 * 20 + 3 + 4);
       expect(subDay.label).toBe('5d late');
 
       // Project/initiative rows use calendar-day move label without workday suffix
@@ -148,8 +147,8 @@ describe('barDrag', () => {
         startDragDelta: 200,
         mode: 'start',
       });
-      expect(startClamped.left).toBe(6 * 20); // May 7
-      expect(startClamped.width).toBe(20);
+      expect(startClamped.left).toBe(6 * 20 + 3); // May 7
+      expect(startClamped.width).toBe(14);
       expect(startClamped.label).toBe('May 7');
 
       // Unscheduled row returns zero rect and empty label

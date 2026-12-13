@@ -557,11 +557,12 @@ describe('routeDependencyArrows', () => {
     expect(vAC.x).toBe(110);
     expect(vAD.x).toBe(110);
 
-    // B->C uses compact gutter step: exits +10 (295), steps in divider (120), enters +12 (288 -> 300)
+    // B->C (dx = 15) uses a compact forward Z-step (285 -> 288 -> 300) without looping backwards
     const bPts = points(at(routed, 1).path);
-    expect(bPts).toHaveLength(6);
-    expect(at(bPts, 1).x).toBe(295);
-    expect(at(bPts, 4).x).toBe(288);
+    expect(bPts).toHaveLength(4);
+    expect(at(bPts, 1).x).toBe(288);
+    expect(at(bPts, 2).x).toBe(288);
+    expect(at(bPts, 3).x).toBe(300);
     expectNoUnrelatedVerticalOverlap(routed);
   });
 
@@ -1531,5 +1532,194 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
       'issue:init:init-ops->proj:p3',
       'project:init:init-ops->proj:p3',
     ]);
+  });
+});
+
+describe('consecutive bar spacing and non-backwards routing (IT-300)', () => {
+  const pathXs = (d: string): number[] => {
+    const xs: number[] = [];
+    for (const cmd of d.trim().split(/\s+(?=[MHVLQ])/)) {
+      const op = cmd[0];
+      const nums =
+        cmd
+          .slice(1)
+          .match(/-?[\d.]+/g)
+          ?.map(Number) ?? [];
+      if (op === 'M' || op === 'L' || op === 'H') {
+        if (nums[0] !== undefined) xs.push(nums[0]);
+      } else if (op === 'Q') {
+        if (nums[0] !== undefined) xs.push(nums[0]);
+        if (nums[2] !== undefined) xs.push(nums[2]);
+      }
+    }
+    return xs;
+  };
+
+  it('routes consecutive back-to-back tasks (6px gap at day scale, 5px at week scale) strictly forward without looping behind targetLeft', () => {
+    const routed = route([
+      // Day scale: Task A ends Day 4 (right=185), Task B starts Day 5 (left=191, 6px gap)
+      {
+        sourceId: 'DAY-A',
+        targetId: 'DAY-B',
+        fromX: 185,
+        fromY: 18,
+        toX: 191,
+        toY: 54,
+        targetLeft: 191,
+        targetRight: 300,
+        targetTop: 42,
+        targetBottom: 66,
+        violated: false,
+      },
+      // Narrow 20px target bar at 6px gap: two incoming arrows stagger cleanly on top without backwards fallback
+      {
+        sourceId: 'N1',
+        targetId: 'N_TARGET',
+        fromX: 185,
+        fromY: 90,
+        toX: 191,
+        toY: 162,
+        targetLeft: 191,
+        targetRight: 211,
+        targetTop: 150,
+        targetBottom: 174,
+        violated: false,
+      },
+      {
+        sourceId: 'N2',
+        targetId: 'N_TARGET',
+        fromX: 185,
+        fromY: 126,
+        toX: 191,
+        toY: 162,
+        targetLeft: 191,
+        targetRight: 211,
+        targetTop: 150,
+        targetBottom: 174,
+        violated: false,
+      },
+      // Compact 14px gap (12 <= dx < 22) with same-row fallback -> straight forward path without gutter detour
+      {
+        sourceId: 'SAME-A',
+        targetId: 'SAME-B',
+        fromX: 100,
+        fromY: 234,
+        toX: 114,
+        toY: 234,
+        targetLeft: 114,
+        targetRight: 220,
+        targetTop: 222,
+        targetBottom: 246,
+        violated: false,
+      },
+      // Compact 14px gap (12 <= dx < 22) with explicit left entry -> forward Z-shape honoring turnX
+      {
+        sourceId: 'COMPACT-A',
+        targetId: 'COMPACT-B',
+        fromX: 100,
+        fromY: 270,
+        toX: 114,
+        toY: 306,
+        entrySide: 'left',
+        targetLeft: 114,
+        targetRight: 220,
+        targetTop: 294,
+        targetBottom: 318,
+        violated: false,
+      },
+      // Week zoom 1d->1d where entryX === fromX + 2 (dayWidth=8: fromX=54, target=[42, 62], entryX=56)
+      {
+        sourceId: 'WK1D-A',
+        targetId: 'WK1D-B',
+        fromX: 54,
+        fromY: 342,
+        toX: 42,
+        toY: 378,
+        targetLeft: 42,
+        targetRight: 62,
+        targetTop: 366,
+        targetBottom: 390,
+        violated: false,
+      },
+    ]);
+
+    const dayArrow = at(routed, 0);
+    expect(dayArrow.entrySide).toBe('top');
+    expect(Math.min(...pathXs(dayArrow.path))).toBeGreaterThanOrEqual(185);
+    expect(dayArrow.toX).toBeGreaterThanOrEqual(191);
+
+    const n1 = at(routed, 1);
+    const n2 = at(routed, 2);
+    expect(n1.entrySide).toBe('top');
+    expect(n2.entrySide).toBe('top');
+    expect(n1.toX).not.toBe(n2.toX);
+    expect(Math.min(...pathXs(n1.path))).toBeGreaterThanOrEqual(185);
+    expect(Math.min(...pathXs(n2.path))).toBeGreaterThanOrEqual(185);
+
+    const sameRow = at(routed, 3);
+    expect(sameRow.entrySide).toBe('left');
+    expect(sameRow.path).toBe('M 100 234 H 114');
+    expect(pathXs(sameRow.path)).toEqual([100, 114]);
+
+    const compactForward = at(routed, 4);
+    expect(compactForward.entrySide).toBe('left');
+    expect(compactForward.path).toBe('M 100 270 H 102 V 306 H 114');
+    const compactXs = pathXs(compactForward.path);
+    expect(compactXs.every((x, i) => i === 0 || x >= (compactXs[i - 1] ?? 0))).toBe(true);
+
+    const week1d = at(routed, 5);
+    expect(week1d.entrySide).toBe('top');
+    expect(week1d.path).toBe('M 54 342 H 56 V 366');
+    expect(pathXs(week1d.path)).toEqual([54, 56]);
+  });
+
+  it('keeps non-violated coarse-zoom MIN_BAR_VISUAL_WIDTH chains (month/quarter) clear of targetLeft even with intermediate obstacles while preserving violated conflict routes', () => {
+    const intermediateObs: ObstacleRect[] = [{ left: 10, right: 40, top: 42, bottom: 66, ownerId: 'MID', kind: 'bar' }];
+    const routed = route(
+      [
+        // Month zoom: 1-day source [0.75, 20.75], 1-day healthy successor [3.75, 23.75] with intermediate row obstacle
+        {
+          sourceId: 'M-1',
+          targetId: 'M-2',
+          fromX: 20.75,
+          fromY: 18,
+          toX: 3.75,
+          toY: 90,
+          targetLeft: 3.75,
+          targetRight: 23.75,
+          targetTop: 78,
+          targetBottom: 102,
+          violated: false,
+        },
+        // Genuinely violated dependency across same rows: still uses conflict/gutter path behind targetLeft
+        {
+          sourceId: 'V-1',
+          targetId: 'V-2',
+          fromX: 220,
+          fromY: 126,
+          toX: 160,
+          toY: 162,
+          targetLeft: 160,
+          targetRight: 210,
+          targetTop: 150,
+          targetBottom: 174,
+          violated: true,
+        },
+      ],
+      { obstacles: intermediateObs },
+    );
+
+    const healthyCoarse = at(routed, 0);
+    expect(healthyCoarse.entrySide).toBe('top');
+    expect(healthyCoarse.toX).toBeGreaterThan(3.75);
+    expect(healthyCoarse.toX).toBeLessThan(23.75);
+    expect(Math.min(...pathXs(healthyCoarse.path))).toBeGreaterThan(3.75);
+    expect(
+      buildArrowGeometry(healthyCoarse.path, healthyCoarse.toX, healthyCoarse.toY, healthyCoarse.entrySide).stemPath,
+    ).toContain('V ');
+
+    const violated = at(routed, 1);
+    expect(violated.entrySide).toBe('left');
+    expect(Math.min(...pathXs(violated.path))).toBeLessThan(160);
   });
 });

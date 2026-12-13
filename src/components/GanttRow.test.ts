@@ -394,8 +394,8 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
         onConnectStart: vi.fn(),
       }),
     );
-    // 180 + 20 + 6 = 206px at rest + hover shift + pill classes
-    expect(htmlWithBlocks).toContain('left:206px');
+    // 183 + 20 + 6 = 209px at rest + hover shift + pill classes
+    expect(htmlWithBlocks).toContain('left:209px');
     expect(htmlWithBlocks).toContain('group-hover/row:translate-x-[14px]');
     expect(htmlWithBlocks).toContain('bg-bg-card/95 border border-border-primary/70 rounded px-1.5');
 
@@ -407,7 +407,7 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
         onConnectStart: vi.fn(),
       }),
     );
-    expect(htmlWithoutBlocks).toContain('left:206px');
+    expect(htmlWithoutBlocks).toContain('left:209px');
     expect(htmlWithoutBlocks).toContain('group-hover/row:translate-x-[14px]');
     expect(htmlWithoutBlocks).toContain('bg-bg-card/95 border border-border-primary/70 rounded px-1.5');
 
@@ -419,7 +419,7 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
         isExternalReadOnly: true,
       }),
     );
-    expect(htmlReadOnly).toContain('left:206px');
+    expect(htmlReadOnly).toContain('left:209px');
     expect(htmlReadOnly).not.toContain('translate-x-[14px]');
     expect(htmlReadOnly).toContain('bg-bg-card/95 border border-border-primary/70 rounded px-1.5');
   });
@@ -942,9 +942,9 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300 }));
       });
 
-      // Clamped to 1 day ending on May 10: left = 80 + (120 - 20) = 180px, width = 20px
-      expect(barWrapper.style.left).toBe('180px');
-      expect(bar.style.width).toBe('20px');
+      // Clamped to 1 day ending on May 10 (with 3px edge inset): left = 183px, width = 14px (min-w-[20px])
+      expect(barWrapper.style.left).toBe('183px');
+      expect(bar.style.width).toBe('14px');
 
       // Release mouse -> onUp guards nextStart > item.due and does not reschedule
       await act(async () => {
@@ -954,7 +954,7 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
       expect(onRescheduleStartRow).not.toHaveBeenCalled();
       expect(document.body.style.cursor).toBe('');
 
-      // Check clamping at dayWidth=30 (6-day bar: day 4..9 -> left=120, width=180, right=300)
+      // Check clamping at dayWidth=30 (6-day bar: day 4..9 -> left=123, width=174)
       await render({ geometry: makeGeometry({ dayWidth: 30 }) });
       const wideHandle = tbody.querySelector<HTMLElement>('[data-resize-edge="start"]');
       const wideBar = tbody.querySelector<HTMLElement>('[data-task-bar="ENG-1"]');
@@ -967,19 +967,19 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
         await Promise.resolve();
         wideHandle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 100 }));
       });
-      // Drag +4 days (+120px) -> May 9..May 10 (width=60 >= 54, label visible inside bar)
+      // Drag +4 days (+120px) -> May 9..May 10 (width=54, label visible inside bar)
       await act(async () => {
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 220 }));
       });
       expect(wideBar.textContent).toContain('May 9');
-      // Drag +10 days (+300px, past May 10) -> clamped to May 10 (left=270, width=30, never shows May 15)
+      // Drag +10 days (+300px, past May 10) -> clamped to May 10 (left=273, width=24, never shows May 15)
       await act(async () => {
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 400 }));
       });
-      expect(wideWrapper.style.left).toBe('270px');
-      expect(wideBar.style.width).toBe('30px');
+      expect(wideWrapper.style.left).toBe('273px');
+      expect(wideBar.style.width).toBe('24px');
       expect(wideBar.textContent).not.toContain('May 15');
 
       await act(async () => {
@@ -1019,12 +1019,12 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 260 }));
       });
-      expect(bar.style.width).toBe('180px');
+      expect(bar.style.width).toBe('174px');
       await act(async () => {
         await Promise.resolve();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
-      expect(bar.style.width).toBe('120px');
+      expect(bar.style.width).toBe('114px');
       expect(document.body.style.cursor).toBe('');
       await act(async () => {
         await Promise.resolve();
@@ -1041,12 +1041,12 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 40 }));
       });
-      expect(barWrapper.style.left).toBe('40px');
+      expect(barWrapper.style.left).toBe('43px');
       await act(async () => {
         await Promise.resolve();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
-      expect(barWrapper.style.left).toBe('80px');
+      expect(barWrapper.style.left).toBe('83px');
       expect(document.body.style.cursor).toBe('');
       await act(async () => {
         await Promise.resolve();
@@ -1064,12 +1064,12 @@ describe('GanttRow - Bar drag Escape cancel, unmount cleanup, and left-edge clam
         await Promise.resolve();
         document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 180 }));
       });
-      expect(barWrapper.style.left).toBe('140px');
+      expect(barWrapper.style.left).toBe('143px');
       await act(async () => {
         await Promise.resolve();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       });
-      expect(barWrapper.style.left).toBe('80px');
+      expect(barWrapper.style.left).toBe('83px');
       expect(document.body.style.cursor).toBe('');
       await act(async () => {
         await Promise.resolve();

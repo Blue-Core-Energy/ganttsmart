@@ -108,6 +108,8 @@ export interface BarRectIndex {
 export interface DependencyArrowEdge extends ArrowEndpoints {
   sourceId: string;
   targetId: string;
+  /** True when the dependency violates schedule dates (target starts on or before blocker due). */
+  violated?: boolean;
   [key: string]: unknown;
 }
 
@@ -508,14 +510,21 @@ function arrowWaypoints(
   const entryX = Math.max(minColX, options?.entryX ?? (isV ? toX : toX - ENTRY_STUB));
 
   if (isV) {
-    if (options?.exitX === undefined && options?.laneY === undefined && entryX >= fromX + 4) {
+    if (
+      options?.exitX === undefined &&
+      options?.laneY === undefined &&
+      entryX >= fromX + (options?.entryX !== undefined ? 2 : 4)
+    ) {
       return [
         { x: fromX, y: fromY },
         { x: entryX, y: fromY },
         { x: entryX, y: toY },
       ];
     }
-  } else if (toX - fromX >= ARROW_DIRECT_MIN_GAP) {
+  } else if (
+    toX - fromX >= ARROW_DIRECT_MIN_GAP ||
+    (options?.turnX !== undefined && options.exitX === undefined && options.laneY === undefined)
+  ) {
     const turnX = Math.max(minColX, options?.turnX ?? defaultTurnX({ fromX }));
     return [
       { x: fromX, y: fromY },
@@ -541,6 +550,15 @@ function arrowWaypoints(
   }
   pts.push({ x: toX, y: toY });
   return pts;
+}
+
+function buildVerticalSBendPath(fromX: number, fromY: number, entryX: number, edgeY: number): string {
+  const down = fromY < edgeY;
+  const exitX = round(fromX + 6);
+  const approachY = round(edgeY + (down ? -8 : 8));
+  const midY = round((fromY + approachY) / 2);
+  const midX = round((exitX + entryX) / 2);
+  return `M ${round(fromX)} ${round(fromY)} Q ${exitX} ${round(fromY)}, ${midX} ${midY} Q ${round(entryX)} ${round(midY + (down ? 4 : -4))}, ${round(entryX)} ${approachY} V ${round(edgeY)}`;
 }
 
 /** Build an orthogonal finish-to-start connector between two task bars with rounded elbows. */
@@ -851,6 +869,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         baseX: number;
         minX: number;
         maxX: number;
+        sBend?: boolean;
       };
 
   const hitBuf: ObstacleRect[] = [];
@@ -876,8 +895,11 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
   };
 
   const classifyArrow = (arrow: T, idx: number, demotedToLeft: ReadonlySet<number>): RouteSpec => {
+    const nonViolated = !arrow.violated;
+    const dx = arrow.toX - arrow.fromX;
+    const canCompactForward = nonViolated && dx >= ENTRY_STUB;
     const fallback: RouteSpec = {
-      kind: arrow.toX - arrow.fromX >= ARROW_DIRECT_MIN_GAP ? 'forward' : 'gutter',
+      kind: dx >= ARROW_DIRECT_MIN_GAP || canCompactForward ? 'forward' : 'gutter',
     };
     if (demotedToLeft.has(idx) || arrow.entrySide === 'left') return fallback;
 
@@ -898,7 +920,9 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
     }
 
     const vMinX = tRight !== undefined ? Math.max(globalMinX, tLeft + 8) : Math.max(globalMinX, arrow.toX);
-    const vMaxX = tRight !== undefined ? (explicit ? Math.max(vMinX, tRight - 8) : tRight - 8) : vMinX;
+    const relaxRightInset =
+      (arrow.violated === false || (nonViolated && dx >= 0)) && tRight !== undefined && tRight - tLeft >= 20 ? 6 : 8;
+    const vMaxX = tRight !== undefined ? (explicit ? Math.max(vMinX, tRight - 8) : tRight - relaxRightInset) : vMinX;
     if (vMinX > vMaxX) return fallback;
 
     const side: 'top' | 'bottom' = arrow.entrySide ?? (arrow.fromY < arrow.toY ? 'top' : 'bottom');
@@ -907,9 +931,30 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
     if (!explicit && (side === 'top' ? edgeY - arrow.fromY : arrow.fromY - edgeY) <= minClear) return fallback;
 
     const targetX = explicit ? arrow.toX : arrow.fromX + EXIT_STUB;
-    if (vMaxX >= arrow.fromX + 4 && (!explicit || targetX >= arrow.fromX + 4)) {
-      const minX = Math.max(vMinX, arrow.fromX + 4);
+    const minForwardStep = nonViolated ? 2 : 4;
+    if (vMaxX >= arrow.fromX + minForwardStep && (!explicit || targetX >= arrow.fromX + minForwardStep)) {
+      const minX = Math.max(vMinX, arrow.fromX + minForwardStep);
       return { kind: 'v-direct', side, edgeY, baseX: Math.max(minX, Math.min(vMaxX, targetX)), minX, maxX: vMaxX };
+    }
+
+    // Coarse-zoom non-violated narrow bars (e.g. 1d->1d inflated by MIN_BAR_VISUAL_WIDTH):
+    // enter target's top/bottom inside [vMinX, vMaxX] via a smooth S-bend instead of looping behind targetLeft.
+    if (
+      !explicit &&
+      arrow.violated === false &&
+      tRight !== undefined &&
+      arrow.fromX - tRight <= 6 &&
+      Math.abs(edgeY - arrow.fromY) >= 16
+    ) {
+      return {
+        kind: 'v-direct',
+        side,
+        edgeY,
+        baseX: vMaxX,
+        minX: vMinX,
+        maxX: vMaxX,
+        sBend: true,
+      };
     }
 
     if (!explicit) {
@@ -1124,7 +1169,9 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       const first = group[0];
       if (!first) continue;
       const minToX = Math.min(...group.map((a) => a.toX));
-      const minX = Math.max(globalMinX, first.fromX + EXIT_STUB);
+      const maxFromX = Math.max(...group.map((a) => a.fromX));
+      const desiredMin = minToX - ENTRY_STUB >= maxFromX + EXIT_STUB ? maxFromX + EXIT_STUB : maxFromX + 2;
+      const minX = Math.max(globalMinX, desiredMin);
       const maxX = Math.max(minX, minToX - ENTRY_STUB);
       const baseX = Math.max(minX, Math.min(maxX, first.fromX + EXIT_STUB));
       pushGroupCol(
@@ -1340,11 +1387,19 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
 
       if (col.verticalArrowIndex !== undefined && attempt < 2) {
         const vArrow = arrows[col.verticalArrowIndex];
+        const vSpec = specs[col.verticalArrowIndex];
+        const keepForwardVertical =
+          vArrow &&
+          !vArrow.violated &&
+          (vArrow.toX >= vArrow.fromX || vArrow.violated === false) &&
+          vArrow.toX - vArrow.fromX < ENTRY_STUB &&
+          trackFree;
         if (
           !trackFree ||
-          (bestHits > 0 &&
+          (!keepForwardVertical &&
+            bestHits > 0 &&
             vArrow &&
-            leftGutterHits(vArrow, specs[col.verticalArrowIndex]?.kind === 'v-direct') < bestHits)
+            leftGutterHits(vArrow, vSpec?.kind === 'v-direct') < bestHits)
         ) {
           newlyDemoted.add(col.verticalArrowIndex);
           continue;
@@ -1421,9 +1476,13 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       }
 
       const base = { ...arrow, toX, toY, entrySide };
+      const path =
+        spec.kind === 'v-direct' && spec.sBend
+          ? buildVerticalSBendPath(arrow.fromX, arrow.fromY, toX, toY)
+          : buildArrowPath(base, pathOptions);
       return {
         ...base,
-        path: buildArrowPath(base, pathOptions),
+        path,
         midXOffset,
         laneYOffset,
         ...(hasObstacleCrossing ? { hasObstacleCrossing: true } : {}),
