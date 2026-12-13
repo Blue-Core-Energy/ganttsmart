@@ -4320,6 +4320,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         chooseBtn?.click();
         await Promise.resolve();
       });
+      await flushContextMenu();
       expect(document.body.querySelector('[role="menu"]')).toBeNull();
       expect(document.body.querySelector('[role="group"][aria-label="Columns"]')).not.toBeNull();
     } finally {
@@ -4639,6 +4640,96 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       expect(scroller.scrollLeft).toBe(762);
       expect(onDayWidthChange).toHaveBeenCalledTimes(1);
     } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps ColumnPickerPopover mounted and preserves boundary focus when reordering column index 0 (IT-290)', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const rafCbs: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCbs.push(cb);
+      return rafCbs.length;
+    });
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              tasks: [makeTask({ id: 'ENG-1', uuid: 'u-1' })],
+              unscheduledTasks: [],
+              milestones: [],
+              loading: false,
+              error: '',
+              dayWidth: 28,
+            }),
+          ),
+        );
+      });
+
+      const initialTrigger = host.querySelector<HTMLButtonElement>(
+        'th[data-column-key="id"] button[aria-label="Choose columns"]',
+      );
+      expect(initialTrigger).not.toBeNull();
+      await act(async () => {
+        initialTrigger?.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await import('./ColumnPickerPopover');
+        await Promise.resolve();
+      });
+
+      const group = document.body.querySelector<HTMLElement>('[role="group"][aria-label="Columns"]');
+      expect(group).not.toBeNull();
+      const taskRow = group?.querySelector<HTMLElement>('[data-column-picker-row="task"]');
+      const moveTaskUp = taskRow?.querySelector<HTMLButtonElement>('[data-column-move="up"]');
+      const moveTaskDown = taskRow?.querySelector<HTMLButtonElement>('[data-column-move="down"]');
+      moveTaskUp?.focus();
+      expect(document.activeElement).toBe(moveTaskUp);
+
+      // Moving task from index 1 -> index 0 changes which <th> holds the trigger,
+      // but the popover stays mounted and shifts focus to Move down (not stolen by onPlaced)
+      await act(async () => {
+        moveTaskUp?.click();
+        await Promise.resolve();
+      });
+      act(() => {
+        for (const cb of rafCbs.splice(0)) cb(0);
+      });
+
+      expect(document.body.querySelector('[role="group"][aria-label="Columns"]')).toBe(group);
+      expect(document.activeElement).toBe(moveTaskDown);
+      expect(
+        Array.from(host.querySelectorAll('thead th[data-column-key]'))
+          .map((th) => th.getAttribute('data-column-key'))
+          .slice(0, 2),
+      ).toEqual(['task', 'id']);
+
+      // Escape closes the popover and restores focus to the new index-0 trigger inside th[data-column-key="task"]
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      const movedTrigger = host.querySelector<HTMLButtonElement>(
+        'th[data-column-key="task"] button[aria-label="Choose columns"]',
+      );
+      expect(movedTrigger).not.toBeNull();
+      expect(document.activeElement).toBe(movedTrigger);
+    } finally {
+      localStorage.removeItem('gantt_columns');
+      localStorage.removeItem('gantt_columns_id_added');
       await act(async () => {
         await Promise.resolve();
         root.unmount();

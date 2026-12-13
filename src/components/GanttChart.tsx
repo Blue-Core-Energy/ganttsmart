@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowDown,
@@ -89,11 +89,12 @@ import {
   type ClassifyMilestonesResult,
 } from '@/utils/milestones';
 import AnchoredPopover from './AnchoredPopover';
-import ColumnPicker from './ColumnPicker';
+import { ColumnPickerTrigger } from './ColumnPicker';
 import ColumnFilterPopover from './ColumnFilterPopover';
 import DependencyArrows, { type ActiveBarDrag } from './DependencyArrows';
 
 const ColumnContextMenu = lazy(() => import('./ColumnContextMenu'));
+const ColumnPickerPopover = lazy(() => import('./ColumnPickerPopover'));
 import GanttRow from './GanttRow';
 import InfoTooltip from './InfoTooltip';
 import MilestoneSubRow from './MilestoneSubRow';
@@ -402,6 +403,8 @@ export default function GanttChart({
     }
   }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const pickerMenuId = useId();
   const [selectedArrow, setSelectedArrow] = useState<{
     sourceId: string;
     targetId: string;
@@ -2526,14 +2529,14 @@ export default function GanttChart({
                       )}
                       {/* Keyboard-reachable way to the same picker */}
                       {i === 0 && (
-                        <ColumnPicker
+                        <ColumnPickerTrigger
+                          triggerRef={pickerTriggerRef}
+                          menuId={pickerMenuId}
                           open={pickerOpen}
                           onOpenChange={(next) => {
                             if (next) setContextMenuCol(null);
                             setPickerOpen(next);
                           }}
-                          visible={selectedColumns}
-                          onChange={changeVisibleColumns}
                         />
                       )}
                       {key === 'task' && (
@@ -2881,6 +2884,22 @@ export default function GanttChart({
           </svg>
         )}
       </div>
+
+      {pickerOpen && (
+        <Suspense fallback={null}>
+          <ColumnPickerPopover
+            anchorRef={pickerTriggerRef}
+            menuId={pickerMenuId}
+            open={pickerOpen}
+            onOpenChange={(next) => {
+              if (next) setContextMenuCol(null);
+              setPickerOpen(next);
+            }}
+            visible={selectedColumns}
+            onChange={changeVisibleColumns}
+          />
+        </Suspense>
+      )}
 
       {openFilterKey && filters && onFiltersChange && (
         <ColumnFilterPopover

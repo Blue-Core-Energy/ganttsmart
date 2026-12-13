@@ -140,17 +140,21 @@
         "raw": 2076,
         "gzip": 992
       },
+      "ColumnPickerPopover.js": {
+        "raw": 5836,
+        "gzip": 2294
+      },
       "DetailPanel.js": {
-        "raw": 16015,
-        "gzip": 4072
+        "raw": 16014,
+        "gzip": 4080
       },
       "FeedbackDialog.js": {
         "raw": 12783,
-        "gzip": 3655
+        "gzip": 3657
       },
       "GanttView.js": {
-        "raw": 366576,
-        "gzip": 101990
+        "raw": 361732,
+        "gzip": 100734
       },
       "MilestonePanel.js": {
         "raw": 5789,

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, useState } from 'react';
+import { act, useId, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VISIBLE_COLUMNS, type ColumnKey } from '@/utils/scheduleColumns';
-import ColumnPicker from './ColumnPicker';
+import { ColumnPickerTrigger } from './ColumnPicker';
+import ColumnPickerPopover from './ColumnPickerPopover';
 
 describe('ColumnPicker', () => {
   let container: HTMLDivElement | null = null;
@@ -36,16 +37,23 @@ describe('ColumnPicker', () => {
   }) {
     const [open, setOpen] = useState(false);
     const [visible, setVisible] = useState<ColumnKey[]>(initialColumns);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuId = useId();
     return (
-      <ColumnPicker
-        open={open}
-        onOpenChange={setOpen}
-        visible={visible}
-        onChange={(next) => {
-          setVisible(next);
-          onChangeSpy(next);
-        }}
-      />
+      <>
+        <ColumnPickerTrigger triggerRef={triggerRef} menuId={menuId} open={open} onOpenChange={setOpen} />
+        <ColumnPickerPopover
+          anchorRef={triggerRef}
+          menuId={menuId}
+          open={open}
+          onOpenChange={setOpen}
+          visible={visible}
+          onChange={(next) => {
+            setVisible(next);
+            onChangeSpy(next);
+          }}
+        />
+      </>
     );
   }
 
@@ -93,8 +101,20 @@ describe('ColumnPicker', () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'due', 'priority']);
     expect(byLabel('Due date').disabled).toBe(false);
 
-    // Reorder via Move up/down buttons (IT-290)
+    // Hidden rows are not draggable and have no move buttons or drag handles
+    const hiddenRow = group.querySelector<HTMLElement>('[data-column-picker-row="start"]');
+    expect(hiddenRow?.getAttribute('draggable')).toBe('false');
+    expect(hiddenRow?.querySelector('[data-column-move]')).toBeNull();
+    expect(hiddenRow?.querySelector('[data-column-drag-handle]')).toBeNull();
+
+    // Boundary disabled states: first row's Move up and last visible row's Move down are disabled
     const priorityRow = group.querySelector<HTMLElement>('[data-column-picker-row="priority"]');
+    const taskUpBtn = group.querySelector<HTMLButtonElement>('[data-column-picker-row="task"] [data-column-move="up"]');
+    const priorityDownBtn = priorityRow?.querySelector<HTMLButtonElement>('[data-column-move="down"]');
+    expect(taskUpBtn?.disabled).toBe(true);
+    expect(priorityDownBtn?.disabled).toBe(true);
+
+    // Reorder via Move up/down buttons (IT-290)
     const movePriorityUp = priorityRow?.querySelector<HTMLButtonElement>('[data-column-move="up"]');
     expect(movePriorityUp).not.toBeNull();
     await act(async () => {
@@ -108,15 +128,54 @@ describe('ColumnPicker', () => {
         .map((r) => r.dataset['columnPickerRow']),
     ).toEqual(['task', 'priority', 'due']);
 
-    // Reorder via Alt+ArrowUp keyboard shortcut on focused checkbox
+    // Reorder via Move down button + boundary focus preservation to Move up when reaching last visible index
+    const rafCbs: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCbs.push(cb);
+      return rafCbs.length;
+    });
+    const movePriorityDown = priorityRow?.querySelector<HTMLButtonElement>('[data-column-move="down"]');
+    movePriorityDown?.focus();
+    await act(async () => {
+      await Promise.resolve();
+      movePriorityDown?.click();
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'due', 'priority']);
+    act(() => {
+      for (const cb of rafCbs.splice(0)) cb(0);
+    });
+    expect(document.activeElement).toBe(movePriorityUp);
+
+    // Alt+ArrowUp on Move up button moves to index 0 and shifts focus to Move down when Move up disables at index 0
+    await act(async () => {
+      await Promise.resolve();
+      movePriorityUp?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'priority', 'due']);
+    await act(async () => {
+      await Promise.resolve();
+      movePriorityUp?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['priority', 'task', 'due']);
+    act(() => {
+      for (const cb of rafCbs.splice(0)) cb(0);
+    });
+    expect(document.activeElement).toBe(movePriorityDown);
+
+    // Reorder via Alt+ArrowDown keyboard shortcut on focused checkbox
     const priorityCheckbox = priorityRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => {
+      await Promise.resolve();
+      priorityCheckbox?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'priority', 'due']);
     await act(async () => {
       await Promise.resolve();
       priorityCheckbox?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
     });
     expect(onChangeSpy).toHaveBeenLastCalledWith(['priority', 'task', 'due']);
 
-    // Reorder via drag-and-drop (drag 'due' above 'priority')
+    // Reorder via drag-and-drop (drag 'due' above 'priority'), and verify stale drop indicator clears on invalid hover/dragLeave
     const dueRow = group.querySelector<HTMLElement>('[data-column-picker-row="due"]');
     const firstRow = group.querySelector<HTMLElement>('[data-column-picker-row="priority"]');
     if (dueRow && firstRow) {
@@ -142,6 +201,37 @@ describe('ColumnPicker', () => {
         dueRow.dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer }));
         await Promise.resolve();
       });
+      await act(async () => {
+        firstRow.dispatchEvent(
+          Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),
+        );
+        await Promise.resolve();
+      });
+      expect(firstRow.className).toContain('shadow-[inset_0_2px_0_var(--color-accent)]');
+
+      // Dragging over a hidden row clears the drop indicator
+      await act(async () => {
+        hiddenRow?.dispatchEvent(
+          Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),
+        );
+        await Promise.resolve();
+      });
+      expect(firstRow.className).not.toContain('shadow-[inset_0_2px_0_var(--color-accent)]');
+
+      // Leaving the popover clears any active drop indicator
+      await act(async () => {
+        firstRow.dispatchEvent(
+          Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),
+        );
+        await Promise.resolve();
+      });
+      expect(firstRow.className).toContain('shadow-[inset_0_2px_0_var(--color-accent)]');
+      await act(async () => {
+        group.dispatchEvent(Object.assign(new Event('dragleave', { bubbles: true }), { relatedTarget: document.body }));
+        await Promise.resolve();
+      });
+      expect(firstRow.className).not.toContain('shadow-[inset_0_2px_0_var(--color-accent)]');
+
       await act(async () => {
         firstRow.dispatchEvent(
           Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),

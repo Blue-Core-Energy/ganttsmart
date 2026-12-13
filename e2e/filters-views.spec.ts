@@ -1308,12 +1308,14 @@ test.describe('GanttSmart GCP app', () => {
     await picker.getByRole('checkbox', { name: 'Due date' }).check();
     await expect(picker.getByRole('checkbox', { name: 'Issue ID' })).toBeEnabled();
 
-    // Back to a full set for the resize, reorder persistence, and reload checks below
+    // Back to a full set with non-canonical ordering (including crossing index 0) for resize and reload checks
     await page.getByRole('button', { name: 'Reset to defaults' }).click();
     for (const label of ['Start date', 'Priority', 'Sub-issue progress']) {
       await picker.getByRole('checkbox', { name: label }).check();
     }
-    await picker.locator('[data-column-picker-row="start"] [data-column-move="up"]').click();
+    // Move Issue up past ID (crosses index 0) and keep Priority before Start so order is non-canonical
+    await picker.locator('[data-column-picker-row="task"] [data-column-move="up"]').click();
+    await expect(picker).toBeVisible();
     await page.keyboard.press('Escape');
 
     // Resizing works for a column that isn't shown by default
@@ -1330,16 +1332,16 @@ test.describe('GanttSmart GCP app', () => {
     if (!after) return;
     expect(after.width).toBeGreaterThan(before.width + 40);
 
-    // The selection and widths survive a reload
+    // The non-canonical order and widths survive a reload
     await page.reload();
     await expect(page.locator('[data-task-bar="ENG-101"]')).toBeVisible();
     expect(await headerLabels()).toEqual([
-      'ID',
       'ISSUE',
+      'ID',
       'ASSIGNEE',
       'STATUS',
-      'START',
       'DUE',
+      'START',
       'PRIORITY',
       'SUB-ISSUES',
     ]);
