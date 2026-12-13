@@ -719,6 +719,7 @@ test.describe('GanttSmart GCP app', () => {
       el.scrollLeft = 100;
     });
     await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft)).toBe(100);
+    await page.getByTestId('search-toggle').click();
     await page.locator('[data-search-input="true"]').fill('Long-running');
     await expect(page.locator('tr[data-task-id="HIST-2"]')).toBeHidden();
     await expect(page.locator('tr[data-task-id="HIST-1"]')).toBeVisible();

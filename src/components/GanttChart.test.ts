@@ -423,11 +423,12 @@ describe('GanttChart column header filters', () => {
     const taskHeaderMatch = projectHtml.match(/<th[^>]*data-column-key="task"[^>]*>[\s\S]*?<\/th>/);
     expect(taskHeaderMatch).not.toBeNull();
     const taskHeaderHtml = taskHeaderMatch?.[0] ?? '';
-    expect(taskHeaderHtml).toContain('type="search"');
-    expect(taskHeaderHtml).toContain('data-search-input="true"');
+    expect(taskHeaderHtml).toContain('data-testid="search-toggle"');
+    expect(taskHeaderHtml).toContain('aria-expanded="false"');
     expect(taskHeaderHtml).toContain('aria-label="Search tasks…"');
     expect(taskHeaderHtml).toContain('data-export-hide="true"');
     expect(taskHeaderHtml).toContain('print:hidden');
+    expect(taskHeaderHtml).not.toContain('data-search-input="true"');
     expect(taskHeaderHtml).not.toContain('aria-label="Clear search"');
 
     const initiativeHtml = renderToStaticMarkup(
@@ -443,11 +444,12 @@ describe('GanttChart column header filters', () => {
     );
     const initTaskHeader = initiativeHtml.match(/<th[^>]*data-column-key="task"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
     expect(initTaskHeader).toContain('Item');
+    expect(initTaskHeader).toContain('data-search-input="true"');
     expect(initTaskHeader).toContain('aria-label="Search items…"');
     expect(initTaskHeader).toContain('aria-label="Clear search"');
   });
 
-  it('keeps ColumnPicker, Issue label, and search input together when id column is hidden', () => {
+  it('keeps ColumnPicker, Issue label, and search toggle together when id column is hidden', () => {
     const html = renderToStaticMarkup(
       createElement(
         GanttChart,
@@ -464,10 +466,10 @@ describe('GanttChart column header filters', () => {
     expect(taskHeader).toMatch(/left:0(?:px)?(?:;|")/);
     expect(taskHeader).toContain('Issue');
     expect(taskHeader).toContain('aria-label="Choose columns"');
-    expect(taskHeader).toContain('data-search-input="true"');
+    expect(taskHeader).toContain('data-testid="search-toggle"');
   });
 
-  it('updates and clears filters.search from the task column header search input', async () => {
+  it('toggles search input open from magnifying glass button, updates/clears filters.search, and collapses on Escape or empty blur (IT-280)', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -482,6 +484,52 @@ describe('GanttChart column header filters', () => {
             GanttChart,
             withRows({
               ...defaultProps,
+              filters: baseFilters,
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+
+      const toggleBtn = host.querySelector<HTMLButtonElement>(
+        'th[data-column-key="task"] [data-testid="search-toggle"]',
+      );
+      expect(toggleBtn).not.toBeNull();
+      expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
+
+      await act(async () => {
+        toggleBtn?.click();
+        await Promise.resolve();
+      });
+
+      const openedInput = host.querySelector<HTMLInputElement>(
+        'th[data-column-key="task"] input[data-search-input="true"]',
+      );
+      expect(openedInput).not.toBeNull();
+      if (!openedInput) return;
+
+      await act(async () => {
+        await Promise.resolve();
+        Reflect.set(HTMLInputElement.prototype, 'value', 'valve', openedInput);
+        openedInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: 'valve' });
+
+      // Blur while empty collapses back to search-toggle
+      act(() => {
+        openedInput.focus();
+        openedInput.blur();
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
+      expect(host.querySelector('[data-testid="search-toggle"]')).not.toBeNull();
+
+      // When filters.search is non-empty, search bar renders open; blurring while non-empty keeps it open
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
               filters: { ...baseFilters, search: 'manifold' },
               onFiltersChange,
             }),
@@ -490,26 +538,143 @@ describe('GanttChart column header filters', () => {
       });
 
       const input = host.querySelector<HTMLInputElement>('th[data-column-key="task"] input[data-search-input="true"]');
-      expect(input).not.toBeNull();
       expect(input?.value).toBe('manifold');
-      if (!input) return;
-
-      await act(async () => {
-        await Promise.resolve();
-        Reflect.set(HTMLInputElement.prototype, 'value', 'valve', input);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+      act(() => {
+        input?.focus();
+        input?.blur();
       });
-      expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: 'valve' });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+
+      // Focusing a pre-populated input and backspacing to empty keeps it open and focused until blur
+      act(() => {
+        input?.focus();
+      });
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+
+      // External clear (while input is not focused) collapses back to search-toggle
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'manifold' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      const repopulatedInput = host.querySelector<HTMLInputElement>(
+        'th[data-column-key="task"] input[data-search-input="true"]',
+      );
+      expect(repopulatedInput).not.toBeNull();
 
       const clearBtn = host.querySelector<HTMLButtonElement>(
         'th[data-column-key="task"] button[aria-label="Clear search"]',
       );
       expect(clearBtn).not.toBeNull();
-      await act(async () => {
-        await Promise.resolve();
+      const clearMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      act(() => {
+        clearBtn?.dispatchEvent(clearMouseDown);
         clearBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
+      expect(clearMouseDown.defaultPrevented).toBe(true);
       expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: '' });
+      // After Clear click, re-rendering with search: '' keeps input open & focused
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).not.toBeNull();
+      expect(document.activeElement).toBe(host.querySelector('input[data-search-input="true"]'));
+
+      // External clear while unfocused collapses search input back to toggle
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'valve' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      act(() => {
+        host.querySelector<HTMLInputElement>('input[data-search-input="true"]')?.blur();
+      });
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
+      expect(host.querySelector('[data-testid="search-toggle"]')).not.toBeNull();
+
+      // Re-open with query and verify Escape clears & collapses
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: 'manifold' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      const escapeInput = host.querySelector<HTMLInputElement>(
+        'th[data-column-key="task"] input[data-search-input="true"]',
+      );
+      onFiltersChange.mockClear();
+      await act(async () => {
+        escapeInput?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...baseFilters, search: '' });
+      act(() => {
+        root.render(
+          createElement(
+            GanttChart,
+            withRows({
+              ...defaultProps,
+              filters: { ...baseFilters, search: '' },
+              onFiltersChange,
+            }),
+          ),
+        );
+      });
+      expect(host.querySelector('input[data-search-input="true"]')).toBeNull();
+      expect(host.querySelector('[data-testid="search-toggle"]')).not.toBeNull();
     } finally {
       await act(async () => {
         await Promise.resolve();
@@ -4304,7 +4469,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         await Promise.resolve();
       });
 
-      // Focusing search input inside an open task context menu dismisses the context menu
+      // Clicking search toggle inside an open task context menu dismisses the context menu
       const taskTh = host.querySelector<HTMLElement>('th[data-column-key="task"]');
       await act(async () => {
         taskTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -4313,7 +4478,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       await flushContextMenu();
       expect(document.body.querySelector('[role="menu"][data-column-context-menu="task"]')).not.toBeNull();
       await act(async () => {
-        host.querySelector<HTMLInputElement>('input[data-search-input="true"]')?.focus();
+        host.querySelector<HTMLButtonElement>('[data-testid="search-toggle"]')?.click();
         await Promise.resolve();
       });
       expect(document.body.querySelector('[role="menu"][data-column-context-menu="task"]')).toBeNull();

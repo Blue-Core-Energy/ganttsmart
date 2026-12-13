@@ -552,6 +552,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.locator('tr[data-task-id]')).toHaveCount(3);
 
     // A search that matches only sub-issues surfaces them even though their parent is collapsed
+    await page.getByTestId('search-toggle').click();
     const search = page.getByPlaceholder('Search tasks…');
     await search.fill('needle');
     await expect(page.locator('tr[data-task-id]')).toHaveCount(2);
@@ -1034,6 +1035,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(page.locator('tr[data-task-id="EXP-3"]')).toBeVisible();
 
     // Filtering disables the header button while keeping matches expanded
+    await page.getByTestId('search-toggle').click();
     const search = page.getByPlaceholder('Search tasks…');
     await search.fill('Grandchild');
     await expect(expandAllBtn).toBeDisabled();
