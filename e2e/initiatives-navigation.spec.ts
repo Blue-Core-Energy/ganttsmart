@@ -462,6 +462,9 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
   }) => {
     const errors = trackErrors(page);
     await mockInitiativeWorkspace(page, {
+      projectOverrides: {
+        'proj-core': { startDate: '2026-10-15' },
+      },
       projectRelations: [
         {
           id: 'prel-fs',
@@ -543,6 +546,100 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     // Collapsing Operations Software rolls the project arrow up onto init:init-ops -> proj:proj-core
     await page.locator('[data-collapse-toggle="init:init-ops"]').click();
     await expect(projectArrow('init:init-ops', 'proj:proj-core')).toHaveCount(1);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('flags violated project dependencies with orange dashed conflict arrow, tooltip count, and row warning while skipping completed/canceled/missing-date projects (IT-228)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await mockInitiativeWorkspace(page, {
+      extraProjectCount: 2,
+      projectOverrides: {
+        // Active violated target: Shared Core starts 2026-02-01 <= Ops MVP targetDate 2026-09-30
+        // Completed project: Workstream 01 must NOT be flagged even with overlapping dates
+        'proj-extra-1': {
+          startDate: '2026-04-01',
+          targetDate: '2027-02-01',
+          status: { id: 'ps-completed', name: 'Completed', type: 'completed' },
+          completedAt: '2026-11-01T00:00:00Z',
+        },
+        // Missing startDate project: Workstream 02 must NOT be flagged
+        'proj-extra-2': {
+          startDate: null,
+          targetDate: '2027-02-01',
+        },
+      },
+      projectRelations: [
+        {
+          id: 'prel-violated',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          id: 'prel-completed',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-extra-1',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+        {
+          id: 'prel-missing-start',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-extra-2',
+          anchorType: 'end',
+          relatedAnchorType: 'start',
+        },
+      ],
+    });
+
+    await page.goto('/app?initiative=init-root');
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
+    await expect(page.locator('tr[data-row-key="proj:proj-core"]')).toBeVisible();
+
+    const violatedArrow = page.locator(
+      'svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops/proj:proj-ops-mvp"][data-arrow-target="proj:proj-core"]',
+    );
+    await expect(violatedArrow).toHaveAttribute('stroke', '#f97316');
+    await expect(violatedArrow).toHaveAttribute('stroke-dasharray', '8 4');
+
+    const violatedHit = page.locator(
+      'svg path[data-arrow-kind="project"][data-arrow-hit-target="init:init-ops/proj:proj-ops-mvp->proj:proj-core"]',
+    );
+    await expect(violatedHit).toHaveAttribute(
+      'aria-label',
+      'Project dependency: Ops MVP blocks Shared Core (conflict) (read-only)',
+    );
+
+    // Target project row carries the warning icon naming the blocker project
+    await expect(
+      page.locator('tr[data-row-key="proj:proj-core"] [role="img"][aria-label*="dependency may be violated"]'),
+    ).toHaveAttribute('aria-label', 'Starts before Ops MVP is due — dependency may be violated');
+
+    // Completed and missing-date projects remain unflagged
+    const completedArrow = page.locator(
+      'svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops/proj:proj-ops-mvp"][data-arrow-target="proj:proj-extra-1"]',
+    );
+    await expect(completedArrow).toHaveAttribute('stroke-dasharray', '4 3');
+    await expect(completedArrow).not.toHaveAttribute('stroke', '#f97316');
+    await expect(
+      page.locator('tr[data-row-key="proj:proj-extra-1"] [role="img"][aria-label*="dependency may be violated"]'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('tr[data-row-key="proj:proj-extra-2"] [role="img"][aria-label*="dependency may be violated"]'),
+    ).toHaveCount(0);
+
+    // Rolled-up arrow onto collapsed Operations Software also reflects the conflict
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    const rolledUpArrow = page.locator(
+      'svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops"][data-arrow-target="proj:proj-core"]',
+    );
+    await expect(rolledUpArrow).toHaveAttribute('stroke', '#f97316');
+    await expect(rolledUpArrow).toHaveAttribute('stroke-dasharray', '8 4');
 
     expect(errors).toEqual([]);
   });

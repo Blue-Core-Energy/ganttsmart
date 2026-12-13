@@ -1021,4 +1021,72 @@ describe('DependencyArrows component', () => {
     expect(container?.querySelectorAll('path[data-arrow-source][data-arrow-kind="issue"]')).toHaveLength(1);
     expect(container?.querySelectorAll('path[data-arrow-source][data-arrow-kind="project"]')).toHaveLength(1);
   });
+
+  it('renders violated project dependency arrows with orange 8 4 dashed stroke and tooltip conflict counts (IT-228)', async () => {
+    const bars: BarRect[] = [
+      makeBar('init:init-ops', { left: 0, right: 120, top: 40, bottom: 64 }),
+      makeBar('proj:p2', { left: 80, right: 240, top: 120, bottom: 144 }),
+      makeBar('proj:p3', { left: 280, right: 420, top: 180, bottom: 204 }),
+    ];
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'project',
+        sourceId: 'init:init-ops',
+        targetId: 'proj:p2',
+        members: [
+          { sourceId: 'proj:p1', targetId: 'proj:p2' },
+          { sourceId: 'proj:p4', targetId: 'proj:p2' },
+        ],
+        crossProject: true,
+        sourceLabel: 'Operations Software',
+        targetLabel: 'Beta Project',
+        readOnly: true,
+      },
+      {
+        kind: 'project',
+        sourceId: 'proj:p2',
+        targetId: 'proj:p3',
+        members: [{ sourceId: 'proj:p2', targetId: 'proj:p3' }],
+        crossProject: true,
+        sourceLabel: 'Beta Project',
+        targetLabel: 'Gamma Project',
+        readOnly: true,
+      },
+    ];
+    const depViolations = new Map<string, string[]>([
+      ['p2', ['p1']],
+      ['p3', ['p2']],
+    ]);
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          depViolations={depViolations}
+          bars={bars}
+          contentWidth={1000}
+        />,
+      );
+    });
+
+    const multiStem = container?.querySelector('path[data-arrow-source="init:init-ops"][data-arrow-target="proj:p2"]');
+    const multiHead = container?.querySelector('path[data-arrow-head="init:init-ops->proj:p2"]');
+    const multiHit = container?.querySelector('path[data-arrow-hit-target="init:init-ops->proj:p2"]');
+    expect(multiStem?.getAttribute('stroke')).toBe('#f97316');
+    expect(multiStem?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(multiHead?.getAttribute('fill')).toBe('#f97316');
+    expect(multiHit?.getAttribute('aria-label')).toBe(
+      'Project dependency: 2 project dependencies (1 conflict): Operations Software → Beta Project (read-only)',
+    );
+
+    const singleStem = container?.querySelector('path[data-arrow-source="proj:p2"][data-arrow-target="proj:p3"]');
+    const singleHit = container?.querySelector('path[data-arrow-hit-target="proj:p2->proj:p3"]');
+    expect(singleStem?.getAttribute('stroke')).toBe('#f97316');
+    expect(singleStem?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(singleHit?.getAttribute('aria-label')).toBe(
+      'Project dependency: Beta Project blocks Gamma Project (conflict) (read-only)',
+    );
+  });
 });

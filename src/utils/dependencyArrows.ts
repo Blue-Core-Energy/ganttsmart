@@ -237,9 +237,14 @@ export function formatArrowTooltip(arrow: {
     const src = arrow.sourceLabel || arrow.sourceId;
     const dst = arrow.targetLabel || arrow.targetId;
     if (arrow.members.length > 1) {
-      return `${arrow.members.length} project dependencies: ${src} → ${dst} (read-only)`;
+      const conflictSuffix =
+        arrow.conflictCount > 0
+          ? ` (${arrow.conflictCount} ${arrow.conflictCount === 1 ? 'conflict' : 'conflicts'})`
+          : '';
+      return `${arrow.members.length} project dependencies${conflictSuffix}: ${src} → ${dst} (read-only)`;
     }
-    return `${src} blocks ${dst} (read-only)`;
+    const conflictSuffix = arrow.violated ? ' (conflict)' : '';
+    return `${src} blocks ${dst}${conflictSuffix} (read-only)`;
   }
   const members = arrow.members.length > 0 ? arrow.members : [{ sourceId: arrow.sourceId, targetId: arrow.targetId }];
   const crossSuffix = arrow.crossProject ? ' · Cross-project' : '';

@@ -1,4 +1,4 @@
-import type { Filters, Task } from '@/types';
+import type { Filters, ProjectNode, ProjectRelationNode, Task } from '@/types';
 import { parseIsoLocal } from '@/utils/date';
 import { isTaskDone } from '@/utils/scheduleState';
 
@@ -124,6 +124,55 @@ export function computeDepViolations(tasks: Task[], today: Date): Map<string, st
       const blockedStart = effectiveStartDate(blocked, today);
       const blockerDue = parseIsoLocal(task.due);
       if (blockedStart <= blockerDue) addViolation(blockedId, task.id);
+    }
+  }
+
+  return violations;
+}
+
+export type ProjectViolationSchedule = Pick<ProjectNode, 'id' | 'name' | 'startDate' | 'targetDate' | 'statusType'> & {
+  completedAt?: string | undefined;
+};
+
+function isProjectDoneOrCanceled(project: Pick<ProjectViolationSchedule, 'statusType' | 'completedAt'>): boolean {
+  if (project.statusType === 'completed' || project.statusType === 'canceled') return true;
+  return Boolean(project.completedAt);
+}
+
+/**
+ * Detect violated project-to-project dependencies (finish-to-start `end` -> `start`):
+ * an active target project starting on or before its active blocker project's target date.
+ * Completed/canceled projects and endpoints missing the anchored date are skipped.
+ */
+export function computeProjectDepViolations(
+  relations: readonly ProjectRelationNode[],
+  projectsById: ReadonlyMap<string, ProjectViolationSchedule>,
+  _today?: Date,
+): Map<string, string[]> {
+  const violations = new Map<string, string[]>();
+  if (relations.length === 0 || projectsById.size === 0) return violations;
+
+  for (const rel of relations) {
+    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
+    if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
+
+    const source = projectsById.get(rel.projectId);
+    const target = projectsById.get(rel.relatedProjectId);
+    if (!source || !target) continue;
+    if (isProjectDoneOrCanceled(source) || isProjectDoneOrCanceled(target)) continue;
+    if (!source.targetDate || !target.startDate) continue;
+
+    const targetStart = parseIsoLocal(target.startDate);
+    const sourceEnd = parseIsoLocal(source.targetDate);
+    if (Number.isNaN(targetStart.getTime()) || Number.isNaN(sourceEnd.getTime())) continue;
+
+    if (targetStart <= sourceEnd) {
+      let list = violations.get(rel.relatedProjectId);
+      if (!list) {
+        list = [];
+        violations.set(rel.relatedProjectId, list);
+      }
+      if (!list.includes(rel.projectId)) list.push(rel.projectId);
     }
   }
 

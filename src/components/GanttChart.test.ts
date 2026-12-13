@@ -4862,3 +4862,152 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
     }
   });
 });
+
+describe('GanttChart project dependency violations (IT-228)', () => {
+  it('flags violated project rows with warning indicator and orange dashed arrow while skipping completed, canceled, and missing-date projects', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const rows = [
+      makeRow({
+        rowKey: 'proj:p-src',
+        kind: 'project',
+        id: 'SRC',
+        uuid: 'p-src',
+        projectId: 'p-src',
+        title: 'Core Platform',
+        startDate: '2026-04-01',
+        due: '2026-06-15',
+        status: 'In Progress',
+        statusType: 'started',
+      }),
+      makeRow({
+        rowKey: 'proj:p-violated',
+        kind: 'project',
+        id: 'VIO',
+        uuid: 'p-violated',
+        projectId: 'p-violated',
+        title: 'Mobile App',
+        startDate: '2026-06-01',
+        due: '2026-07-30',
+        status: 'Planned',
+        statusType: 'planned',
+      }),
+      makeRow({
+        rowKey: 'proj:p-done',
+        kind: 'project',
+        id: 'DON',
+        uuid: 'p-done',
+        projectId: 'p-done',
+        title: 'Legacy Portal',
+        startDate: '2026-05-01',
+        due: '2026-07-01',
+        status: 'Completed',
+        statusType: 'completed',
+        completedAt: '2026-06-20T00:00:00Z',
+      }),
+      makeRow({
+        rowKey: 'proj:p-no-end',
+        kind: 'project',
+        id: 'NOE',
+        uuid: 'p-no-end',
+        projectId: 'p-no-end',
+        title: 'Open Ended',
+        startDate: '2026-04-01',
+        due: '2026-04-01',
+        isDuePlaceholder: true,
+        isDueImplicit: true,
+        status: 'In Progress',
+        statusType: 'started',
+      }),
+    ];
+
+    const projectRelations = [
+      {
+        id: 'rel-violated',
+        projectId: 'p-src',
+        relatedProjectId: 'p-violated',
+        anchorType: 'end' as const,
+        relatedAnchorType: 'start' as const,
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+      {
+        id: 'rel-done',
+        projectId: 'p-src',
+        relatedProjectId: 'p-done',
+        anchorType: 'end' as const,
+        relatedAnchorType: 'start' as const,
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+      {
+        id: 'rel-no-end',
+        projectId: 'p-no-end',
+        relatedProjectId: 'p-violated',
+        anchorType: 'end' as const,
+        relatedAnchorType: 'start' as const,
+        projectMilestoneId: null,
+        relatedProjectMilestoneId: null,
+      },
+    ];
+
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          createElement(GanttChart, {
+            tasks: [],
+            unscheduledTasks: [],
+            milestones: [],
+            loading: false,
+            error: '',
+            dayWidth: 28,
+            allKnownTasks: [],
+            onCreateRelation: vi.fn(),
+            onCreateRelationsByIdentifiers: vi.fn(),
+            onRemoveRelation: vi.fn(),
+            onReorder: vi.fn(),
+            onUpdateMilestoneDate: vi.fn(),
+            activeScope: { kind: 'workspace', id: '' },
+            rows,
+            projectRelations,
+            onRescheduleRow: vi.fn().mockResolvedValue(undefined),
+            onRescheduleStartRow: vi.fn().mockResolvedValue(undefined),
+            onRescheduleRangeRow: vi.fn().mockResolvedValue(undefined),
+            rowInlineEdit: noopRowInlineEdit,
+          }),
+        );
+      });
+
+      const violatedRow = host.querySelector('tr[data-row-key="proj:p-violated"]');
+      const doneRow = host.querySelector('tr[data-row-key="proj:p-done"]');
+      const warnIcon = violatedRow?.querySelector('[role="img"][aria-label*="dependency may be violated"]');
+      expect(warnIcon?.getAttribute('aria-label')).toBe(
+        'Starts before Core Platform is due — dependency may be violated',
+      );
+      expect(doneRow?.querySelector('[role="img"][aria-label*="dependency may be violated"]')).toBeNull();
+
+      const violatedArrow = host.querySelector(
+        'path[data-arrow-kind="project"][data-arrow-source="proj:p-src"][data-arrow-target="proj:p-violated"]',
+      );
+      expect(violatedArrow?.getAttribute('stroke')).toBe('#f97316');
+      expect(violatedArrow?.getAttribute('stroke-dasharray')).toBe('8 4');
+
+      const doneArrow = host.querySelector(
+        'path[data-arrow-kind="project"][data-arrow-source="proj:p-src"][data-arrow-target="proj:p-done"]',
+      );
+      expect(doneArrow?.getAttribute('stroke')).not.toBe('#f97316');
+      expect(doneArrow?.getAttribute('stroke-dasharray')).toBe('4 3');
+    } finally {
+      await act(async () => {
+        await Promise.resolve();
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});
