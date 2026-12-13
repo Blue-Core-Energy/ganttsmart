@@ -564,6 +564,8 @@ export interface MockInitiativeWorkspaceOptions {
       status?: { id: string; name: string; type: string };
       completedAt?: string | null;
       canceledAt?: string | null;
+      initiatives?: { nodes: Array<{ id: string }> };
+      milestones?: Array<{ id: string; name: string; targetDate: string | null }>;
     }
   >;
 }
@@ -582,6 +584,8 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
   const projectUpdates: Array<{ id: string; input: Record<string, unknown> }> = [];
   const initiativeUpdates: Array<{ id: string; input: Record<string, unknown> }> = [];
   const externalLinkCreates: Array<Record<string, unknown>> = [];
+  const relationCreates: Array<{ issueId: string; relatedIssueId: string }> = [];
+  const relationDeletes: Array<{ id: string }> = [];
 
   const initiativesState: Array<{
     id: string;
@@ -975,8 +979,26 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
         }
         return { projectUpdate: { success: true } };
       },
+      issueRelationCreate: ({ variables }) => {
+        relationCreates.push({
+          issueId: typeof variables['issueId'] === 'string' ? variables['issueId'] : '',
+          relatedIssueId: typeof variables['relatedIssueId'] === 'string' ? variables['relatedIssueId'] : '',
+        });
+        return { issueRelationCreate: { success: true } };
+      },
+      issueRelationDelete: ({ variables }) => {
+        relationDeletes.push({ id: typeof variables['id'] === 'string' ? variables['id'] : '' });
+        return { issueRelationDelete: { success: true } };
+      },
     },
   });
 
-  return { projectIssueFetches, projectUpdates, initiativeUpdates, externalLinkCreates };
+  return {
+    projectIssueFetches,
+    projectUpdates,
+    initiativeUpdates,
+    externalLinkCreates,
+    relationCreates,
+    relationDeletes,
+  };
 }
