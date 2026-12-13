@@ -23,10 +23,14 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(page.locator('tr[data-row-key="proj:proj-extra-50"]')).toBeVisible();
     await expect.poll(() => projectIssueFetches).toEqual([]);
 
-    // Project ID cell renders uppercased slugId (not generic PROJ) and fits without horizontal clipping
+    // Project ID cell stays blank (IT-276: ticket IDs only in ID column)
     const coreIdCell = page.locator('tr[data-row-key="proj:proj-core"] td[data-column-key="id"]');
-    await expect(coreIdCell).toHaveText('9F8E7D6C5B4A');
-    expect(await coreIdCell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(coreIdCell).toHaveText('');
+    // Initiative ID cell is blank and health dot renders in Status column instead (IT-276)
+    await expect(page.locator('tr[data-row-key="init:init-ops"] td[data-column-key="id"]')).toHaveText('');
+    await expect(
+      page.locator('tr[data-row-key="init:init-ops"] td[data-column-key="status"] [data-health-dot]'),
+    ).toHaveCount(1);
 
     // Sub-initiative Operations Software starts collapsed; expanding reveals Ops MVP
     const initToggle = page.locator('[data-collapse-toggle="init:init-ops"]');
@@ -36,7 +40,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     await expect(page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"]')).toBeVisible();
     await expect(
       page.locator('tr[data-row-key="init:init-ops/proj:proj-ops-mvp"] td[data-column-key="id"]'),
-    ).toHaveText('A1B2C3D4E5F6');
+    ).toHaveText('');
     // Still zero issue queries until a Project row is expanded!
     await expect.poll(() => projectIssueFetches).toEqual([]);
 
@@ -63,7 +67,7 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
       coreBarBox.y + coreBarBox.height / 2,
     );
     await expect(page.getByRole('button', { name: 'Open Project' })).toBeVisible();
-    await expect(page.getByText('9F8E7D6C5B4A')).toHaveCount(2);
+    await expect(page.getByText('9F8E7D6C5B4A')).toHaveCount(1);
     await expect(page.getByText('PROJECT', { exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
 

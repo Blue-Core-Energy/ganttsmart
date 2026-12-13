@@ -734,7 +734,7 @@ test.describe('GanttSmart GCP app', () => {
     const doneBar = page.locator('[data-task-bar="ENG-100"]');
     await expect(doneBar).toBeVisible();
     await expect(doneBar).toHaveClass(/\bbar-done\b/);
-    await expect(doneBar).toContainText('✓ Done');
+    await expect(doneBar).toContainText('Finalize CAD model');
 
     // Dependency arrow renders between completed blocker ENG-100 and active ENG-101 with neutral dark-theme stroke
     const arrow = exportTarget.locator('svg path[data-arrow-source="ENG-100"][data-arrow-target="ENG-101"]');

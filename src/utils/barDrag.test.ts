@@ -32,10 +32,13 @@ describe('barDrag', () => {
       expect(resolveRestBarLabel(ongoingProject, today)).toBe('Ongoing');
     });
 
-    it('covers Done, parent progress, overdue, and remaining days', () => {
-      expect(resolveRestBarLabel(makeIssueRow(makeTask({ statusType: 'completed', due: '2026-05-05' })), today)).toBe(
-        '✓ Done',
-      );
+    it('covers Done (item title), parent progress, overdue, and remaining days', () => {
+      expect(
+        resolveRestBarLabel(
+          makeIssueRow(makeTask({ title: 'Ship telemetry', statusType: 'completed', due: '2026-05-05' })),
+          today,
+        ),
+      ).toBe('Ship telemetry');
 
       expect(
         resolveRestBarLabel(

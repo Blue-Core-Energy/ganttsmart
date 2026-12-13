@@ -267,18 +267,29 @@ describe('persistence', () => {
       expect(loadColumnWidths().id).toBe(96);
     });
 
-    it('bumps stored 96px id width to 120px once while preserving custom widths', () => {
+    it('bumps stored 96px id width through 120px to 80px once while preserving custom widths', () => {
       localStorage.setItem('gantt_column_widths', JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, id: 96, task: 340 }));
-      expect(loadColumnWidths()).toEqual({ ...DEFAULT_COLUMN_WIDTHS, id: 120, task: 340 });
+      expect(loadColumnWidths()).toEqual({ ...DEFAULT_COLUMN_WIDTHS, id: 80, task: 340 });
       expect(JSON.parse(localStorage.getItem('gantt_column_widths') ?? 'null')).toMatchObject({
-        id: 120,
+        id: 80,
         task: 340,
       });
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
 
       // Subsequent intentional resize back to 96px sticks because migration is one-shot
       saveColumnWidths({ ...DEFAULT_COLUMN_WIDTHS, id: 96 });
       expect(loadColumnWidths().id).toBe(96);
+    });
+
+    it('narrows legacy default 120px id width to 80px once after id_120 ran while preserving custom widths', () => {
+      localStorage.setItem('gantt_column_widths_id_120', '1');
+      localStorage.setItem('gantt_column_widths', JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, id: 120, task: 340 }));
+      expect(loadColumnWidths()).toEqual({ ...DEFAULT_COLUMN_WIDTHS, id: 80, task: 340 });
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
+
+      saveColumnWidths({ ...DEFAULT_COLUMN_WIDTHS, id: 120 });
+      expect(loadColumnWidths().id).toBe(120);
     });
 
     it('preserves non-96 custom id width during migration', () => {
@@ -393,7 +404,7 @@ describe('persistence', () => {
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBeNull();
     });
 
-    it('runs the full migration chain in order from legacy widths (86/80/96 -> 112/96/120)', () => {
+    it('runs the full migration chain in order from legacy widths (86/80/96 -> 112/96/80)', () => {
       localStorage.setItem(
         'gantt_column_widths',
         JSON.stringify({ ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 86, duration: 80, id: 96, task: 340 }),
@@ -403,13 +414,14 @@ describe('persistence', () => {
         start: 112,
         due: 112,
         duration: 96,
-        id: 120,
+        id: 80,
         task: 340,
       });
       expect(localStorage.getItem('gantt_column_widths_start_due_104')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_start_due_112')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
     });
 
     it('handles intermediate state after start_due_104 only (preserves intentional 86, bumps 104/80/96)', () => {
@@ -423,11 +435,12 @@ describe('persistence', () => {
         start: 112,
         due: 86,
         duration: 96,
-        id: 120,
+        id: 80,
       });
       expect(localStorage.getItem('gantt_column_widths_start_due_112')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
     });
 
     it('handles intermediate state after start_due_104 + start_due_112 (preserves 104, bumps 80/96)', () => {
@@ -442,13 +455,14 @@ describe('persistence', () => {
         start: 104,
         due: 86,
         duration: 96,
-        id: 120,
+        id: 80,
       });
       expect(localStorage.getItem('gantt_column_widths_duration_96')).toBe('1');
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
     });
 
-    it('handles intermediate state after duration_96 (preserves 104/80, bumps only id 96 -> 120)', () => {
+    it('handles intermediate state after duration_96 (preserves 104/80, bumps id 96 -> 120 -> 80)', () => {
       localStorage.setItem('gantt_column_widths_start_due_104', '1');
       localStorage.setItem('gantt_column_widths_start_due_112', '1');
       localStorage.setItem('gantt_column_widths_duration_96', '1');
@@ -461,9 +475,10 @@ describe('persistence', () => {
         start: 104,
         due: 86,
         duration: 80,
-        id: 120,
+        id: 80,
       });
       expect(localStorage.getItem('gantt_column_widths_id_120')).toBe('1');
+      expect(localStorage.getItem('gantt_column_widths_id_80')).toBe('1');
     });
 
     it('is a no-op when all migration flags are already set', () => {
@@ -471,6 +486,7 @@ describe('persistence', () => {
       localStorage.setItem('gantt_column_widths_start_due_112', '1');
       localStorage.setItem('gantt_column_widths_duration_96', '1');
       localStorage.setItem('gantt_column_widths_id_120', '1');
+      localStorage.setItem('gantt_column_widths_id_80', '1');
       const legacyCustom = { ...DEFAULT_COLUMN_WIDTHS, start: 86, due: 104, duration: 80, id: 96 };
       localStorage.setItem('gantt_column_widths', JSON.stringify(legacyCustom));
       expect(loadColumnWidths()).toEqual(legacyCustom);
@@ -704,26 +720,27 @@ describe('computeStickyColumnOffsets', () => {
     });
 
     it('clamps frozen columns downward when cumulative width exceeds MAX_FROZEN_WIDTH_RATIO', () => {
-      // id (120) + task (300) = 420 <= 520 (0.65 * 800), + assignee (128) = 548 > 520
+      // id (80) + task (300) + assignee (128) = 508 <= 520 (0.65 * 800), + status (128) = 636 > 520
       const res = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
         viewportWidth: 800,
         freezeUpTo: 'due',
       });
-      expect(res.lastFrozenKey).toBe('task');
-      expect(res.offsets).toEqual({ id: 0, task: 120 });
+      expect(res.lastFrozenKey).toBe('assignee');
+      expect(res.offsets).toEqual({ id: 0, task: 80, assignee: 380 });
 
-      // Even first column exceeds 0.65 * 150 = 97.5 -> empty
+      // Even first column exceeds 0.65 * 100 = 65 -> empty
       const tiny = computeStickyColumnOffsets(cols, DEFAULT_COLUMN_WIDTHS, {
-        viewportWidth: 150,
+        viewportWidth: 100,
         freezeUpTo: 'id',
       });
       expect(tiny).toEqual({ offsets: {}, lastFrozenKey: null, onlyTaskFrozen: false });
     });
 
     it('computes getFrozenWidthUpTo and exceedsMaxFrozenWidth accurately', () => {
-      expect(getFrozenWidthUpTo('assignee', cols, DEFAULT_COLUMN_WIDTHS)).toBe(120 + 300 + 128);
+      expect(getFrozenWidthUpTo('assignee', cols, DEFAULT_COLUMN_WIDTHS)).toBe(80 + 300 + 128);
       expect(getFrozenWidthUpTo('priority', cols, DEFAULT_COLUMN_WIDTHS)).toBe(0);
-      expect(exceedsMaxFrozenWidth('assignee', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(true);
+      expect(exceedsMaxFrozenWidth('status', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(true);
+      expect(exceedsMaxFrozenWidth('assignee', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);
       expect(exceedsMaxFrozenWidth('task', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);
       expect(exceedsMaxFrozenWidth('id', cols, DEFAULT_COLUMN_WIDTHS, 800)).toBe(false);
       expect(exceedsMaxFrozenWidth('due', cols, DEFAULT_COLUMN_WIDTHS)).toBe(false);

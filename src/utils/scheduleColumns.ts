@@ -28,7 +28,7 @@ export interface ColumnDef {
 
 /** Canonical left-to-right order. Showing or hiding a column never reorders the rest. */
 export const COLUMN_DEFS: ColumnDef[] = [
-  { key: 'id', label: 'ID', pickerLabel: 'Issue ID', defaultWidth: 120, minWidth: 70 },
+  { key: 'id', label: 'ID', pickerLabel: 'Issue ID', defaultWidth: 80, minWidth: 70 },
   { key: 'task', label: 'Issue', defaultWidth: 300, minWidth: 220, required: true },
   { key: 'assignee', label: 'Assignee', defaultWidth: 128, minWidth: 90 },
   { key: 'status', label: 'Status', defaultWidth: 128, minWidth: 90 },
@@ -82,6 +82,8 @@ const WIDTH_MIGRATIONS: readonly WidthMigration[] = [
   { flagKey: 'gantt_column_widths_duration_96', columns: ['duration'], from: 80, to: 96 },
   // ID widened from 96px to 120px to fit 12-char project/initiative slugIds.
   { flagKey: 'gantt_column_widths_id_120', columns: ['id'], from: 96, to: 120 },
+  // ID narrowed back from 120px to 80px now that PROJ/INIT badges are hidden from ID cells (IT-276).
+  { flagKey: 'gantt_column_widths_id_80', columns: ['id'], from: 120, to: 80 },
 ];
 
 const defByKey = new Map(COLUMN_DEFS.map((c) => [c.key, c]));

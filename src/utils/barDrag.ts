@@ -24,7 +24,7 @@ export interface ResolveBarDragInput {
     | 'totalChildren'
     | 'completedChildren'
     | 'isDuePlaceholder'
-  >;
+  > & { title?: string };
   geometry: TimelineGeometry;
   today: Date;
   calendar?: WorkCalendar | undefined;
@@ -65,10 +65,10 @@ export function resolveRestBarLabel(
   row: Pick<
     GanttRowItem,
     'due' | 'statusType' | 'completedAt' | 'totalChildren' | 'completedChildren' | 'isDuePlaceholder'
-  >,
+  > & { title?: string },
   today: Date,
 ): string {
-  if (isTaskDone(row)) return '✓ Done';
+  if (isTaskDone(row)) return row.title || 'Done';
   if (row.totalChildren > 0) return `${row.completedChildren}/${row.totalChildren}`;
   if (row.isDuePlaceholder) return 'Ongoing';
   const dueDate = row.due ? parseIsoLocal(row.due) : null;

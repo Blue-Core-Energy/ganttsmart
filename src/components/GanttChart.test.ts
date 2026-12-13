@@ -2871,7 +2871,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       expect(host.querySelector('th[data-column-key="status"]')?.getAttribute('data-frozen')).toBeNull();
       expect(host.querySelector('th[data-column-key="due"]')?.getAttribute('data-frozen')).toBeNull();
 
-      // At 1024px in workspace/initiative scope, id stays >= 120px so 12-char project slugs fit while all 5 columns stay pinned,
+      // At 1024px in workspace/initiative scope, id stays 80px and due stays >= 108px while all 5 columns stay pinned,
       // and manual column resize reports rendered aria-valuenow and tracks 1:1 without compressing sibling columns
       Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true, configurable: true });
       await act(async () => {
@@ -2898,8 +2898,8 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
       const taskTh1024 = host.querySelector<HTMLElement>('th[data-column-key="task"]');
       const assigneeTh1024 = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
       const dueTh1024 = host.querySelector<HTMLElement>('th[data-column-key="due"]');
-      expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(120);
-      expect(Number.parseInt(dueTh1024?.style.width ?? '0', 10)).toBe(108);
+      expect(Number.parseInt(idTh1024?.style.width ?? '0', 10)).toBe(80);
+      expect(Number.parseInt(dueTh1024?.style.width ?? '0', 10)).toBeGreaterThanOrEqual(108);
       expect(idTh1024?.getAttribute('data-frozen')).toBe('true');
       expect(assigneeTh1024?.getAttribute('data-frozen')).toBe('true');
       expect(dueTh1024?.getAttribute('data-frozen')).toBe('true');
@@ -2957,7 +2957,7 @@ describe('GanttChart row virtualization & 1024px compact columns (S-02, S-04)', 
         );
       });
       const startTh1024 = host.querySelector<HTMLElement>('th[data-column-key="start"]');
-      expect(Number.parseInt(startTh1024?.style.width ?? '0', 10)).toBe(108);
+      expect(Number.parseInt(startTh1024?.style.width ?? '0', 10)).toBeGreaterThanOrEqual(108);
       expect(startTh1024?.getAttribute('data-frozen')).toBe('true');
     } finally {
       localStorage.removeItem('gantt_column_widths');
@@ -3839,10 +3839,15 @@ describe('GanttChart column header sorting (IT-288)', () => {
     expect(dueTh).toContain('data-testid="column-filter-due"');
     expect(dueTh).not.toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*?<button/);
 
+    const statusTh = html.match(/<th[^>]*data-column-key="status"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
+    expect(statusTh).toContain('aria-sort="none"');
+    expect(statusTh).toContain('data-sort-trigger="status"');
+    expect(statusTh).toContain('lucide-arrow-up-down');
+
     const idTh = html.match(/<th[^>]*data-column-key="id"[^>]*>[\s\S]*?<\/th>/)?.[0] ?? '';
     expect(idTh).toContain('aria-sort="none"');
     expect(idTh).toContain('data-sort-trigger="id"');
-    expect(idTh).toContain('lucide-arrow-up-down');
+    expect(idTh).not.toContain('lucide-arrow-up-down');
 
     // Narrow (<90px) unsorted column (duration at 68px or id at 70px) omits hover ArrowUpDown so label never clips
     localStorage.setItem('gantt_column_widths', JSON.stringify({ duration: 68 }));
@@ -4206,19 +4211,19 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         );
       });
 
-      // Open via Shift+F10 on Assignee header at 800px width -> Freeze up to Assignee disabled with hint
-      const assigneeTh = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
-      expect(assigneeTh).not.toBeNull();
-      assigneeTh?.focus();
+      // Open via Shift+F10 on Status header at 800px width -> Freeze up to Status disabled with hint (636 > 520)
+      const statusTh = host.querySelector<HTMLElement>('th[data-column-key="status"]');
+      expect(statusTh).not.toBeNull();
+      statusTh?.focus();
       await act(async () => {
-        assigneeTh?.dispatchEvent(
+        statusTh?.dispatchEvent(
           new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }),
         );
         await Promise.resolve();
       });
       await flushContextMenu();
 
-      const menu = document.body.querySelector<HTMLElement>('[role="menu"][data-column-context-menu="assignee"]');
+      const menu = document.body.querySelector<HTMLElement>('[role="menu"][data-column-context-menu="status"]');
       expect(menu).not.toBeNull();
       const checkboxes = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]') ?? []);
       expect(checkboxes[0]?.disabled).toBe(true);
@@ -4260,7 +4265,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
         await Promise.resolve();
       });
       expect(document.body.querySelector('[role="menu"]')).toBeNull();
-      expect(document.activeElement).toBe(assigneeTh);
+      expect(document.activeElement).toBe(statusTh);
 
       // Left-clicking ColumnPicker inside an open context menu's <th> dismisses the context menu
       const idTh = host.querySelector<HTMLElement>('th[data-column-key="id"]');
@@ -4282,6 +4287,7 @@ describe('GanttChart freeze up to column context menu (IT-293)', () => {
       });
 
       // Left-clicking filter button inside an open context menu's <th> dismisses the context menu
+      const assigneeTh = host.querySelector<HTMLElement>('th[data-column-key="assignee"]');
       await act(async () => {
         assigneeTh?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
         await Promise.resolve();

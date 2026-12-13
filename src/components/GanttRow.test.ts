@@ -478,7 +478,7 @@ const makeRow = (overrides: Partial<GanttRowItem> = {}): GanttRowItem =>
   });
 
 describe('GanttRow - Unified row kinds (initiative and project)', () => {
-  it('renders an initiative row with data-row-kind, rowKey bar attr, health dot, em-dash deps, and no connection dots', () => {
+  it('renders an initiative row with data-row-kind, rowKey bar attr, health dot in status, blank ID cell, em-dash deps, and no connection dots', () => {
     const row = makeRow({
       rowKey: 'init:init-uuid-1',
       kind: 'initiative',
@@ -492,7 +492,7 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
       createElement(GanttRow, {
         ...defaultProps,
         row,
-        visibleColumns: ['id', 'task', 'blockedBy', 'blocks'],
+        visibleColumns: ['id', 'task', 'status', 'blockedBy', 'blocks'],
         rowInlineEdit: noopRowInlineEdit,
         onConnectStart: vi.fn(),
         onCreateRelationsByIdentifiers: vi.fn(() => Promise.resolve({ added: [], failed: [] })),
@@ -506,6 +506,7 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
     expect(html).toContain('bg-bg-header/60');
     expect(html).toContain('data-health-dot="atRisk"');
     expect(html).toContain('bg-medium');
+    expect(html).not.toContain('>INIT</span>');
     expect(html).toContain('data-blocked-by-cell="init:init-uuid-1"');
     expect(html).toContain('data-blocks-cell="init:init-uuid-1"');
     expect(html).not.toContain('ENG-1');
@@ -513,7 +514,7 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
     expect(html).not.toContain('data-connect-dot');
   });
 
-  it('renders a project row with inline milestone diamonds and loading spinner when isLoadingChildren is true', () => {
+  it('renders a project row with blank ID cell, inline milestone diamonds, and loading spinner when isLoadingChildren is true', () => {
     const row = makeRow({
       rowKey: 'init:1/proj:proj-1',
       kind: 'project',
@@ -548,7 +549,7 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
     expect(html).toContain('data-row-kind="project"');
     expect(html).toContain('data-task-bar="init:1/proj:proj-1"');
     expect(html).toContain('bg-bg-header/35');
-    expect(html).toContain('>PROJ</span>');
+    expect(html).not.toContain('>PROJ</span>');
     // Loading spinner in tree gutter instead of chevron
     expect(html).toContain('data-loading-children="init:1/proj:proj-1"');
     expect(html).toContain('animate-spin');
@@ -563,7 +564,7 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
     expect(html).toContain('left:230px');
   });
 
-  it('renders project slugId in ID cell when present and falls back to PROJ when empty', () => {
+  it('leaves ID cell blank for project rows even when slugId is present, and uses neutral Due date color + title on completed bars (IT-276)', () => {
     const slugRow = makeRow({
       rowKey: 'proj:proj-1',
       kind: 'project',
@@ -584,29 +585,46 @@ describe('GanttRow - Unified row kinds (initiative and project)', () => {
     );
 
     expect(slugHtml).toContain('data-task-id="5114378DA6DE"');
-    expect(slugHtml).toContain('>5114378DA6DE</span>');
+    expect(slugHtml).not.toContain('>5114378DA6DE</span>');
     expect(slugHtml).not.toContain('>PROJ</span>');
-    expect(slugHtml).toContain('aria-label="5114378DA6DE: GanttSmart');
+    expect(slugHtml).toContain('aria-label="GanttSmart');
 
-    const emptyIdRow = makeRow({
-      rowKey: 'proj:proj-2',
-      kind: 'project',
-      id: '',
-      uuid: 'proj-2',
-      title: 'Fallback Project',
-      health: null,
-      projectId: 'proj-2',
-      projectName: 'Fallback Project',
+    const overdueIssue = makeIssueRow({
+      id: 'ENG-77',
+      title: 'Overdue check',
+      due: '2026-05-01',
+      statusType: 'started',
     });
-
-    const fallbackHtml = renderToStaticMarkup(
+    const overdueHtml = renderToStaticMarkup(
       createElement(GanttRow, {
         ...defaultProps,
-        row: emptyIdRow,
+        row: overdueIssue,
+        visibleColumns: ['id', 'task', 'due'],
       }),
     );
+    expect(overdueHtml).toContain('>ENG-77</a>');
+    const overdueDueMatch = overdueHtml.match(/<button[^>]*data-due-cell="ENG-77"[^>]*>/)?.[0] ?? '';
+    expect(overdueDueMatch).toContain('style="color:var(--color-text-secondary)"');
+    expect(overdueDueMatch).not.toContain('var(--color-urgent)');
+    expect(overdueDueMatch).not.toContain('var(--color-high)');
 
-    expect(fallbackHtml).toContain('>PROJ</span>');
+    const doneIssue = makeIssueRow({
+      id: 'ENG-88',
+      title: 'Completed task title',
+      due: '2026-05-01',
+      statusType: 'completed',
+    });
+    const doneHtml = renderToStaticMarkup(
+      createElement(GanttRow, {
+        ...defaultProps,
+        row: doneIssue,
+        visibleColumns: ['id', 'task', 'due'],
+      }),
+    );
+    expect(doneHtml).toContain('var(--color-text-primary)');
+    expect(doneHtml).not.toContain('var(--color-done-due)');
+    expect(doneHtml).toContain('Completed task title');
+    expect(doneHtml).not.toContain('✓ Done');
   });
 
   it('formats Start and Due cells with years when multiYear is true', () => {

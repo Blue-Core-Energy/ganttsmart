@@ -122,7 +122,7 @@ test.describe('GanttSmart GCP app', () => {
     await expect(bubble101).toHaveAttribute('title', 'Done — click to change');
     await expect(row101).toHaveAttribute('data-task-done', 'true');
     await expect(bar101).toHaveClass(/\bbar-done\b/);
-    await expect(bar101).toContainText('✓ Done');
+    await expect(bar101).toContainText('Design valve manifold');
     await expect(page.getByText('Status → Done')).toBeVisible();
     await expect(page.getByText('Manifold details')).toHaveCount(0);
     expect(stateUpdates[0]).toEqual({ id: 'uuid-1', stateId: 'st-done' });
