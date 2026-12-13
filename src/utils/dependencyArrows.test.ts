@@ -1487,6 +1487,137 @@ describe('resolveProjectDependencyEdges (IT-226)', () => {
     ).toBe('Alpha (start) → Gamma (end) (read-only)');
   });
 
+  it('resolves milestone-anchored project dependencies onto milestoneAnchors, rolls up on collapse, and skips unscheduled milestones (IT-231)', () => {
+    const bars = [bar('proj:p1', 40, 100, 300), bar('proj:p2', 100, 360, 560)];
+    const milestoneAnchors: BarRect[] = [
+      { rowKey: 'proj:p1::ms:ms-1', id: 'ms:ms-1', left: 213, right: 227, top: 45, bottom: 59, centerY: 52 },
+      { rowKey: 'proj:p2::ms:ms-2', id: 'ms:ms-2', left: 413, right: 427, top: 105, bottom: 119, centerY: 112 },
+    ];
+    const projectsById = new Map([
+      [
+        'p1',
+        makeProject({
+          id: 'p1',
+          name: 'Alpha',
+          milestones: [
+            { id: 'ms-1', name: 'Alpha Beta', targetDate: '2026-05-15' },
+            { id: 'ms-unsched', name: 'Undated', targetDate: null },
+          ],
+        }),
+      ],
+      [
+        'p2',
+        makeProject({
+          id: 'p2',
+          name: 'Beta',
+          milestones: [{ id: 'ms-2', name: 'Beta GA', targetDate: '2026-06-10' }],
+        }),
+      ],
+    ]);
+    const mkMsRel = (
+      id: string,
+      projectId: string,
+      relatedProjectId: string,
+      anchorType: ProjectRelationNode['anchorType'],
+      relatedAnchorType: ProjectRelationNode['relatedAnchorType'],
+      projectMilestoneId: string | null,
+      relatedProjectMilestoneId: string | null,
+    ): ProjectRelationNode => ({
+      id,
+      projectId,
+      relatedProjectId,
+      anchorType,
+      relatedAnchorType,
+      projectMilestoneId,
+      relatedProjectMilestoneId,
+    });
+
+    const projectRelations = [
+      mkMsRel('r-ms-ms', 'p1', 'p2', 'milestone', 'milestone', 'ms-1', 'ms-2'),
+      mkMsRel('r-end-ms', 'p1', 'p2', 'end', 'milestone', null, 'ms-2'),
+      mkMsRel('r-ms-unsched', 'p1', 'p2', 'milestone', 'start', 'ms-unsched', null),
+    ];
+
+    const edges = resolveProjectDependencyEdges({
+      projectRelations,
+      bars,
+      milestoneAnchors,
+      projectsById,
+      violatedRelationIds: new Set(['r-end-ms']),
+    });
+    expect(edges).toHaveLength(2);
+    expect(edges[0]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1::ms:ms-1',
+      targetId: 'proj:p2::ms:ms-2',
+      fromAnchor: 'milestone',
+      toAnchor: 'milestone',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: false }],
+      crossProject: true,
+      sourceLabel: 'Alpha · Alpha Beta',
+      targetLabel: 'Beta · Beta GA',
+      readOnly: true,
+    });
+    expect(
+      formatArrowTooltip({
+        ...at(edges, 0),
+        violated: false,
+        conflictCount: 0,
+      }),
+    ).toBe('Alpha · Alpha Beta (milestone) → Beta · Beta GA (milestone) (read-only)');
+    expect(edges[1]).toEqual({
+      kind: 'project',
+      sourceId: 'proj:p1',
+      targetId: 'proj:p2::ms:ms-2',
+      toAnchor: 'milestone',
+      members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: true }],
+      crossProject: true,
+      sourceLabel: 'Alpha',
+      targetLabel: 'Beta · Beta GA',
+      readOnly: true,
+    });
+
+    // Collapsed parent initiative rolls milestone-anchored edges up onto the initiative bar
+    const collapsedEdges = resolveProjectDependencyEdges({
+      projectRelations: [mkMsRel('r-ms-start', 'p1', 'p2', 'milestone', 'start', 'ms-1', null)],
+      bars: [bar('init:init-ops', 40, 100, 300), bar('proj:p2', 100, 360, 560)],
+      milestoneAnchors,
+      projectHiddenInto: new Map([['proj:p1', 'init:init-ops']]),
+      rowLabels: new Map([
+        ['init:init-ops', 'Operations'],
+        ['proj:p2', 'Beta'],
+      ]),
+      projectsById,
+    });
+    expect(collapsedEdges).toHaveLength(1);
+    expect(collapsedEdges[0]?.sourceId).toBe('init:init-ops');
+    expect(collapsedEdges[0]?.targetId).toBe('proj:p2');
+    expect(collapsedEdges[0]?.fromAnchor).toBe('milestone');
+    expect(collapsedEdges[0]?.sourceLabel).toBe('Operations');
+
+    // Shared project under multiple expanded initiatives disambiguates milestone anchors via nearest shared prefix
+    const sharedEdges = resolveProjectDependencyEdges({
+      projectRelations: [mkMsRel('r-shared-ms', 'p1', 'p2', 'milestone', 'start', 'ms-1', null)],
+      bars: [bar('init:i1/proj:p2', 40, 360, 560), bar('init:i2/proj:p2', 160, 360, 560)],
+      milestoneAnchors: [
+        { rowKey: 'init:i1/proj:p1::ms:ms-1', id: 'ms:ms-1', left: 213, right: 227, top: 30, bottom: 44, centerY: 37 },
+        {
+          rowKey: 'init:i2/proj:p1::ms:ms-1',
+          id: 'ms:ms-1',
+          left: 213,
+          right: 227,
+          top: 150,
+          bottom: 164,
+          centerY: 157,
+        },
+      ],
+      projectsById,
+    });
+    expect(sharedEdges).toHaveLength(1);
+    expect(sharedEdges[0]?.sourceId).toBe('init:i1/proj:p1::ms:ms-1');
+    expect(sharedEdges[0]?.targetId).toBe('init:i1/proj:p2');
+  });
+
   it('routes start->start, end->end, and start->end edges with signed stubs and mirrored right-edge arrowheads (IT-227)', () => {
     const routed = routeDependencyArrows([
       // start -> start: exits left (fromX=120), enters left (toX=180) via gutter

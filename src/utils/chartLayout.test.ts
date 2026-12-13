@@ -40,7 +40,7 @@ describe('buildChartLayout', () => {
       today,
       headerHeight,
     });
-    expect(layout).toEqual({ rowSlots: [], bars: [], obstacles: [], contentHeight: 0 });
+    expect(layout).toEqual({ rowSlots: [], bars: [], milestoneAnchors: [], obstacles: [], contentHeight: 0 });
   });
 
   it('lays out single-project scope with pinned milestone header, cumulative row tops, bars, and narrow-bar labels', () => {
@@ -482,5 +482,90 @@ describe('buildChartLayout', () => {
       ['row', 'EXT-U1'],
     ]);
     expect(layout.bars).toEqual([]);
+  });
+
+  it('exposes inline project milestone diamond anchors in milestoneAnchors for initiative/workspace rows (IT-231)', () => {
+    const geometry = createTimelineGeometry({
+      chartStart: new Date('2026-05-01T00:00:00'),
+      totalDays: 30,
+      dayWidth: 20,
+      timeScale: 'day',
+      fixedColsWidth: 300,
+      today,
+    });
+    const projRow = makeRow({
+      rowKey: 'init:init-1/proj:proj-1',
+      kind: 'project',
+      id: 'PROJ-1',
+      uuid: 'proj-1',
+      title: 'Project Alpha',
+      projectId: 'proj-1',
+      startDate: '2026-05-02',
+      due: '2026-05-25',
+      milestones: [
+        makeMilestone({ id: 'ms-1', name: 'Beta', targetDate: '2026-05-10' }),
+        makeMilestone({ id: 'ms-unsched', name: 'Undated', targetDate: null }),
+      ],
+    });
+
+    const layout = buildChartLayout({
+      rows: [projRow],
+      projectGroups: [],
+      collapsed: new Set(),
+      scope: { kind: 'initiative', id: 'init-1' },
+      geometry,
+      today,
+      headerHeight: 40,
+    });
+
+    expect(layout.milestoneAnchors).toHaveLength(1);
+    const anchor = layout.milestoneAnchors[0];
+    // 2026-05-10 is dayOffset 9 -> x = 300 + 9*20 + 10 = 490
+    expect(anchor).toEqual({
+      rowKey: 'init:init-1/proj:proj-1::ms:ms-1',
+      id: 'ms:ms-1',
+      left: 483,
+      right: 497,
+      top: 51,
+      bottom: 65,
+      centerY: 58,
+      connectable: false,
+    });
+    // Bars registry stays strictly project/issue bars without milestone anchors
+    expect(layout.bars.map((b) => b.rowKey)).toEqual(['init:init-1/proj:proj-1']);
+
+    // Multi-lane inline milestones on the same project row use lane-shifted centerY
+    const multiRow = makeRow({
+      rowKey: 'init:init-1/proj:proj-multi',
+      kind: 'project',
+      id: 'PROJ-2',
+      uuid: 'proj-multi',
+      title: 'Project Multi',
+      projectId: 'proj-multi',
+      startDate: '2026-05-02',
+      due: '2026-05-25',
+      milestones: [
+        makeMilestone({ id: 'ms-a', name: 'Very Long Alpha Milestone', targetDate: '2026-05-10' }),
+        makeMilestone({ id: 'ms-b', name: 'Very Long Beta Milestone', targetDate: '2026-05-11' }),
+      ],
+    });
+    const multiLayout = buildChartLayout({
+      rows: [multiRow],
+      projectGroups: [],
+      collapsed: new Set(),
+      scope: { kind: 'initiative', id: 'init-1' },
+      geometry,
+      today,
+      headerHeight: 40,
+    });
+    expect(multiLayout.milestoneAnchors).toHaveLength(2);
+    const [a0, a1] = multiLayout.milestoneAnchors;
+    expect(a0?.centerY).not.toBe(a1?.centerY);
+    const expectedCy0 =
+      40 + geometry.milestoneRect({ dayOffset: 9, labelWidth: 100, lane: 0, hasMultipleLanes: true }).top + 8;
+    const expectedCy1 =
+      40 + geometry.milestoneRect({ dayOffset: 10, labelWidth: 100, lane: 1, hasMultipleLanes: true }).top + 8;
+    expect(a0?.centerY).toBe(expectedCy0);
+    expect(a1?.centerY).toBe(expectedCy1);
   });
 });

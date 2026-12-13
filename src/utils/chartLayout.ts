@@ -49,6 +49,7 @@ export type ChartRowSlot =
 export interface ChartLayout {
   rowSlots: ChartRowSlot[];
   bars: BarRect[];
+  milestoneAnchors: BarRect[];
   obstacles: ObstacleRect[];
   contentHeight: number;
 }
@@ -143,12 +144,13 @@ export function buildChartLayout({
         )));
 
   if (!hasContent) {
-    return { rowSlots: [], bars: [], obstacles: [], contentHeight: 0 };
+    return { rowSlots: [], bars: [], milestoneAnchors: [], obstacles: [], contentHeight: 0 };
   }
 
   const today = inputToday ?? geometry.today;
   const rowSlots: ChartRowSlot[] = [];
   const bars: BarRect[] = [];
+  const milestoneAnchors: BarRect[] = [];
   const obstacles: ObstacleRect[] = [];
   let y = headerHeight;
 
@@ -252,7 +254,31 @@ export function buildChartLayout({
       const inRange = milestonesInRange(scheduled);
       if (inRange.length > 0) {
         const lanes = assignMilestoneLanes(inRange, geometry.dayWidth, geometry.timelineWidth);
-        addMilestoneObstacles(inRange, lanes, rowTop, lanes.size > 1, row.rowKey, rowHeight);
+        const hasMultipleLanes = lanes.size > 1;
+        addMilestoneObstacles(inRange, lanes, rowTop, hasMultipleLanes, row.rowKey, rowHeight);
+        for (const m of inRange) {
+          const width = estimateMilestoneWidth(m.name);
+          const lane = lanes.get(m.id) ?? 0;
+          const msRect = geometry.milestoneRect({
+            dayOffset: m.dayOffset,
+            labelWidth: width,
+            lane,
+            hasMultipleLanes,
+            rowHeight,
+          });
+          const diamondX = geometry.fixedColsWidth + msRect.x;
+          const diamondCy = hasMultipleLanes ? rowTop + msRect.top + msRect.height / 2 : cy;
+          milestoneAnchors.push({
+            rowKey: `${row.rowKey}::ms:${m.id}`,
+            id: `ms:${m.id}`,
+            left: diamondX - 7,
+            right: diamondX + 7,
+            top: diamondCy - 7,
+            bottom: diamondCy + 7,
+            centerY: diamondCy,
+            connectable: false,
+          });
+        }
       }
     }
 
@@ -407,5 +433,5 @@ export function buildChartLayout({
     }
   }
 
-  return { rowSlots, bars, obstacles, contentHeight: y };
+  return { rowSlots, bars, milestoneAnchors, obstacles, contentHeight: y };
 }

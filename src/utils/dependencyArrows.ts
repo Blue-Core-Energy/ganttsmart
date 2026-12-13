@@ -298,9 +298,14 @@ export function buildBarRectIndex(bars: readonly BarRect[]): BarRectIndex {
   return { byRowKey, byId };
 }
 
+export function stripMilestoneAnchorSuffix(id: string): string {
+  const idx = id.indexOf('::ms:');
+  return idx === -1 ? id : id.slice(0, idx);
+}
+
 function sharedRowKeyPrefixDepth(a: string, b: string): number {
-  const pa = a.split('/');
-  const pb = b.split('/');
+  const pa = stripMilestoneAnchorSuffix(a).split('/');
+  const pb = stripMilestoneAnchorSuffix(b).split('/');
   const limit = Math.min(pa.length - 1, pb.length - 1);
   let depth = 0;
   while (depth < limit && pa[depth] === pb[depth]) depth++;
@@ -1697,9 +1702,14 @@ export function resolveDependencyEdges(
 export interface ResolveProjectDependencyEdgesOptions {
   projectRelations: readonly ProjectRelationNode[];
   bars: readonly BarRect[];
+  /** Positioned inline project milestone diamond anchors emitted by `buildChartLayout`. */
+  milestoneAnchors?: readonly BarRect[];
   projectHiddenInto?: ReadonlyMap<string, string>;
   rowLabels?: ReadonlyMap<string, string>;
-  projectsById?: ReadonlyMap<string, { name: string }>;
+  projectsById?: ReadonlyMap<
+    string,
+    { name: string; milestones?: ReadonlyArray<{ id: string; name?: string | undefined }> | undefined }
+  >;
   initiativesById?: ReadonlyMap<string, { name: string }>;
   /** Optional set of violated `ProjectRelationNode.id` values for per-anchor violation flagging. */
   violatedRelationIds?: ReadonlySet<string>;
@@ -1708,26 +1718,29 @@ export interface ResolveProjectDependencyEdgesOptions {
 }
 
 function projectIdFromBarRowKey(rowKey: string): string | null {
-  const lastSlash = rowKey.lastIndexOf('/');
-  const lastSeg = lastSlash === -1 ? rowKey : rowKey.slice(lastSlash + 1);
+  const baseKey = stripMilestoneAnchorSuffix(rowKey);
+  const lastSlash = baseKey.lastIndexOf('/');
+  const lastSeg = lastSlash === -1 ? baseKey : baseKey.slice(lastSlash + 1);
   return lastSeg.startsWith('proj:') ? lastSeg.slice(5) : null;
 }
 
 function initiativeIdFromBarRowKey(rowKey: string): string | null {
-  const lastSlash = rowKey.lastIndexOf('/');
-  const lastSeg = lastSlash === -1 ? rowKey : rowKey.slice(lastSlash + 1);
+  const baseKey = stripMilestoneAnchorSuffix(rowKey);
+  const lastSlash = baseKey.lastIndexOf('/');
+  const lastSeg = lastSlash === -1 ? baseKey : baseKey.slice(lastSlash + 1);
   return lastSeg.startsWith('init:') ? lastSeg.slice(5) : null;
 }
 
 /**
- * Resolve read-only date-anchored (`start` / `end`) project-to-project dependency edges.
- * Projects inside collapsed initiatives roll up via `projectHiddenInto`, self-loops are suppressed,
- * and shared projects visible under multiple expanded initiatives pick the nearest/shared-container
+ * Resolve read-only date- and milestone-anchored (`start` / `end` / `milestone`) project-to-project
+ * dependency edges. Projects inside collapsed initiatives roll up via `projectHiddenInto`, self-loops
+ * are suppressed, and shared projects visible under multiple expanded initiatives pick the nearest/shared-container
  * pair by `sharedRowKeyPrefixDepth` + minimum vertical distance (unless `fanOutMode === 'all'`).
  */
 export function resolveProjectDependencyEdges({
   projectRelations,
   bars,
+  milestoneAnchors = [],
   projectHiddenInto,
   rowLabels,
   projectsById,
@@ -1735,7 +1748,7 @@ export function resolveProjectDependencyEdges({
   violatedRelationIds,
   fanOutMode = 'nearest',
 }: ResolveProjectDependencyEdgesOptions): DependencyEdge[] {
-  if (projectRelations.length === 0 || bars.length === 0) return [];
+  if (projectRelations.length === 0 || (bars.length === 0 && milestoneAnchors.length === 0)) return [];
 
   const barsByRowKey = new Map<string, BarRect>();
   const barsByProjectId = new Map<string, BarRect[]>();
@@ -1755,15 +1768,44 @@ export function resolveProjectDependencyEdges({
     }
   }
 
-  const resolveEndpointLabel = (barKey: string, hiddenAnchor: string | undefined, projectId: string): string => {
-    const fromRows = rowLabels?.get(barKey);
-    if (fromRows) return fromRows;
-    if (hiddenAnchor) {
-      const initId = initiativeIdFromBarRowKey(hiddenAnchor);
-      const initName = initId ? initiativesById?.get(initId)?.name : undefined;
-      if (initName) return initName;
+  const milestoneAnchorsByProjAndId = new Map<string, BarRect[]>();
+  for (const ma of milestoneAnchors) {
+    if (!isValidBarRect(ma)) continue;
+    const pid = projectIdFromBarRowKey(ma.rowKey);
+    const msId = ma.id.startsWith('ms:') ? ma.id.slice(3) : ma.id;
+    if (!pid || !msId) continue;
+    const key = `${pid}::${msId}`;
+    let list = milestoneAnchorsByProjAndId.get(key);
+    if (!list) {
+      list = [];
+      milestoneAnchorsByProjAndId.set(key, list);
     }
-    return projectsById?.get(projectId)?.name ?? barKey;
+    list.push(ma);
+  }
+
+  const resolveEndpointLabel = (
+    barKey: string,
+    hiddenAnchor: string | undefined,
+    projectId: string,
+    anchorType: ProjectRelationNode['anchorType'],
+    milestoneId: string | null,
+  ): string => {
+    const baseKey = stripMilestoneAnchorSuffix(barKey);
+    const projInfo = projectsById?.get(projectId);
+    const fromRows = rowLabels?.get(baseKey);
+    let baseLabel = fromRows;
+    if (!baseLabel && hiddenAnchor) {
+      const initId = initiativeIdFromBarRowKey(hiddenAnchor);
+      baseLabel = initId ? initiativesById?.get(initId)?.name : undefined;
+    }
+    if (!baseLabel) {
+      baseLabel = projInfo?.name ?? baseKey;
+    }
+    if (!hiddenAnchor && anchorType === 'milestone' && milestoneId) {
+      const msName = projInfo?.milestones?.find((m) => m.id === milestoneId)?.name;
+      if (msName) return `${baseLabel} · ${msName}`;
+    }
+    return baseLabel;
   };
 
   const edges = new Map<string, DependencyEdge>();
@@ -1777,12 +1819,12 @@ export function resolveProjectDependencyEdges({
   ) => {
     const sourceId = sourceBar.rowKey;
     const targetId = targetBar.rowKey;
-    if (sourceId === targetId) return;
+    if (stripMilestoneAnchorSuffix(sourceId) === stripMilestoneAnchorSuffix(targetId)) return;
 
     const fromSide: ArrowExitSide = rel.anchorType === 'start' ? 'left' : 'right';
     const toSide: ArrowEntrySide = rel.relatedAnchorType === 'end' ? 'right' : 'left';
     const kind: DependencyEdgeKind = 'project';
-    const key = `${kind}:${sourceId}:${fromSide}->${targetId}:${toSide}`;
+    const key = `${kind}:${sourceId}:${rel.anchorType}->${targetId}:${rel.relatedAnchorType}`;
     let edge = edges.get(key);
     if (!edge) {
       const nextEdge: DependencyEdge = compact({
@@ -1795,8 +1837,14 @@ export function resolveProjectDependencyEdges({
         toAnchor: rel.relatedAnchorType !== 'start' ? rel.relatedAnchorType : undefined,
         members: [] as DependencyEdge['members'],
         crossProject: true,
-        sourceLabel: resolveEndpointLabel(sourceId, srcHidden, rel.projectId),
-        targetLabel: resolveEndpointLabel(targetId, dstHidden, rel.relatedProjectId),
+        sourceLabel: resolveEndpointLabel(sourceId, srcHidden, rel.projectId, rel.anchorType, rel.projectMilestoneId),
+        targetLabel: resolveEndpointLabel(
+          targetId,
+          dstHidden,
+          rel.relatedProjectId,
+          rel.relatedAnchorType,
+          rel.relatedProjectMilestoneId,
+        ),
         readOnly: true,
       });
       edge = nextEdge;
@@ -1820,7 +1868,6 @@ export function resolveProjectDependencyEdges({
   };
 
   for (const rel of projectRelations) {
-    if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') continue;
     if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
 
     const srcHidden = projectHiddenInto?.get(`proj:${rel.projectId}`) ?? projectHiddenInto?.get(rel.projectId);
@@ -1832,8 +1879,24 @@ export function resolveProjectDependencyEdges({
 
     const srcExact = srcHidden ? barsByRowKey.get(srcHidden) : undefined;
     const dstExact = dstHidden ? barsByRowKey.get(dstHidden) : undefined;
-    const srcCandidates = srcHidden ? (srcExact ? [srcExact] : []) : (barsByProjectId.get(rel.projectId) ?? []);
-    const dstCandidates = dstHidden ? (dstExact ? [dstExact] : []) : (barsByProjectId.get(rel.relatedProjectId) ?? []);
+    const srcCandidates = srcHidden
+      ? srcExact
+        ? [srcExact]
+        : []
+      : rel.anchorType === 'milestone'
+        ? rel.projectMilestoneId
+          ? (milestoneAnchorsByProjAndId.get(`${rel.projectId}::${rel.projectMilestoneId}`) ?? [])
+          : []
+        : (barsByProjectId.get(rel.projectId) ?? []);
+    const dstCandidates = dstHidden
+      ? dstExact
+        ? [dstExact]
+        : []
+      : rel.relatedAnchorType === 'milestone'
+        ? rel.relatedProjectMilestoneId
+          ? (milestoneAnchorsByProjAndId.get(`${rel.relatedProjectId}::${rel.relatedProjectMilestoneId}`) ?? [])
+          : []
+        : (barsByProjectId.get(rel.relatedProjectId) ?? []);
     if (srcCandidates.length === 0 || dstCandidates.length === 0) continue;
 
     if (fanOutMode === 'all') {

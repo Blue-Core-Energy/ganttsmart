@@ -775,4 +775,76 @@ describe('computeProjectDepViolations (IT-228)', () => {
     expect(violations.get('p-sf-bad')).toEqual(['p-src']);
     expect(computeViolatedProjectRelationIds(relations, projectsById)).toEqual(new Set(['ss-bad', 'ee-bad', 'sf-bad']));
   });
+
+  it('detects violations for milestone-anchored project dependencies and skips undated milestones (IT-231)', () => {
+    const projectsById = new Map([
+      [
+        'p-src',
+        makeProject({
+          id: 'p-src',
+          name: 'Source',
+          startDate: '2026-04-01',
+          targetDate: '2026-08-30',
+          milestones: [
+            { id: 'ms-src', name: 'Src MS', targetDate: '2026-06-15' },
+            { id: 'ms-unsched', name: 'Undated MS', targetDate: null },
+          ],
+        }),
+      ],
+      [
+        'p-dst-bad',
+        makeProject({
+          id: 'p-dst-bad',
+          name: 'Bad Target',
+          startDate: '2026-06-01',
+          targetDate: '2026-10-01',
+          milestones: [{ id: 'ms-dst-bad', name: 'Early MS', targetDate: '2026-06-10' }],
+        }),
+      ],
+      [
+        'p-dst-ok',
+        makeProject({
+          id: 'p-dst-ok',
+          name: 'OK Target',
+          startDate: '2026-06-15',
+          targetDate: '2026-10-01',
+          milestones: [{ id: 'ms-dst-ok', name: 'Late MS', targetDate: '2026-06-20' }],
+        }),
+      ],
+    ]);
+
+    const mkRel = (
+      id: string,
+      projectId: string,
+      relatedProjectId: string,
+      anchorType: ProjectRelationNode['anchorType'],
+      relatedAnchorType: ProjectRelationNode['relatedAnchorType'],
+      projectMilestoneId: string | null,
+      relatedProjectMilestoneId: string | null,
+    ): ProjectRelationNode => ({
+      id,
+      projectId,
+      relatedProjectId,
+      anchorType,
+      relatedAnchorType,
+      projectMilestoneId,
+      relatedProjectMilestoneId,
+    });
+
+    const relations = [
+      mkRel('ms-start-bad', 'p-src', 'p-dst-bad', 'milestone', 'start', 'ms-src', null), // 2026-06-01 < 2026-06-15
+      mkRel('ms-start-ok', 'p-src', 'p-dst-ok', 'milestone', 'start', 'ms-src', null), // 2026-06-15 == 2026-06-15
+      mkRel('ms-ms-bad', 'p-src', 'p-dst-bad', 'milestone', 'milestone', 'ms-src', 'ms-dst-bad'), // 2026-06-10 < 2026-06-15
+      mkRel('ms-ms-ok', 'p-src', 'p-dst-ok', 'milestone', 'milestone', 'ms-src', 'ms-dst-ok'), // 2026-06-20 >= 2026-06-15
+      mkRel('end-ms-bad', 'p-src', 'p-dst-ok', 'end', 'milestone', null, 'ms-dst-ok'), // 2026-06-20 < 2026-08-30
+      mkRel('unsched-ms', 'p-src', 'p-dst-bad', 'milestone', 'start', 'ms-unsched', null), // null targetDate skipped
+    ];
+
+    const violatedIds = computeViolatedProjectRelationIds(relations, projectsById);
+    expect(violatedIds).toEqual(new Set(['ms-start-bad', 'ms-ms-bad', 'end-ms-bad']));
+
+    const violations = computeProjectDepViolations(relations, projectsById);
+    expect(violations.get('p-dst-bad')).toEqual(['p-src']);
+    expect(violations.get('p-dst-ok')).toEqual(['p-src']);
+  });
 });

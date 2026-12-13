@@ -1189,4 +1189,99 @@ describe('DependencyArrows component', () => {
     expect(eeStem?.getAttribute('d')).toMatch(/^M 270 52 /);
     expect(sfStem?.getAttribute('d')).toMatch(/^M 130 52 /);
   });
+
+  it('renders milestone-anchored project arrows onto milestone diamond coordinates and highlights on project hover (IT-231)', async () => {
+    const bars: BarRect[] = [
+      makeBar('proj:p1', { left: 100, right: 300, top: 40, bottom: 64 }),
+      makeBar('proj:p2', { left: 320, right: 500, top: 100, bottom: 124 }),
+    ];
+    const milestoneAnchors: BarRect[] = [
+      { rowKey: 'proj:p1::ms:ms-1', id: 'ms:ms-1', left: 213, right: 227, top: 45, bottom: 59, centerY: 52 },
+      { rowKey: 'proj:p2::ms:ms-2', id: 'ms:ms-2', left: 393, right: 407, top: 105, bottom: 119, centerY: 112 },
+    ];
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'project',
+        sourceId: 'proj:p1::ms:ms-1',
+        targetId: 'proj:p2::ms:ms-2',
+        fromAnchor: 'milestone',
+        toAnchor: 'milestone',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: false }],
+        crossProject: true,
+        sourceLabel: 'Alpha · Ops Beta',
+        targetLabel: 'Beta · Core GA',
+        readOnly: true,
+      },
+      {
+        kind: 'project',
+        sourceId: 'proj:p1',
+        targetId: 'proj:p2::ms:ms-2',
+        toAnchor: 'milestone',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: true }],
+        crossProject: true,
+        sourceLabel: 'Alpha',
+        targetLabel: 'Beta · Core GA',
+        readOnly: true,
+      },
+    ];
+
+    const onRemoveArrow = vi.fn();
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          milestoneAnchors={milestoneAnchors}
+          contentWidth={1000}
+          hoveredTaskId="proj:p1"
+        />,
+      );
+    });
+
+    const stem = container?.querySelector(
+      'path[data-arrow-kind="project"][data-arrow-source="proj:p1::ms:ms-1"][data-arrow-target="proj:p2::ms:ms-2"]',
+    );
+    const head = container?.querySelector('path[data-arrow-head="proj:p1::ms:ms-1->proj:p2::ms:ms-2"]');
+    const hit = container?.querySelector('path[data-arrow-hit-target="proj:p1::ms:ms-1->proj:p2::ms:ms-2"]');
+    const violatedStem = container?.querySelector(
+      'path[data-arrow-kind="project"][data-arrow-source="proj:p1"][data-arrow-target="proj:p2::ms:ms-2"]',
+    );
+    expect(stem?.getAttribute('d')).toMatch(/^M 227 52 /);
+    expect(stem?.getAttribute('stroke-dasharray')).toBe('4 3');
+    expect(stem?.getAttribute('data-highlighted')).toBe('true');
+    expect(violatedStem?.getAttribute('stroke')).toBe('#f97316');
+    expect(violatedStem?.getAttribute('stroke-dasharray')).toBe('8 4');
+    // Option A arrowhead tip sits 3px clear of diamond left edge (393 -> tip 390, base 383)
+    expect(head?.getAttribute('d')).toBe('M 383 108.5 L 390 112 L 383 115.5 Z');
+    expect(hit?.getAttribute('aria-label')).toBe(
+      'Project dependency: Alpha · Ops Beta (milestone) → Beta · Core GA (milestone) (read-only)',
+    );
+
+    // Selecting one milestone-anchored arrow isolates selection to that arrow and ignores Delete/Backspace
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          milestoneAnchors={milestoneAnchors}
+          contentWidth={1000}
+          selectedArrow={{ sourceId: 'proj:p1::ms:ms-1', targetId: 'proj:p2::ms:ms-2', kind: 'project' }}
+          onRemoveArrow={onRemoveArrow}
+        />,
+      );
+    });
+    expect(stem?.getAttribute('data-selected')).toBe('true');
+    expect(violatedStem?.getAttribute('data-selected')).toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+      hit?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+      hit?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    });
+    expect(onRemoveArrow).not.toHaveBeenCalled();
+  });
 });

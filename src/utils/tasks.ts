@@ -132,6 +132,7 @@ export function computeDepViolations(tasks: Task[], today: Date): Map<string, st
 
 export type ProjectViolationSchedule = Pick<ProjectNode, 'id' | 'name' | 'startDate' | 'targetDate' | 'statusType'> & {
   completedAt?: string | undefined;
+  milestones?: ReadonlyArray<Pick<ProjectNode['milestones'][number], 'id' | 'name' | 'targetDate'>> | undefined;
 };
 
 function isProjectDoneOrCanceled(project: Pick<ProjectViolationSchedule, 'statusType' | 'completedAt'>): boolean {
@@ -139,19 +140,27 @@ function isProjectDoneOrCanceled(project: Pick<ProjectViolationSchedule, 'status
   return Boolean(project.completedAt);
 }
 
+function resolveProjectAnchorIso(
+  project: ProjectViolationSchedule,
+  anchorType: ProjectRelationNode['anchorType'],
+  milestoneId: string | null,
+): string | null {
+  if (anchorType === 'start') return project.startDate;
+  if (anchorType === 'end') return project.targetDate;
+  if (!milestoneId || !project.milestones) return null;
+  return project.milestones.find((m) => m.id === milestoneId)?.targetDate ?? null;
+}
+
 /**
- * Return true if a date-anchored project-to-project dependency (`start`/`end` on both ends) violates schedule dates:
+ * Return true if a project-to-project dependency (`start`/`end`/`milestone` on either end) violates schedule dates:
  * - `end` -> `start`: target.startDate <= source.targetDate
- * - `start` -> `start`: target.startDate < source.startDate
- * - `end` -> `end`: target.targetDate < source.targetDate
- * - `start` -> `end`: target.targetDate < source.startDate
- * Completed/canceled projects, milestone-anchored endpoints, and missing anchored dates are skipped.
+ * - All other anchor pairs (including milestone-anchored): targetAnchorDate < sourceAnchorDate
+ * Completed/canceled projects and endpoints missing the anchored date are skipped.
  */
 export function isProjectRelationViolated(
   rel: ProjectRelationNode,
   projectsById: ReadonlyMap<string, ProjectViolationSchedule>,
 ): boolean {
-  if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') return false;
   if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) return false;
 
   const source = projectsById.get(rel.projectId);
@@ -159,8 +168,8 @@ export function isProjectRelationViolated(
   if (!source || !target) return false;
   if (isProjectDoneOrCanceled(source) || isProjectDoneOrCanceled(target)) return false;
 
-  const sourceIso = rel.anchorType === 'start' ? source.startDate : source.targetDate;
-  const targetIso = rel.relatedAnchorType === 'start' ? target.startDate : target.targetDate;
+  const sourceIso = resolveProjectAnchorIso(source, rel.anchorType, rel.projectMilestoneId);
+  const targetIso = resolveProjectAnchorIso(target, rel.relatedAnchorType, rel.relatedProjectMilestoneId);
   if (!sourceIso || !targetIso) return false;
 
   const sourceDate = parseIsoLocal(sourceIso);
@@ -174,8 +183,8 @@ export function isProjectRelationViolated(
 }
 
 /**
- * Detect violated project-to-project dependencies across all four date-anchor pairs
- * (`end->start`, `start->start`, `end->end`, `start->end`).
+ * Detect violated project-to-project dependencies across date and milestone anchors
+ * (`end->start`, `start->start`, `end->end`, `start->end`, and `milestone` endpoints).
  * Completed/canceled projects and endpoints missing the anchored date are skipped.
  */
 export function computeProjectDepViolations(
@@ -215,7 +224,7 @@ export function computeViolatedProjectRelationIds(
 }
 
 /**
- * Build per-project `blocks` and `blockedBy` display-name maps for date-anchored project relations.
+ * Build per-project `blocks` and `blockedBy` display-name maps for date- and milestone-anchored project relations.
  */
 export function buildProjectDependencyNameMaps(
   relations: readonly ProjectRelationNode[],
@@ -235,7 +244,6 @@ export function buildProjectDependencyNameMaps(
   };
 
   for (const rel of relations) {
-    if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') continue;
     if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
     const srcProj = projectsById.get(rel.projectId);
     const dstProj = projectsById.get(rel.relatedProjectId);
