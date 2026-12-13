@@ -93,7 +93,68 @@ describe('ColumnPicker', () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'due', 'priority']);
     expect(byLabel('Due date').disabled).toBe(false);
 
-    // Reset to defaults
+    // Reorder via Move up/down buttons (IT-290)
+    const priorityRow = group.querySelector<HTMLElement>('[data-column-picker-row="priority"]');
+    const movePriorityUp = priorityRow?.querySelector<HTMLButtonElement>('[data-column-move="up"]');
+    expect(movePriorityUp).not.toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+      movePriorityUp?.click();
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['task', 'priority', 'due']);
+    expect(
+      Array.from(group.querySelectorAll<HTMLElement>('[data-column-picker-row]'))
+        .slice(0, 3)
+        .map((r) => r.dataset['columnPickerRow']),
+    ).toEqual(['task', 'priority', 'due']);
+
+    // Reorder via Alt+ArrowUp keyboard shortcut on focused checkbox
+    const priorityCheckbox = priorityRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => {
+      await Promise.resolve();
+      priorityCheckbox?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+    });
+    expect(onChangeSpy).toHaveBeenLastCalledWith(['priority', 'task', 'due']);
+
+    // Reorder via drag-and-drop (drag 'due' above 'priority')
+    const dueRow = group.querySelector<HTMLElement>('[data-column-picker-row="due"]');
+    const firstRow = group.querySelector<HTMLElement>('[data-column-picker-row="priority"]');
+    if (dueRow && firstRow) {
+      firstRow.getBoundingClientRect = () => ({
+        top: 0,
+        height: 28,
+        bottom: 28,
+        left: 0,
+        right: 200,
+        width: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      const dataMap = new Map<string, string>();
+      const dataTransfer = {
+        setData: (k: string, v: string) => dataMap.set(k, v),
+        getData: (k: string) => dataMap.get(k) ?? '',
+        effectAllowed: 'move',
+        dropEffect: 'move',
+      };
+      await act(async () => {
+        dueRow.dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer }));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        firstRow.dispatchEvent(
+          Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),
+        );
+        firstRow.dispatchEvent(
+          Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer, clientY: 4 }),
+        );
+        await Promise.resolve();
+      });
+      expect(onChangeSpy).toHaveBeenLastCalledWith(['due', 'priority', 'task']);
+    }
+
+    // Reset to defaults restores both default visibility and canonical order
     const resetBtn = Array.from(group.querySelectorAll('button')).find((b) => b.textContent === 'Reset to defaults');
     expect(resetBtn).toBeDefined();
     await act(async () => {

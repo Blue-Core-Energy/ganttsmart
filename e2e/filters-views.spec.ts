@@ -1261,10 +1261,21 @@ test.describe('GanttSmart GCP app', () => {
     // Project column is removed from the ColumnPicker
     await expect(picker.getByRole('checkbox', { name: 'Project' })).toHaveCount(0);
 
-    // Every optional column can be shown, and lands in the canonical order
+    // Every optional column can be shown (appended in toggle order) and reordered in the picker (IT-290)
     for (const label of ['Start date', 'Priority', 'Sub-issue progress']) {
       await picker.getByRole('checkbox', { name: label }).check();
     }
+    expect(await headerLabels()).toEqual([
+      'ID',
+      'ISSUE',
+      'ASSIGNEE',
+      'STATUS',
+      'DUE',
+      'START',
+      'PRIORITY',
+      'SUB-ISSUES',
+    ]);
+    await picker.locator('[data-column-picker-row="start"] [data-column-move="up"]').click();
     expect(await headerLabels()).toEqual([
       'ID',
       'ISSUE',
@@ -1297,11 +1308,12 @@ test.describe('GanttSmart GCP app', () => {
     await picker.getByRole('checkbox', { name: 'Due date' }).check();
     await expect(picker.getByRole('checkbox', { name: 'Issue ID' })).toBeEnabled();
 
-    // Back to a full set for the resize and reload checks below
+    // Back to a full set for the resize, reorder persistence, and reload checks below
     await page.getByRole('button', { name: 'Reset to defaults' }).click();
     for (const label of ['Start date', 'Priority', 'Sub-issue progress']) {
       await picker.getByRole('checkbox', { name: label }).check();
     }
+    await picker.locator('[data-column-picker-row="start"] [data-column-move="up"]').click();
     await page.keyboard.press('Escape');
 
     // Resizing works for a column that isn't shown by default

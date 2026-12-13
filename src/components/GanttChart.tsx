@@ -542,8 +542,7 @@ export default function GanttChart({
 
   const changeVisibleColumns = useCallback(
     (next: ColumnKey[]) => {
-      // Normalize up front so showing a column slots it into the canonical order
-      // immediately, rather than appending until the next reload
+      // Normalize up front to drop invalid/duplicate keys and keep required columns while preserving custom order
       const normalized = normalizeVisibleColumns(next);
       setInternalSelectedColumns(normalized);
       onVisibleColumnsChange?.(normalized);

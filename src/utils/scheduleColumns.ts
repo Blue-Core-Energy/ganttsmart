@@ -104,12 +104,23 @@ export function getColumnLabel(key: ColumnKey, isProjectScope = true): string {
   return key === 'task' && !isProjectScope ? 'Item' : getColumnDef(key).label;
 }
 
-/** Keep a selection valid: known keys only, canonical order, task always present. */
+/** Keep a selection valid: known keys only, deduplicated in caller order, required columns always present. */
 export function normalizeVisibleColumns(keys: unknown): ColumnKey[] {
   if (!Array.isArray(keys)) return [...DEFAULT_VISIBLE_COLUMNS];
-  const chosen = new Set(keys.filter((k): k is ColumnKey => typeof k === 'string' && defByKey.has(k as ColumnKey)));
-  for (const def of COLUMN_DEFS) if (def.required) chosen.add(def.key);
-  const ordered = COLUMN_DEFS.filter((c) => chosen.has(c.key)).map((c) => c.key);
+  const seen = new Set<ColumnKey>();
+  const ordered: ColumnKey[] = [];
+  for (const k of keys) {
+    if (typeof k === 'string' && defByKey.has(k as ColumnKey) && !seen.has(k as ColumnKey)) {
+      seen.add(k as ColumnKey);
+      ordered.push(k as ColumnKey);
+    }
+  }
+  for (const def of COLUMN_DEFS) {
+    if (def.required && !seen.has(def.key)) {
+      seen.add(def.key);
+      ordered.unshift(def.key);
+    }
+  }
   // An empty or unusable stored value falls back to the defaults rather than
   // leaving someone with just the task column
   return ordered.length > 1 ? ordered : [...DEFAULT_VISIBLE_COLUMNS];
@@ -132,7 +143,7 @@ export function loadVisibleColumns(): ColumnKey[] {
     if (!raw) return [...DEFAULT_VISIBLE_COLUMNS];
     const stored = normalizeVisibleColumns(JSON.parse(raw));
     if (migrated) return stored;
-    const withId = normalizeVisibleColumns([...stored, 'id']);
+    const withId = normalizeVisibleColumns(stored.includes('id') ? stored : ['id', ...stored]);
     saveVisibleColumns(withId);
     return withId;
   } catch {
