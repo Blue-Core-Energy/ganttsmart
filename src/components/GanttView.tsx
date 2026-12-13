@@ -575,6 +575,10 @@ export default function GanttView({
         daysOffCount={daysOff.entries.length}
         showCriticalPath={showCriticalPath}
         onToggleCriticalPath={toggleCriticalPath}
+        sortRules={sortRules}
+        visibleColumns={selectedColumns}
+        isProjectScope={activeScope.kind === 'project'}
+        onSortRulesChange={setSortRules}
       />
 
       <FilterBar
@@ -589,10 +593,6 @@ export default function GanttView({
         unloadedProjectCount={activeScope.kind !== 'project' ? unloadedProjectIds.length : 0}
         loadingAllProjects={loadingAllProjects}
         onLoadAllProjects={loadAllScopeProjects}
-        sortRules={sortRules}
-        visibleColumns={selectedColumns}
-        isProjectScope={activeScope.kind === 'project'}
-        onSortRulesChange={setSortRules}
       />
 
       <main

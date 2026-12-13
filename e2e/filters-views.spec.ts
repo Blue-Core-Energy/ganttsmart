@@ -881,11 +881,15 @@ test.describe('GanttSmart GCP app', () => {
     expect(pannedScroll).toBeGreaterThan(initialScroll);
 
     // Header and FilterBar fit cleanly within the 1280px viewport without horizontal clipping
+    // When idle (no active filters, Status visible, no external tasks), FilterBar collapses to 0px height (IT-301)
     const filterBar = page.getByTestId('filter-bar');
     const barBox = await filterBar.boundingBox();
     expect(barBox).not.toBeNull();
     if (!barBox) return;
     expect(barBox.x + barBox.width).toBeLessThanOrEqual(1280);
+    expect(barBox.height).toBe(0);
+    await expect(appHeader.getByTestId('sort-builder-trigger')).toBeVisible();
+    await expect(filterBar.getByTestId('sort-builder-trigger')).toHaveCount(0);
     const headerBox = await appHeader.boundingBox();
     expect(headerBox).not.toBeNull();
     if (!headerBox) return;
@@ -2091,9 +2095,11 @@ test.describe('GanttSmart GCP app', () => {
     // Priority asc (Urgent ENG-3, then High: ENG-2 due+5, ENG-1 due+20, ENG-4 unscheduled last)
     expect(await rowIds()).toEqual(['ENG-3', 'ENG-2', 'ENG-1', 'ENG-4']);
 
-    // FilterBar chip reflects active multi-sort
-    const sortChip = page.getByTestId('sort-builder-trigger');
+    // Header chip reflects active multi-sort (and FilterBar remains collapsed at 0px height)
+    const header = page.locator('header');
+    const sortChip = header.getByTestId('sort-builder-trigger');
     await expect(sortChip).toContainText('Sorted: Priority ↑, Due ↑');
+    expect((await page.getByTestId('filter-bar').boundingBox())?.height).toBe(0);
 
     // 2. Shift+Click Due again -> flips Due to descending in place while keeping Priority 1 & Due 2
     await dueTrigger.click({ modifiers: ['Shift'] });

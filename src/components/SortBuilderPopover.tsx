@@ -10,6 +10,7 @@ interface Props {
   sortRules: readonly SortRule[];
   visibleColumns: readonly ColumnKey[];
   isProjectScope?: boolean;
+  align?: 'start' | 'end';
   onChange: (rules: SortRule[]) => void;
 }
 
@@ -24,6 +25,7 @@ export default function SortBuilderPopover({
   sortRules,
   visibleColumns,
   isProjectScope = true,
+  align = 'end',
   onChange,
 }: Props) {
   const dialogId = useId();
@@ -63,7 +65,7 @@ export default function SortBuilderPopover({
       open={true}
       onClose={onClose}
       gap={6}
-      align="start"
+      align={align}
       onPlaced={(el) => {
         el.querySelector<HTMLElement>('select, button:not([disabled])')?.focus();
       }}

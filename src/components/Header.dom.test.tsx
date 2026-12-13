@@ -927,6 +927,212 @@ describe('Header Legend popover (IT-210)', () => {
     expect(toggle.className).toContain('critical-toggle-active');
     expect(toggle.className).toContain('text-critical');
   });
+
+  it('renders Sort button and Sort Builder popover in Header, coordinates with Legend/Account, and supports active summary + clear (IT-301, IT-296)', async () => {
+    const onSortRulesChange = vi.fn();
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <Header
+          {...headerProps}
+          sortRules={[]}
+          visibleColumns={['id', 'task', 'priority', 'due']}
+          onSortRulesChange={onSortRulesChange}
+        />,
+      );
+    });
+
+    const trigger = container?.querySelector<HTMLButtonElement>('[data-testid="sort-builder-trigger"]') ?? null;
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain('Sort');
+    expect(trigger?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(container?.querySelector('[data-testid="clear-sort-chip"]')).toBeNull();
+
+    // Opening Sort closes Legend/Account if open; opening Legend/Account/Feedback closes Sort
+    const legendBtn = container?.querySelector<HTMLButtonElement>('[data-testid="legend-button"]') ?? null;
+    const accountBtn = container?.querySelector<HTMLButtonElement>('button[title="Account"]') ?? null;
+    const feedbackBtn = container?.querySelector<HTMLButtonElement>('button[aria-label="Feedback"]') ?? null;
+    await act(async () => {
+      await Promise.resolve();
+      legendBtn?.click();
+    });
+    expect(document.querySelector('[role="dialog"][aria-label="Chart legend"]')).not.toBeNull();
+
+    await act(async () => {
+      trigger?.click();
+      await import('./SortBuilderPopover');
+      await Promise.resolve();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('[role="dialog"][aria-label="Chart legend"]')).toBeNull();
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Sort schedule"]');
+    expect(dialog).not.toBeNull();
+    const addBtn = Array.from(dialog?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === '+ Add sort level',
+    );
+    expect(addBtn).toBeDefined();
+    expect(document.activeElement).toBe(addBtn);
+
+    // Opening Legend closes SortBuilderPopover
+    await act(async () => {
+      await Promise.resolve();
+      legendBtn?.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[role="dialog"][aria-label="Chart legend"]')).not.toBeNull();
+
+    // Reopen Sort -> opening Feedback closes SortBuilderPopover
+    await act(async () => {
+      await Promise.resolve();
+      trigger?.click();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      await Promise.resolve();
+      feedbackBtn?.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => {
+      await Promise.resolve();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    // Reopen Sort -> opening Account menu closes SortBuilderPopover
+    await act(async () => {
+      await Promise.resolve();
+      trigger?.click();
+    });
+    expect(trigger?.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      await Promise.resolve();
+      accountBtn?.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(accountBtn?.getAttribute('aria-expanded')).toBe('true');
+
+    // Reopen SortBuilderPopover -> closes Account menu, adds rule, Escape restores focus
+    await act(async () => {
+      await Promise.resolve();
+      trigger?.click();
+    });
+    expect(accountBtn?.getAttribute('aria-expanded')).toBe('false');
+    const reopenDialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Sort schedule"]');
+    const reopenAddBtn = Array.from(reopenDialog?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === '+ Add sort level',
+    );
+    await act(async () => {
+      reopenAddBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([{ key: 'id', direction: 'asc' }]);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+
+    // Active sort rules render summary pill + clear chip, and support swap, flip, move up, remove, and in-popover Clear sort
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <Header
+          {...headerProps}
+          sortRules={[
+            { key: 'priority', direction: 'asc' },
+            { key: 'due', direction: 'desc' },
+          ]}
+          visibleColumns={['id', 'task', 'priority', 'due']}
+          onSortRulesChange={onSortRulesChange}
+        />,
+      );
+    });
+
+    expect(container?.querySelector('[data-testid="sort-builder-trigger"]')?.textContent).toContain(
+      'Sorted: Priority ↑, Due ↓',
+    );
+    const clearChip = container?.querySelector<HTMLButtonElement>('[data-testid="clear-sort-chip"]');
+    expect(clearChip).not.toBeNull();
+
+    // Open popover and exercise column swap, direction flip, move level 2 up, remove level 1, and Clear sort
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('[data-testid="sort-builder-trigger"]')?.click();
+      await Promise.resolve();
+    });
+    const openDialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Sort schedule"]');
+    expect(openDialog).not.toBeNull();
+
+    const select1 = openDialog?.querySelector<HTMLSelectElement>('select[aria-label="Sort level 1 column"]');
+    expect(select1).not.toBeNull();
+    await act(async () => {
+      if (select1) {
+        select1.value = 'due';
+        select1.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'due', direction: 'asc' },
+      { key: 'priority', direction: 'desc' },
+    ]);
+
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('[data-sort-rule-dir="priority"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'priority', direction: 'desc' },
+      { key: 'due', direction: 'desc' },
+    ]);
+
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('button[aria-label="Move level 2 up"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([
+      { key: 'due', direction: 'desc' },
+      { key: 'priority', direction: 'asc' },
+    ]);
+
+    onSortRulesChange.mockClear();
+    await act(async () => {
+      openDialog?.querySelector<HTMLButtonElement>('button[aria-label="Remove level 1"]')?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([{ key: 'due', direction: 'desc' }]);
+
+    onSortRulesChange.mockClear();
+    const clearBtn = Array.from(openDialog?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent.trim() === 'Clear sort',
+    );
+    await act(async () => {
+      clearBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([]);
+    expect(document.body.querySelector('[role="dialog"][aria-label="Sort schedule"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Quick clear × chip also clears directly and restores focus to trigger
+    onSortRulesChange.mockClear();
+    clearChip?.focus();
+    await act(async () => {
+      clearChip?.click();
+      await Promise.resolve();
+    });
+    expect(onSortRulesChange).toHaveBeenCalledWith([]);
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe('Header loading progress bar (IT-292 Concept B)', () => {
