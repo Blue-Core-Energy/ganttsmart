@@ -433,7 +433,7 @@ describe('GanttRow - Bi-directional connection dots and narrow-bar label offset'
       }),
     );
 
-    expect(html).toContain('[&amp;&gt;td:not(:last-child)&gt;*]:opacity-65');
+    expect(html).toContain('[&amp;&gt;td:not(:last-child)&gt;:not([data-reorder-grip])]:opacity-65');
     expect(html).not.toContain('[&amp;&gt;td&gt;*]:opacity-65');
     expect(html).toMatch(/data-task-bar="ENG-1"[^>]*class="[^"]*z-\[2\][^"]*bar-done/);
     expect(html).not.toMatch(/data-task-bar="ENG-1"[^>]*opacity-65/);

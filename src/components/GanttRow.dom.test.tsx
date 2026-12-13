@@ -581,6 +581,23 @@ describe('GanttRow keyboard shortcuts & inline milestones (happy-dom)', () => {
     });
     expect(tbody?.querySelector('td[data-column-key="task"] [data-reorder-grip="ENG-1"]')).not.toBeNull();
     expect(tbody?.querySelector('td[data-column-key="status"] [data-reorder-grip="ENG-1"]')).toBeNull();
+
+    // Unfrozen leftmost cell applies `relative` so absolute grip stays anchored, and completed rows exclude grip from done opacity rules
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <GanttRow
+          {...baseProps}
+          visibleColumns={['id', 'task', 'status']}
+          stickyOffsets={{}}
+          row={makeRow({ rowKey: 'ENG-DONE', id: 'ENG-DONE', statusType: 'completed' })}
+        />,
+      );
+    });
+    const doneTr = tbody?.querySelector<HTMLTableRowElement>('tr[data-row-key="ENG-DONE"]');
+    const doneFirstCell = doneTr?.querySelector<HTMLElement>('td[data-column-key="id"]');
+    expect(doneFirstCell?.className).toContain('relative');
+    expect(doneTr?.className).toContain(':not([data-reorder-grip])');
   });
 });
 
