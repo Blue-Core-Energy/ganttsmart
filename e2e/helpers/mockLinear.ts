@@ -550,6 +550,16 @@ export interface MockInitiativeWorkspaceOptions {
   extraProjectCount?: number;
   initialQuery?: string;
   projectRelations?: MockProjectRelation[];
+  projectOverrides?: Record<
+    string,
+    {
+      startDate?: string | null;
+      targetDate?: string | null;
+      status?: { id: string; name: string; type: string };
+      completedAt?: string | null;
+      canceledAt?: string | null;
+    }
+  >;
 }
 
 /**
@@ -696,7 +706,10 @@ export async function mockInitiativeWorkspace(page: Page, options: MockInitiativ
       initiatives: { nodes: [{ id: 'init-root' }] },
       milestones: [],
     })),
-  ];
+  ].map((p) => {
+    const ov = options.projectOverrides?.[p.id];
+    return ov ? { ...p, ...ov } : p;
+  });
 
   const issuesByProject: Record<string, unknown[]> = {
     'proj-ops-mvp': [

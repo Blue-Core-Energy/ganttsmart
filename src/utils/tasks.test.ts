@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { makeFilters, makeTask as buildTask } from '@/test/factories';
-import type { DayOff, Task } from '@/types';
+import { makeFilters, makeProject, makeTask as buildTask } from '@/test/factories';
+import type { DayOff, ProjectRelationNode, Task } from '@/types';
 import {
   applyCustomOrder,
   buildTaskHierarchy,
   compareRowByColumn,
   computeDepViolations,
+  computeProjectDepViolations,
   filterTasks,
   hasActiveRowFilters,
   isTaskDone,
@@ -627,5 +628,109 @@ describe('column sorting (IT-288): precomputeSortContext, compareRowByColumn, so
     expect(
       sortItemsByRules([protoStatus, startedStatus], [{ key: 'status', direction: 'asc' }]).map((t) => t.id),
     ).toEqual(['ENG-8', 'ENG-7']);
+  });
+});
+
+describe('computeProjectDepViolations (IT-228)', () => {
+  const rel = (
+    id: string,
+    projectId: string,
+    relatedProjectId: string,
+    anchorType: ProjectRelationNode['anchorType'] = 'end',
+    relatedAnchorType: ProjectRelationNode['relatedAnchorType'] = 'start',
+  ): ProjectRelationNode => ({
+    id,
+    projectId,
+    relatedProjectId,
+    anchorType,
+    relatedAnchorType,
+    projectMilestoneId: null,
+    relatedProjectMilestoneId: null,
+  });
+
+  it('flags active end->start project relations whose target startDate is on or before blocker targetDate', () => {
+    const projectsById = new Map([
+      ['p-src', makeProject({ id: 'p-src', name: 'Source', startDate: '2026-03-01', targetDate: '2026-06-15' })],
+      [
+        'p-overlap',
+        makeProject({ id: 'p-overlap', name: 'Overlap', startDate: '2026-06-01', targetDate: '2026-08-01' }),
+      ],
+      [
+        'p-same-day',
+        makeProject({ id: 'p-same-day', name: 'Same Day', startDate: '2026-06-15', targetDate: '2026-08-01' }),
+      ],
+      [
+        'p-healthy',
+        makeProject({ id: 'p-healthy', name: 'Healthy', startDate: '2026-06-16', targetDate: '2026-08-01' }),
+      ],
+    ]);
+
+    const violations = computeProjectDepViolations(
+      [
+        rel('r1', 'p-src', 'p-overlap'),
+        rel('r2', 'p-src', 'p-same-day'),
+        rel('r3', 'p-src', 'p-healthy'),
+        rel('r-dup', 'p-src', 'p-overlap'),
+      ],
+      projectsById,
+    );
+
+    expect(violations.get('p-overlap')).toEqual(['p-src']);
+    expect(violations.get('p-same-day')).toEqual(['p-src']);
+    expect(violations.has('p-healthy')).toBe(false);
+  });
+
+  it('never flags completed or canceled projects, missing endpoint dates, self-loops, or non-FS anchors', () => {
+    const projectsById = new Map([
+      ['p-active', makeProject({ id: 'p-active', startDate: '2026-03-01', targetDate: '2026-09-01' })],
+      ['p-overlap', makeProject({ id: 'p-overlap', startDate: '2026-05-01', targetDate: '2026-10-01' })],
+      [
+        'p-done-src',
+        makeProject({
+          id: 'p-done-src',
+          startDate: '2026-03-01',
+          targetDate: '2026-09-01',
+          statusType: 'completed',
+          completedAt: '2026-08-01T00:00:00Z',
+        }),
+      ],
+      [
+        'p-done-dst',
+        makeProject({
+          id: 'p-done-dst',
+          startDate: '2026-05-01',
+          targetDate: '2026-10-01',
+          statusType: 'completed',
+          completedAt: '2026-08-01T00:00:00Z',
+        }),
+      ],
+      [
+        'p-cancel-src',
+        makeProject({ id: 'p-cancel-src', startDate: '2026-03-01', targetDate: '2026-09-01', statusType: 'canceled' }),
+      ],
+      [
+        'p-cancel-dst',
+        makeProject({ id: 'p-cancel-dst', startDate: '2026-05-01', targetDate: '2026-10-01', statusType: 'canceled' }),
+      ],
+      ['p-no-end', makeProject({ id: 'p-no-end', startDate: '2026-03-01', targetDate: null })],
+      ['p-no-start', makeProject({ id: 'p-no-start', startDate: null, targetDate: '2026-10-01' })],
+    ]);
+
+    const violations = computeProjectDepViolations(
+      [
+        rel('r-done-src', 'p-done-src', 'p-overlap'),
+        rel('r-done-dst', 'p-active', 'p-done-dst'),
+        rel('r-cancel-src', 'p-cancel-src', 'p-overlap'),
+        rel('r-cancel-dst', 'p-active', 'p-cancel-dst'),
+        rel('r-no-end', 'p-no-end', 'p-overlap'),
+        rel('r-no-start', 'p-active', 'p-no-start'),
+        rel('r-self', 'p-active', 'p-active'),
+        rel('r-ss', 'p-active', 'p-overlap', 'start', 'start'),
+        rel('r-missing', 'p-unknown', 'p-overlap'),
+      ],
+      projectsById,
+    );
+
+    expect(violations.size).toBe(0);
   });
 });

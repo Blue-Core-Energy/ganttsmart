@@ -19,6 +19,7 @@ import type {
   Filters,
   GanttRowItem,
   Milestone,
+  ProjectNode,
   ProjectRelationNode,
   ProjectSummary,
   RowInlineEditHandlers,
@@ -80,7 +81,13 @@ import {
   type ColumnWidths,
   type FreezeUpToSetting,
 } from '@/utils/scheduleColumns';
-import { computeDepViolations, filterTasks, type SortRule } from '@/utils/tasks';
+import {
+  computeDepViolations,
+  computeProjectDepViolations,
+  filterTasks,
+  type ProjectViolationSchedule,
+  type SortRule,
+} from '@/utils/tasks';
 import { filterExternalTasks } from '@/utils/crossProject';
 import {
   classifyMilestones,
@@ -172,6 +179,7 @@ interface Props {
   expandedRowKeys?: ReadonlySet<string>;
   hiddenInto?: ReadonlyMap<string, string>;
   projectRelations?: ProjectRelationNode[];
+  projectsById?: ReadonlyMap<string, ProjectNode>;
   projectHiddenInto?: ReadonlyMap<string, string>;
   onToggleExpand?: (rowKey: string) => void;
   expandableRowCount?: number;
@@ -297,6 +305,8 @@ function ResizeHandle({
 
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_ASSIGNED_ISSUES: Task[] = [];
+const EMPTY_VIOLATIONS = new Map<string, string[]>();
+const EMPTY_PROJECTS_BY_ID = new Map<string, ProjectViolationSchedule>();
 const ROW_VIRTUALIZATION_THRESHOLD = 60;
 const ROW_VIRTUALIZATION_OVERSCAN = 15;
 const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 900;
@@ -346,6 +356,7 @@ export default function GanttChart({
   expandedRowKeys: propExpandedRowKeys,
   hiddenInto: propHiddenInto,
   projectRelations,
+  projectsById,
   projectHiddenInto,
   onToggleExpand,
   expandableRowCount,
@@ -870,7 +881,7 @@ export default function GanttChart({
 
   // Detect dependency violations: blocked active task starts before active blocker is due
   // Includes external tasks even when ghost rows are toggled off so local tasks still warn.
-  const depViolations = useMemo(() => {
+  const issueDepViolations = useMemo(() => {
     if (!externalTasksForViolations || externalTasksForViolations.length === 0) {
       return computeDepViolations(tasks, today);
     }
@@ -972,6 +983,58 @@ export default function GanttChart({
 
   const searchPlaceholder = isProjectScope ? 'Search tasks…' : 'Search items…';
   const unifiedRows = useMemo(() => propRows ?? [], [propRows]);
+  const effectiveProjectsById = useMemo<ReadonlyMap<string, ProjectViolationSchedule>>(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0) {
+      return projectsById ?? EMPTY_PROJECTS_BY_ID;
+    }
+    let map: Map<string, ProjectViolationSchedule> | null = null;
+    for (const r of unifiedRows) {
+      if (r.kind !== 'project') continue;
+      const pid = r.projectId ?? r.uuid;
+      if (!pid || projectsById?.has(pid)) continue;
+      if (!map) map = new Map<string, ProjectViolationSchedule>(projectsById ?? undefined);
+      if (!map.has(pid)) {
+        map.set(pid, {
+          id: pid,
+          name: r.title,
+          startDate: r.startDate,
+          targetDate: r.isDuePlaceholder || r.isUnscheduled || !r.due ? null : r.due,
+          statusType: r.statusType,
+          completedAt: r.completedAt,
+        });
+      }
+    }
+    return map ?? projectsById ?? EMPTY_PROJECTS_BY_ID;
+  }, [isProjectScope, projectRelations, projectsById, unifiedRows]);
+
+  const projectDepViolations = useMemo(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0 || effectiveProjectsById.size === 0) {
+      return EMPTY_VIOLATIONS;
+    }
+    return computeProjectDepViolations(projectRelations, effectiveProjectsById, today);
+  }, [isProjectScope, projectRelations, effectiveProjectsById, today]);
+
+  const projectDepViolationNames = useMemo(() => {
+    if (projectDepViolations.size === 0) return EMPTY_VIOLATIONS;
+    const named = new Map<string, string[]>();
+    for (const [targetId, sourceIds] of projectDepViolations.entries()) {
+      named.set(
+        targetId,
+        sourceIds.map((srcId) => effectiveProjectsById.get(srcId)?.name ?? srcId),
+      );
+    }
+    return named;
+  }, [projectDepViolations, effectiveProjectsById]);
+
+  const depViolations = useMemo(() => {
+    if (projectDepViolations.size === 0) return issueDepViolations;
+    const merged = new Map(issueDepViolations);
+    for (const [targetId, sourceIds] of projectDepViolations.entries()) {
+      merged.set(targetId, sourceIds);
+    }
+    return merged;
+  }, [issueDepViolations, projectDepViolations]);
+
   const hasAnyExpandableRow = useMemo(() => unifiedRows.some((r) => r.isExpandable), [unifiedRows]);
 
   const allOrderedMilestones = useMemo(
@@ -2105,7 +2168,13 @@ export default function GanttChart({
         onCreateRelationsByIdentifiers={onCreateRelationsByIdentifiers}
         onRemoveRelation={onRemoveRelation}
         isConnecting={isConnecting}
-        depViolation={row.kind === 'issue' ? depViolations.get(row.id) : undefined}
+        depViolation={
+          row.kind === 'issue'
+            ? depViolations.get(row.id)
+            : row.kind === 'project' && row.projectId
+              ? projectDepViolationNames.get(row.projectId)
+              : undefined
+        }
         onReorder={onReorder}
         isSorted={isSorted}
         isExternalReadOnly={Boolean(row.isExternal && !allowExternalEdits)}

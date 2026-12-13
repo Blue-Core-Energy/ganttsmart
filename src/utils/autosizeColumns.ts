@@ -117,7 +117,8 @@ export function computeAutosizeColumnWidth(col: ColumnKey, options: AutosizeColu
       case 'task': {
         const indent = computeTaskIndent(row.depth);
         const gutterW = hasExpandableRow ? 22 : 0;
-        const hasViolation = row.kind === 'issue' && (depViolations?.get(row.id)?.length ?? 0) > 0;
+        const violationLookupKey = row.kind === 'issue' ? row.id : row.kind === 'project' ? row.projectId : null;
+        const hasViolation = Boolean(violationLookupKey && (depViolations?.get(violationLookupKey)?.length ?? 0) > 0);
         const statusDotW = showStatusDotInTask ? 22 : 0;
         cellWidth =
           28 + indent + gutterW + (hasViolation ? 16 : 0) + measureText(row.title, `500 13px ${sans}`) + statusDotW + 6;

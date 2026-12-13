@@ -647,6 +647,7 @@ export default function GanttView({
           expandedRowKeys={expandedRowKeys}
           hiddenInto={hiddenInto}
           projectRelations={projectRelations}
+          projectsById={projectsById}
           projectHiddenInto={projectHiddenInto}
           onToggleExpand={toggleExpanded}
           expandableRowCount={expandableRowCount}

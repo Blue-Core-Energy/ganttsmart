@@ -261,6 +261,10 @@ function ArrowPathItem({
   );
 }
 
+function stripProjectPrefix(id: string): string {
+  return id.startsWith('proj:') ? id.slice(5) : id;
+}
+
 function buildRawArrows(
   edges: DependencyEdge[],
   bars: readonly BarRect[],
@@ -275,8 +279,20 @@ function buildRawArrows(
 
     const kind: DependencyEdgeKind = edge.kind ?? 'issue';
     const { source, target } = resolved;
-    const conflictCount =
-      kind === 'issue' ? edge.members.filter((m) => depViolations?.get(m.targetId)?.includes(m.sourceId)).length : 0;
+    const conflictCount = edge.members.filter((m) => {
+      if (kind === 'issue') {
+        return depViolations?.get(m.targetId)?.includes(m.sourceId) ?? false;
+      }
+      if (kind === 'project') {
+        const rawTarget = stripProjectPrefix(m.targetId);
+        const rawSource = stripProjectPrefix(m.sourceId);
+        return (
+          (depViolations?.get(rawTarget)?.includes(rawSource) ?? false) ||
+          (depViolations?.get(m.targetId)?.includes(m.sourceId) ?? false)
+        );
+      }
+      return false;
+    }).length;
 
     rawArrows.push(
       compact({
