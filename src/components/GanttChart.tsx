@@ -85,6 +85,7 @@ import {
   buildProjectDependencyNameMaps,
   computeDepViolations,
   computeProjectDepViolations,
+  computeViolatedProjectRelationIds,
   filterTasks,
   type ProjectViolationSchedule,
   type SortRule,
@@ -1599,6 +1600,13 @@ export default function GanttChart({
     return map;
   }, [isProjectScope, projectRelations, unifiedRows]);
 
+  const violatedProjectRelationIds = useMemo(() => {
+    if (isProjectScope || !projectRelations || projectRelations.length === 0 || effectiveProjectsById.size === 0) {
+      return undefined;
+    }
+    return computeViolatedProjectRelationIds(projectRelations, effectiveProjectsById);
+  }, [isProjectScope, projectRelations, effectiveProjectsById]);
+
   const projectDependencyEdges = useMemo(() => {
     if (isProjectScope || !projectRelations || projectRelations.length === 0) return [];
     return resolveProjectDependencyEdges(
@@ -1607,9 +1615,17 @@ export default function GanttChart({
         bars: chartLayout.bars,
         projectHiddenInto,
         rowLabels: nonIssueRowLabels,
+        violatedRelationIds: violatedProjectRelationIds,
       }),
     );
-  }, [isProjectScope, projectRelations, chartLayout.bars, projectHiddenInto, nonIssueRowLabels]);
+  }, [
+    isProjectScope,
+    projectRelations,
+    chartLayout.bars,
+    projectHiddenInto,
+    nonIssueRowLabels,
+    violatedProjectRelationIds,
+  ]);
 
   const dependencyEdges = useMemo(() => {
     if (milestoneEdges.length === 0 && projectDependencyEdges.length === 0) return issueDependencyEdges;

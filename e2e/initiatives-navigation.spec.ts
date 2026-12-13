@@ -485,12 +485,13 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
           relatedAnchorType: 'start',
         },
         {
-          // Non-FS relation must be ignored
-          id: 'prel-ss',
+          // Milestone-anchored relation stays ignored until IT-231
+          id: 'prel-ms',
           projectId: 'proj-core',
           relatedProjectId: 'proj-ops-mvp',
-          anchorType: 'start',
+          anchorType: 'milestone',
           relatedAnchorType: 'start',
+          projectMilestoneId: 'ms-1',
         },
       ],
     });
@@ -723,6 +724,99 @@ test.describe('Initiatives, Sub-initiatives, Projects & Breadcrumb Navigation', 
     // Legend includes the shared Cross-project / Project entry
     await page.getByTestId('legend-button').click();
     await expect(page.getByTestId('chart-legend')).toContainText('Cross-project / Project');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('renders start->start, end->end, and start->end project dependency arrows with correct edges, conflict styling, and collapse roll-up (IT-227)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await mockInitiativeWorkspace(page, {
+      extraProjectCount: 2,
+      projectOverrides: {
+        // Ops MVP: 2026-03-01 -> 2026-09-30
+        // Shared Core: 2026-03-15 -> 2027-06-30 (healthy start->start)
+        // Workstream 01: 2026-01-05 -> 2026-08-01 (violated end->end)
+        // Workstream 02: 2026-01-05 -> 2026-04-01 (healthy start->end: 2026-04-01 >= 2026-03-01)
+        'proj-core': { startDate: '2026-03-15' },
+        'proj-extra-1': { startDate: '2026-01-05', targetDate: '2026-08-01' },
+        'proj-extra-2': { startDate: '2026-01-05', targetDate: '2026-04-01' },
+      },
+      projectRelations: [
+        {
+          id: 'prel-ss',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-core',
+          anchorType: 'start',
+          relatedAnchorType: 'start',
+        },
+        {
+          id: 'prel-ee',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-extra-1',
+          anchorType: 'end',
+          relatedAnchorType: 'end',
+        },
+        {
+          id: 'prel-sf',
+          projectId: 'proj-ops-mvp',
+          relatedProjectId: 'proj-extra-2',
+          anchorType: 'start',
+          relatedAnchorType: 'end',
+        },
+      ],
+    });
+
+    await page.goto('/app?initiative=init-root');
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    const opsKey = 'init:init-ops/proj:proj-ops-mvp';
+    const coreKey = 'proj:proj-core';
+    const extraKey = 'proj:proj-extra-1';
+    const extra2Key = 'proj:proj-extra-2';
+    await expect(page.locator(`tr[data-row-key="${opsKey}"]`)).toBeVisible();
+    await expect(page.locator(`tr[data-row-key="${coreKey}"]`)).toBeVisible();
+    await expect(page.locator(`tr[data-row-key="${extraKey}"]`)).toBeVisible();
+    await expect(page.locator(`tr[data-row-key="${extra2Key}"]`)).toBeVisible();
+
+    const ssArrow = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="${opsKey}"][data-arrow-target="${coreKey}"]`,
+    );
+    await expect(ssArrow).toHaveAttribute('data-arrow-from-side', 'left');
+    await expect(ssArrow).toHaveAttribute('data-arrow-to-side', 'left');
+    await expect(ssArrow).toHaveAttribute('stroke-dasharray', '4 3');
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${opsKey}->${coreKey}"]`),
+    ).toHaveAttribute('aria-label', 'Project dependency: Ops MVP (start) → Shared Core (start) (read-only)');
+
+    const eeArrow = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="${opsKey}"][data-arrow-target="${extraKey}"]`,
+    );
+    await expect(eeArrow).toHaveAttribute('data-arrow-from-side', 'right');
+    await expect(eeArrow).toHaveAttribute('data-arrow-to-side', 'right');
+    await expect(eeArrow).toHaveAttribute('stroke', '#f97316');
+    await expect(eeArrow).toHaveAttribute('stroke-dasharray', '8 4');
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${opsKey}->${extraKey}"]`),
+    ).toHaveAttribute('aria-label', 'Project dependency: Ops MVP (end) → Workstream 01 (end) (conflict) (read-only)');
+
+    const sfArrow = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="${opsKey}"][data-arrow-target="${extra2Key}"]`,
+    );
+    await expect(sfArrow).toHaveAttribute('data-arrow-from-side', 'left');
+    await expect(sfArrow).toHaveAttribute('data-arrow-to-side', 'right');
+    await expect(sfArrow).toHaveAttribute('stroke-dasharray', '4 3');
+    await expect(
+      page.locator(`svg path[data-arrow-kind="project"][data-arrow-hit-target="${opsKey}->${extra2Key}"]`),
+    ).toHaveAttribute('aria-label', 'Project dependency: Ops MVP (start) → Workstream 02 (end) (read-only)');
+
+    // Collapse Operations Software -> arrows roll up onto init:init-ops with preserved anchor sides
+    await page.locator('[data-collapse-toggle="init:init-ops"]').click();
+    const rolledSs = page.locator(
+      `svg path[data-arrow-kind="project"][data-arrow-source="init:init-ops"][data-arrow-target="${coreKey}"]`,
+    );
+    await expect(rolledSs).toHaveAttribute('data-arrow-from-side', 'left');
+    await expect(rolledSs).toHaveAttribute('data-arrow-to-side', 'left');
 
     expect(errors).toEqual([]);
   });

@@ -1245,12 +1245,12 @@ describe('workspaceTree', () => {
             relatedProjectMilestoneId: null,
           },
           {
-            id: 'r-ss-ignored',
+            id: 'r-ms-ignored',
             projectId: 'proj-shared',
             relatedProjectId: 'proj-ops',
-            anchorType: 'start',
+            anchorType: 'milestone',
             relatedAnchorType: 'start',
-            projectMilestoneId: null,
+            projectMilestoneId: 'ms-1',
             relatedProjectMilestoneId: null,
           },
         ],
@@ -1262,6 +1262,33 @@ describe('workspaceTree', () => {
       expect(opsRow?.blockedBy).toEqual([]);
       expect(sharedRow?.blockedBy).toEqual(['Ops MVP']);
       expect(sharedRow?.blocks).toEqual([]);
+
+      const ssRes = buildWorkspaceTreeRows({
+        activeScope: { kind: 'initiative', id: 'init-root' },
+        initiativesById,
+        projectsById,
+        tasksByProjectId: new Map(),
+        expandedRowKeys: new Set(['init:init-ops']),
+        customOrder: [],
+        filters: defaultFilters,
+        projectRelations: [
+          {
+            id: 'r-ss',
+            projectId: 'proj-ops',
+            relatedProjectId: 'proj-shared',
+            anchorType: 'start',
+            relatedAnchorType: 'start',
+            projectMilestoneId: null,
+            relatedProjectMilestoneId: null,
+          },
+        ],
+      });
+      expect(ssRes.rows.find((r) => r.kind === 'project' && r.projectId === 'proj-ops')?.blocks).toEqual([
+        'Shared Core',
+      ]);
+      expect(ssRes.rows.find((r) => r.kind === 'project' && r.projectId === 'proj-shared')?.blockedBy).toEqual([
+        'Ops MVP',
+      ]);
     });
   });
 });

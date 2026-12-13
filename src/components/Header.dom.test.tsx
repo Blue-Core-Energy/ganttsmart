@@ -822,6 +822,8 @@ describe('Header Legend popover (IT-210)', () => {
     await act(async () => {
       await Promise.resolve();
       legendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await import('./Legend');
+      await Promise.resolve();
     });
 
     const dialog = document.querySelector('[role="dialog"][aria-label="Chart legend"]');

@@ -1091,4 +1091,102 @@ describe('DependencyArrows component', () => {
       'Project dependency: Beta Project (end) → Gamma Project (start) (conflict) (read-only)',
     );
   });
+
+  it('renders start->start, end->end, and start->end project arrows with correct bar edges, mirrored arrowheads, and live activeBarDrag tracking (IT-227)', async () => {
+    const bars: BarRect[] = [
+      makeBar('proj:p1', { left: 100, right: 240, top: 40, bottom: 64 }),
+      makeBar('proj:p2', { left: 140, right: 280, top: 100, bottom: 124 }),
+      makeBar('proj:p3', { left: 60, right: 120, top: 160, bottom: 184 }),
+    ];
+    const edges: DependencyEdge[] = [
+      {
+        kind: 'project',
+        sourceId: 'proj:p1',
+        targetId: 'proj:p2',
+        fromSide: 'left',
+        toSide: 'left',
+        fromAnchor: 'start',
+        toAnchor: 'start',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: false }],
+        crossProject: true,
+        sourceLabel: 'Alpha',
+        targetLabel: 'Beta',
+        readOnly: true,
+      },
+      {
+        kind: 'project',
+        sourceId: 'proj:p1',
+        targetId: 'proj:p2',
+        fromSide: 'right',
+        toSide: 'right',
+        fromAnchor: 'end',
+        toAnchor: 'end',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p2', violated: true }],
+        crossProject: true,
+        sourceLabel: 'Alpha',
+        targetLabel: 'Beta',
+        readOnly: true,
+      },
+      {
+        kind: 'project',
+        sourceId: 'proj:p1',
+        targetId: 'proj:p3',
+        fromSide: 'left',
+        toSide: 'right',
+        fromAnchor: 'start',
+        toAnchor: 'end',
+        members: [{ sourceId: 'proj:p1', targetId: 'proj:p3', violated: false }],
+        crossProject: true,
+        sourceLabel: 'Alpha',
+        targetLabel: 'Gamma',
+        readOnly: true,
+      },
+    ];
+
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows edges={edges} containerRef={{ current: chartContainer }} bars={bars} contentWidth={1000} />,
+      );
+    });
+
+    const ssStem = container?.querySelector(
+      'path[data-arrow-kind="project"][data-arrow-from-side="left"][data-arrow-to-side="left"]',
+    );
+    const eeStem = container?.querySelector(
+      'path[data-arrow-kind="project"][data-arrow-from-side="right"][data-arrow-to-side="right"]',
+    );
+    const sfStem = container?.querySelector(
+      'path[data-arrow-kind="project"][data-arrow-from-side="left"][data-arrow-to-side="right"]',
+    );
+    expect(ssStem?.getAttribute('d')).toMatch(/^M 100 52 /);
+    expect(ssStem?.getAttribute('stroke-dasharray')).toBe('4 3');
+    expect(eeStem?.getAttribute('d')).toMatch(/^M 240 52 /);
+    expect(eeStem?.getAttribute('stroke')).toBe('#f97316');
+    expect(eeStem?.getAttribute('stroke-dasharray')).toBe('8 4');
+    const eeHead = eeStem?.nextElementSibling;
+    // Right-edge entry arrowhead at target.right (280): base 290, tip 283
+    expect(eeHead?.getAttribute('d')).toBe('M 290 108.5 L 283 112 L 290 115.5 Z');
+    expect(sfStem?.getAttribute('d')).toMatch(/^M 100 52 /);
+    const sfHead = sfStem?.nextElementSibling;
+    // Right-edge entry arrowhead at p3.right (120): base 130, tip 123
+    expect(sfHead?.getAttribute('d')).toBe('M 130 168.5 L 123 172 L 130 175.5 Z');
+
+    // activeBarDrag on proj:p1 updates left-exit (start) and right-exit (end) endpoints live
+    await act(async () => {
+      await Promise.resolve();
+      root?.render(
+        <DependencyArrows
+          edges={edges}
+          containerRef={{ current: chartContainer }}
+          bars={bars}
+          contentWidth={1000}
+          activeBarDrag={{ rowKey: 'proj:p1', id: 'proj:p1', barLeft: 130, barRight: 270 }}
+        />,
+      );
+    });
+    expect(ssStem?.getAttribute('d')).toMatch(/^M 130 52 /);
+    expect(eeStem?.getAttribute('d')).toMatch(/^M 270 52 /);
+    expect(sfStem?.getAttribute('d')).toMatch(/^M 130 52 /);
+  });
 });

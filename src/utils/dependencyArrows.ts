@@ -36,17 +36,20 @@ export const ARROW_STAGGER_STEP = 6;
 /** Overlap needed (in px) before two runs count as colliding on the same track */
 const MIN_TRACK_OVERLAP = 2;
 
-export type ArrowEntrySide = 'left' | 'top' | 'bottom';
+export type ArrowExitSide = 'left' | 'right';
+export type ArrowEntrySide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface ArrowEndpoints {
-  /** Right edge of the source bar */
+  /** Exit X coordinate on the source bar */
   fromX: number;
   /** Vertical center of the source bar */
   fromY: number;
-  /** Left edge of the target bar (or entry X when `entrySide` is `'top'` | `'bottom'`) */
+  /** Entry X coordinate on the target bar (or entry X when `entrySide` is `'top'` | `'bottom'`) */
   toX: number;
   /** Vertical center of the target bar (or target top/bottom edge when `entrySide` is `'top'` | `'bottom'`) */
   toY: number;
+  /** Edge of the source bar where the arrow exits (defaults to `'right'`). */
+  fromSide?: ArrowExitSide;
   /** Edge of the target bar where the arrow enters (defaults to `'left'`). */
   entrySide?: ArrowEntrySide;
   /** Optional target bar left edge for vertical entry routing. */
@@ -184,8 +187,8 @@ export function buildArrowGeometry(
   toY: number,
   entrySide: ArrowEntrySide = 'left',
 ): { stemPath: string; headPath: string } {
-  const isV = entrySide !== 'left';
-  const sign = entrySide === 'bottom' ? 1 : -1;
+  const isV = entrySide === 'top' || entrySide === 'bottom';
+  const sign = entrySide === 'bottom' || entrySide === 'right' ? 1 : -1;
   const tip = round((isV ? toY : toX) + sign * ARROWHEAD_TIP_GAP);
   const base = round(tip + sign * ARROWHEAD_LEN);
   const fixed = round(isV ? toX : toY);
@@ -229,6 +232,8 @@ export function formatArrowTooltip(arrow: {
   targetId: string;
   sourceLabel?: string;
   targetLabel?: string;
+  fromAnchor?: string;
+  toAnchor?: string;
   readOnly?: boolean;
   violated: boolean;
   conflictCount: number;
@@ -238,15 +243,17 @@ export function formatArrowTooltip(arrow: {
   if (arrow.kind === 'project') {
     const src = arrow.sourceLabel || arrow.sourceId;
     const dst = arrow.targetLabel || arrow.targetId;
+    const fromAnchor = arrow.fromAnchor ?? 'end';
+    const toAnchor = arrow.toAnchor ?? 'start';
     if (arrow.members.length > 1) {
       const conflictSuffix =
         arrow.conflictCount > 0
           ? ` (${arrow.conflictCount} ${arrow.conflictCount === 1 ? 'conflict' : 'conflicts'})`
           : '';
-      return `${arrow.members.length} project dependencies${conflictSuffix}: ${src} (end) → ${dst} (start) (read-only)`;
+      return `${arrow.members.length} project dependencies${conflictSuffix}: ${src} (${fromAnchor}) → ${dst} (${toAnchor}) (read-only)`;
     }
     const conflictSuffix = arrow.violated ? ' (conflict)' : '';
-    return `${src} (end) → ${dst} (start)${conflictSuffix} (read-only)`;
+    return `${src} (${fromAnchor}) → ${dst} (${toAnchor})${conflictSuffix} (read-only)`;
   }
   const members = arrow.members.length > 0 ? arrow.members : [{ sourceId: arrow.sourceId, targetId: arrow.targetId }];
   const crossSuffix = arrow.crossProject ? ' · Cross-project' : '';
@@ -479,8 +486,8 @@ function buildRoundedPath(points: Point[], maxRadius = ARROW_CORNER_RADIUS): str
   return parts.join(' ');
 }
 
-function defaultTurnX({ fromX }: { fromX: number }): number {
-  return fromX + EXIT_STUB;
+function defaultTurnX({ fromX, fromSide = 'right' }: { fromX: number; fromSide?: ArrowExitSide }): number {
+  return fromX + (fromSide === 'left' ? -1 : 1) * EXIT_STUB;
 }
 
 /** -1 when a gutter arrow's lane runs above its source bar, +1 when below */
@@ -489,25 +496,27 @@ function laneDirection({ fromY, toY }: { fromY: number; toY: number }): 1 | -1 {
 }
 
 /**
- * Orthogonal waypoints of a finish-to-start connector between two task bars:
+ * Orthogonal waypoints of a dependency connector between two task/project bars:
  * - `entrySide === 'top' | 'bottom'`:
  *   - 1-bend L-shape when `entryX >= fromX + 4` and no `exitX`/`laneY` override
  *   - 3-bend gutter-to-vertical step otherwise
- * - `entrySide === 'left'` (default):
- *   - `dx >= 22`: forward Z-shape into the empty left corridor of `toY`
- *   - `0 <= dx < 22`: compact gutter step via row-divider lane
- *   - `dx < 0`: gutter return via row-divider lane
+ * - Horizontal (`fromSide: 'left' | 'right'`, `entrySide: 'left' | 'right'`):
+ *   - Opposite-facing sides with gap >= 22 (`right->left` `toX - fromX >= 22`, `left->right` `fromX - toX >= 22`):
+ *     direct 3-segment Z-shape
+ *   - Tight/overlapping/same-side pairs: gutter route via row-divider lane
  *
  * Explicit `turnX` / `exitX` / `entryX` / `laneY` options (assigned by `routeDependencyArrows`)
  * are used as given, clamped to `minX` when provided.
  */
 function arrowWaypoints(
-  { fromX, fromY, toX, toY, entrySide = 'left' }: ArrowEndpoints,
+  { fromX, fromY, toX, toY, fromSide = 'right', entrySide = 'left' }: ArrowEndpoints,
   options?: ArrowPathOptions,
 ): Point[] {
   const minColX = options?.minX ?? -Infinity;
   const isV = entrySide === 'top' || entrySide === 'bottom';
-  const entryX = Math.max(minColX, options?.entryX ?? (isV ? toX : toX - ENTRY_STUB));
+  const exitSign = fromSide === 'left' ? -1 : 1;
+  const entrySign = entrySide === 'right' ? 1 : -1;
+  const entryX = Math.max(minColX, options?.entryX ?? (isV ? toX : toX + entrySign * ENTRY_STUB));
 
   if (isV) {
     if (
@@ -521,23 +530,31 @@ function arrowWaypoints(
         { x: entryX, y: toY },
       ];
     }
-  } else if (
-    toX - fromX >= ARROW_DIRECT_MIN_GAP ||
-    (options?.turnX !== undefined && options.exitX === undefined && options.laneY === undefined)
-  ) {
-    const turnX = Math.max(minColX, options?.turnX ?? defaultTurnX({ fromX }));
-    return [
-      { x: fromX, y: fromY },
-      { x: turnX, y: fromY },
-      { x: turnX, y: toY },
-      { x: toX, y: toY },
-    ];
+  } else {
+    const directGap =
+      fromSide === 'right' && entrySide === 'left'
+        ? toX - fromX
+        : fromSide === 'left' && entrySide === 'right'
+          ? fromX - toX
+          : -Infinity;
+    if (
+      directGap >= ARROW_DIRECT_MIN_GAP ||
+      (options?.turnX !== undefined && options.exitX === undefined && options.laneY === undefined)
+    ) {
+      const turnX = Math.max(minColX, options?.turnX ?? defaultTurnX({ fromX, fromSide }));
+      return [
+        { x: fromX, y: fromY },
+        { x: turnX, y: fromY },
+        { x: turnX, y: toY },
+        { x: toX, y: toY },
+      ];
+    }
   }
 
   const laneOffset =
     options?.laneOffset ?? (options?.rowHeight !== undefined ? options.rowHeight / 2 : ARROW_LANE_OFFSET);
   const laneY = options?.laneY ?? fromY + laneDirection({ fromY, toY }) * laneOffset;
-  const exitX = Math.max(minColX, options?.exitX ?? fromX + EXIT_STUB);
+  const exitX = Math.max(minColX, options?.exitX ?? fromX + exitSign * EXIT_STUB);
 
   const pts: Point[] = [
     { x: fromX, y: fromY },
@@ -896,12 +913,25 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
 
   const classifyArrow = (arrow: T, idx: number, demotedToLeft: ReadonlySet<number>): RouteSpec => {
     const nonViolated = !arrow.violated;
+    const fromSide: ArrowExitSide = arrow.fromSide ?? 'right';
+    const toSide: ArrowEntrySide = arrow.entrySide ?? 'left';
+
+    let isForward = false;
+    if (fromSide === 'right' && toSide === 'left') {
+      const dx = arrow.toX - arrow.fromX;
+      const canCompactForward = nonViolated && dx >= ENTRY_STUB;
+      isForward = dx >= ARROW_DIRECT_MIN_GAP || canCompactForward;
+    } else if (fromSide === 'left' && toSide === 'right') {
+      const dx = arrow.fromX - arrow.toX;
+      isForward = dx >= ARROW_DIRECT_MIN_GAP;
+    }
+
+    const fallback: RouteSpec = { kind: isForward ? 'forward' : 'gutter' };
+    if (demotedToLeft.has(idx) || fromSide === 'left' || arrow.entrySide === 'left' || arrow.entrySide === 'right') {
+      return fallback;
+    }
+
     const dx = arrow.toX - arrow.fromX;
-    const canCompactForward = nonViolated && dx >= ENTRY_STUB;
-    const fallback: RouteSpec = {
-      kind: dx >= ARROW_DIRECT_MIN_GAP || canCompactForward ? 'forward' : 'gutter',
-    };
-    if (demotedToLeft.has(idx) || arrow.entrySide === 'left') return fallback;
 
     const tLeft = arrow.targetLeft ?? arrow.toX;
     const tRight = arrow.targetRight;
@@ -1013,9 +1043,11 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       const spec = specs[idx];
       if (!arrow || !spec) continue;
       if (spec.kind === 'forward') {
-        const list = forwardByTarget.get(arrow.targetId);
+        const toSide: ArrowEntrySide = arrow.entrySide ?? 'left';
+        const targetKey = `${arrow.targetId}|${toSide}`;
+        const list = forwardByTarget.get(targetKey);
         if (list) list.push(arrow);
-        else forwardByTarget.set(arrow.targetId, [arrow]);
+        else forwardByTarget.set(targetKey, [arrow]);
       } else {
         if (spec.kind === 'v-direct') addVerticalCol(idx, arrow, spec, arrow.fromY);
         if (spec.kind === 'gutter' || spec.kind === 'v-gutter') gutterIndices.push(idx);
@@ -1025,36 +1057,55 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
     // Forward arrows converging on a target with >= 2 incoming arrows share a target trunk when feasible
     const targetTrunks = new Map<string, T[]>();
     const forwardBySource = new Map<string, T[]>();
-    for (const [targetId, group] of forwardByTarget) {
+    for (const [targetKey, group] of forwardByTarget) {
+      const first = group[0];
+      const toSide: ArrowEntrySide = first?.entrySide ?? 'left';
       if (group.length >= 2) {
-        const minToX = Math.min(...group.map((a) => a.toX));
-        const baseX = Math.max(globalMinX, minToX - ENTRY_STUB);
-        const minX = Math.max(globalMinX, ...group.map((a) => a.fromX + EXIT_STUB));
-        const maxX = Math.max(globalMinX, Math.min(...group.map((a) => a.toX - ENTRY_STUB)));
-        if (baseX >= minX && baseX <= maxX) {
-          targetTrunks.set(targetId, group);
-          continue;
+        if (toSide === 'right') {
+          const maxToX = Math.max(...group.map((a) => a.toX));
+          const baseX = Math.max(globalMinX, maxToX + ENTRY_STUB);
+          const minX = Math.max(globalMinX, ...group.map((a) => a.toX + ENTRY_STUB));
+          const maxX = Math.min(...group.map((a) => a.fromX - EXIT_STUB));
+          if (baseX >= minX && baseX <= maxX) {
+            targetTrunks.set(targetKey, group);
+            continue;
+          }
+        } else {
+          const minToX = Math.min(...group.map((a) => a.toX));
+          const baseX = Math.max(globalMinX, minToX - ENTRY_STUB);
+          const minX = Math.max(globalMinX, ...group.map((a) => a.fromX + EXIT_STUB));
+          const maxX = Math.max(globalMinX, Math.min(...group.map((a) => a.toX - ENTRY_STUB)));
+          if (baseX >= minX && baseX <= maxX) {
+            targetTrunks.set(targetKey, group);
+            continue;
+          }
         }
       }
       for (const arrow of group) {
-        const list = forwardBySource.get(arrow.sourceId);
+        const fromSide: ArrowExitSide = arrow.fromSide ?? 'right';
+        const sourceKey = `${arrow.sourceId}|${fromSide}`;
+        const list = forwardBySource.get(sourceKey);
         if (list) list.push(arrow);
-        else forwardBySource.set(arrow.sourceId, [arrow]);
+        else forwardBySource.set(sourceKey, [arrow]);
       }
     }
 
     // 1. O(n log n) left-edge interval coloring for row-divider gutter lanes
-    const laneKey = (a: T) => `${a.sourceId}|${laneDirection(a)}`;
+    const laneKey = (a: T) => `${a.sourceId}|${a.fromSide ?? 'right'}|${laneDirection(a)}`;
     const gutterUnits = new Map<string, GutterUnit>();
     for (const idx of gutterIndices) {
       const arrow = arrows[idx];
       const spec = specs[idx];
       if (!arrow || !spec) continue;
+      const fromSide: ArrowExitSide = arrow.fromSide ?? 'right';
+      const toSide: ArrowEntrySide = arrow.entrySide ?? 'left';
+      const exitSign = fromSide === 'left' ? -1 : 1;
+      const entrySign = toSide === 'right' ? 1 : -1;
       const key = laneKey(arrow);
       const direction = laneDirection(arrow);
       const baseY = arrow.fromY + direction * laneOffset;
-      const exitX = Math.max(globalMinX, arrow.fromX + EXIT_STUB);
-      const entryX = spec.kind === 'v-gutter' ? spec.baseX : Math.max(globalMinX, arrow.toX - ENTRY_STUB);
+      const exitX = Math.max(globalMinX, arrow.fromX + exitSign * EXIT_STUB);
+      const entryX = spec.kind === 'v-gutter' ? spec.baseX : Math.max(globalMinX, arrow.toX + entrySign * ENTRY_STUB);
       const x1 = Math.min(exitX, entryX);
       const x2 = Math.max(exitX, entryX);
       let unit = gutterUnits.get(key);
@@ -1146,49 +1197,80 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       });
     };
 
-    for (const [targetId, group] of targetTrunks) {
+    for (const [targetKey, group] of targetTrunks) {
       const first = group[0];
       if (!first) continue;
-      const minToX = Math.min(...group.map((a) => a.toX));
-      const baseX = Math.max(globalMinX, minToX - ENTRY_STUB);
-      const minX = Math.max(globalMinX, baseX - 5 * staggerStep, ...group.map((a) => a.fromX + 4));
-      const maxX = Math.max(minX, Math.min(...group.map((a) => a.toX - ENTRY_STUB)));
+      const isRightEntry = first.entrySide === 'right';
+      const minX = isRightEntry
+        ? Math.max(globalMinX, ...group.map((a) => a.toX + ENTRY_STUB))
+        : Math.max(
+            globalMinX,
+            Math.min(...group.map((a) => a.toX)) - ENTRY_STUB - 5 * staggerStep,
+            ...group.map((a) => a.fromX + 4),
+          );
+      const maxX = Math.max(
+        minX,
+        Math.min(...group.map((a) => (isRightEntry ? a.fromX - EXIT_STUB : a.toX - ENTRY_STUB))),
+      );
+      const baseX = Math.max(
+        globalMinX,
+        isRightEntry
+          ? Math.max(...group.map((a) => a.toX)) + ENTRY_STUB
+          : Math.min(...group.map((a) => a.toX)) - ENTRY_STUB,
+      );
       pushGroupCol(
-        `forward-target|${targetId}`,
+        `forward-target|${targetKey}`,
         group,
         Math.max(minX, Math.min(maxX, baseX)),
         minX,
         maxX,
-        -1,
+        isRightEntry ? 1 : -1,
         first.sourceId,
-        targetId,
+        first.targetId,
       );
     }
 
-    for (const [sourceId, group] of forwardBySource) {
+    for (const [sourceKey, group] of forwardBySource) {
       const first = group[0];
       if (!first) continue;
-      const minToX = Math.min(...group.map((a) => a.toX));
-      const maxFromX = Math.max(...group.map((a) => a.fromX));
-      const desiredMin = minToX - ENTRY_STUB >= maxFromX + EXIT_STUB ? maxFromX + EXIT_STUB : maxFromX + 2;
-      const minX = Math.max(globalMinX, desiredMin);
-      const maxX = Math.max(minX, minToX - ENTRY_STUB);
-      const baseX = Math.max(minX, Math.min(maxX, first.fromX + EXIT_STUB));
+      const isLeftExit = first.fromSide === 'left';
+      const exitSign = isLeftExit ? -1 : 1;
+      const minX = isLeftExit
+        ? Math.max(globalMinX, Math.max(...group.map((a) => a.toX)) + ENTRY_STUB)
+        : Math.max(
+            globalMinX,
+            (() => {
+              const minToX = Math.min(...group.map((a) => a.toX));
+              const maxFromX = Math.max(...group.map((a) => a.fromX));
+              return minToX - ENTRY_STUB >= maxFromX + EXIT_STUB ? maxFromX + EXIT_STUB : maxFromX + 2;
+            })(),
+          );
+      const maxX = Math.max(
+        minX,
+        isLeftExit
+          ? (() => {
+              const maxToX = Math.max(...group.map((a) => a.toX));
+              const minFromX = Math.min(...group.map((a) => a.fromX));
+              return maxToX + ENTRY_STUB <= minFromX - EXIT_STUB ? minFromX - EXIT_STUB : minFromX - 2;
+            })()
+          : Math.min(...group.map((a) => a.toX)) - ENTRY_STUB,
+      );
+      const baseX = Math.max(minX, Math.min(maxX, first.fromX + exitSign * EXIT_STUB));
       pushGroupCol(
-        `forward|${sourceId}`,
+        `forward|${sourceKey}`,
         group,
         baseX,
         minX,
         maxX,
-        1,
-        sourceId,
+        exitSign,
+        first.sourceId,
         group.length === 1 ? first.targetId : '',
       );
     }
 
     const bucketMap = new Map<
       string,
-      { baseX: number; minX: number; maxX: number; isEntry: boolean; spans: VerticalSpan[] }
+      { baseX: number; minX: number; maxX: number; isEntry: boolean; firstSign: 1 | -1; spans: VerticalSpan[] }
     >();
 
     for (const idx of gutterIndices) {
@@ -1196,10 +1278,13 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       const spec = specs[idx];
       if (!arrow || !spec) continue;
       const lY = laneY.get(laneKey(arrow)) ?? arrow.fromY + laneDirection(arrow) * laneOffset;
+      const fromSide: ArrowExitSide = arrow.fromSide ?? 'right';
+      const toSide: ArrowEntrySide = arrow.entrySide ?? 'left';
 
       const addBucketSpan = (
         key: string,
         isEntry: boolean,
+        firstSign: 1 | -1,
         baseX: number,
         minX: number,
         maxX: number,
@@ -1208,7 +1293,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       ) => {
         let b = bucketMap.get(key);
         if (!b) {
-          b = { baseX, minX, maxX, isEntry, spans: [] };
+          b = { baseX, minX, maxX, isEntry, firstSign, spans: [] };
           bucketMap.set(key, b);
         }
         b.spans.push({
@@ -1219,12 +1304,16 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         });
       };
 
-      const exitMinX = Math.max(globalMinX, arrow.fromX + 4);
-      const exitBase = Math.max(globalMinX, arrow.fromX + EXIT_STUB);
-      const exitMaxX = Math.max(exitMinX, exitBase + 4 * staggerStep);
+      const exitSign: 1 | -1 = fromSide === 'left' ? -1 : 1;
+      const exitBase = Math.max(globalMinX, arrow.fromX + exitSign * EXIT_STUB);
+      const exitBound = Math.max(globalMinX, arrow.fromX + exitSign * 4);
+      const exitAlt = Math.max(globalMinX, exitBase + exitSign * 4 * staggerStep);
+      const exitMinX = Math.min(exitBound, exitAlt);
+      const exitMaxX = Math.max(exitBound, exitAlt);
       addBucketSpan(
-        `exit|${arrow.sourceId}`,
+        `exit|${arrow.sourceId}|${fromSide}`,
         false,
+        exitSign,
         Math.max(exitMinX, Math.min(exitMaxX, exitBase)),
         exitMinX,
         exitMaxX,
@@ -1233,13 +1322,16 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
       );
 
       if (spec.kind === 'gutter') {
-        const entryMaxX = Math.max(globalMinX, arrow.toX - ENTRY_STUB);
+        const entrySign: 1 | -1 = toSide === 'right' ? 1 : -1;
+        const entryBase = Math.max(globalMinX, arrow.toX + entrySign * ENTRY_STUB);
+        const entryAlt = Math.max(globalMinX, entryBase + entrySign * 5 * staggerStep);
         addBucketSpan(
-          `entry|${arrow.targetId}`,
+          `entry|${arrow.targetId}|${toSide}`,
           true,
-          entryMaxX,
-          Math.max(globalMinX, entryMaxX - 5 * staggerStep),
-          entryMaxX,
+          entrySign,
+          entryBase,
+          Math.min(entryBase, entryAlt),
+          Math.max(entryBase, entryAlt),
           lY,
           arrow.toY,
         );
@@ -1257,7 +1349,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         baseX: bucket.baseX,
         minX: bucket.minX,
         maxX: bucket.maxX,
-        firstSign: bucket.isEntry ? -1 : 1,
+        firstSign: bucket.firstSign,
         maxSteps: bucket.isEntry ? 5 : 4,
         allowTargetCorridor: false,
         y1,
@@ -1429,17 +1521,20 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
     // 4. Build final SVG paths
     return arrows.map((arrow, idx) => {
       const spec = specs[idx] ?? { kind: 'gutter' as const };
+      const fromSide: ArrowExitSide = arrow.fromSide ?? 'right';
+      const exitSign = fromSide === 'left' ? -1 : 1;
       let midXOffset = 0;
       let laneYOffset = 0;
       let hasObstacleCrossing = false;
-      let entrySide: ArrowEntrySide = 'left';
+      let entrySide: ArrowEntrySide = arrow.entrySide ?? 'left';
+      const entrySign = entrySide === 'right' ? 1 : -1;
       let toX = arrow.toX;
       let toY = arrow.toY;
       let pathOptions: ArrowPathOptions;
 
       if (spec.kind === 'forward') {
-        const targetKey = `forward-target|${arrow.targetId}`;
-        const sourceKey = `forward|${arrow.sourceId}`;
+        const targetKey = `forward-target|${arrow.targetId}|${entrySide}`;
+        const sourceKey = `forward|${arrow.sourceId}|${fromSide}`;
         const colKey = columnX.has(targetKey) ? targetKey : sourceKey;
         const turnX = columnX.get(colKey) ?? Math.max(globalMinX, defaultTurnX(arrow));
         midXOffset = turnX - defaultTurnX(arrow);
@@ -1451,7 +1546,7 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         entrySide = spec.side;
         toX = entryX;
         toY = spec.edgeY;
-        midXOffset = entryX - (arrow.fromX + EXIT_STUB);
+        midXOffset = entryX - (arrow.fromX + exitSign * EXIT_STUB);
         hasObstacleCrossing = columnHasCrossing.get(colKey) ?? false;
         pathOptions = { cornerRadius, minX: globalMinX, entryX };
       } else {
@@ -1460,17 +1555,18 @@ export function routeDependencyArrows<T extends DependencyArrowEdge>(
         const unit = gutterUnits.get(key);
         const baseY = unit?.baseY ?? arrow.fromY + laneDirection(arrow) * laneOffset;
         const y = laneY.get(key) ?? baseY;
-        const exitKey = `exit|${arrow.sourceId}`;
-        const entryKey = isV ? `ventry|${idx}` : `entry|${arrow.targetId}`;
-        const exitX = columnX.get(exitKey) ?? Math.max(globalMinX, arrow.fromX + EXIT_STUB);
-        const entryX = columnX.get(entryKey) ?? (isV ? spec.baseX : Math.max(globalMinX, arrow.toX - ENTRY_STUB));
+        const exitKey = `exit|${arrow.sourceId}|${fromSide}`;
+        const entryKey = isV ? `ventry|${idx}` : `entry|${arrow.targetId}|${entrySide}`;
+        const exitX = columnX.get(exitKey) ?? Math.max(globalMinX, arrow.fromX + exitSign * EXIT_STUB);
+        const entryX =
+          columnX.get(entryKey) ?? (isV ? spec.baseX : Math.max(globalMinX, arrow.toX + entrySign * ENTRY_STUB));
         if (isV) {
           entrySide = spec.side;
           toX = entryX;
           toY = spec.edgeY;
         }
         laneYOffset = y - baseY;
-        midXOffset = exitX - (arrow.fromX + EXIT_STUB);
+        midXOffset = exitX - (arrow.fromX + exitSign * EXIT_STUB);
         hasObstacleCrossing = (columnHasCrossing.get(exitKey) ?? false) || (columnHasCrossing.get(entryKey) ?? false);
         pathOptions = { cornerRadius, minX: globalMinX, exitX, entryX, laneY: y, laneOffset };
       }
@@ -1502,8 +1598,16 @@ export interface DependencyEdge {
   sourceId: string;
   /** Id of the task/bar whose bar the arrow enters — a collapsed ancestor when the real target is hidden */
   targetId: string;
+  /** Exit edge on the source bar (defaults to `'right'`). */
+  fromSide?: ArrowExitSide;
+  /** Entry edge on the target bar (defaults to `'left'`). */
+  toSide?: ArrowEntrySide;
+  /** Anchor label for the source endpoint (`'start' | 'end' | 'milestone'`). */
+  fromAnchor?: string;
+  /** Anchor label for the target endpoint (`'start' | 'end' | 'milestone'`). */
+  toAnchor?: string;
   /** The underlying dependencies this arrow stands for (more than one when several roll up together) */
-  members: Array<{ sourceId: string; targetId: string }>;
+  members: Array<{ sourceId: string; targetId: string; violated?: boolean }>;
   /** True when any member involves a cross-project task or project-level relation */
   crossProject: boolean;
   /** Human-readable label for the visible source endpoint (used on project/initiative edges) */
@@ -1597,6 +1701,8 @@ export interface ResolveProjectDependencyEdgesOptions {
   rowLabels?: ReadonlyMap<string, string>;
   projectsById?: ReadonlyMap<string, { name: string }>;
   initiativesById?: ReadonlyMap<string, { name: string }>;
+  /** Optional set of violated `ProjectRelationNode.id` values for per-anchor violation flagging. */
+  violatedRelationIds?: ReadonlySet<string>;
   /** How to resolve shared projects appearing under multiple expanded initiatives (defaults to `'nearest'`). */
   fanOutMode?: 'nearest' | 'all';
 }
@@ -1614,7 +1720,7 @@ function initiativeIdFromBarRowKey(rowKey: string): string | null {
 }
 
 /**
- * Resolve read-only finish-to-start (`end` -> `start`) project-to-project dependency edges.
+ * Resolve read-only date-anchored (`start` / `end`) project-to-project dependency edges.
  * Projects inside collapsed initiatives roll up via `projectHiddenInto`, self-loops are suppressed,
  * and shared projects visible under multiple expanded initiatives pick the nearest/shared-container
  * pair by `sharedRowKeyPrefixDepth` + minimum vertical distance (unless `fanOutMode === 'all'`).
@@ -1626,6 +1732,7 @@ export function resolveProjectDependencyEdges({
   rowLabels,
   projectsById,
   initiativesById,
+  violatedRelationIds,
   fanOutMode = 'nearest',
 }: ResolveProjectDependencyEdgesOptions): DependencyEdge[] {
   if (projectRelations.length === 0 || bars.length === 0) return [];
@@ -1672,31 +1779,48 @@ export function resolveProjectDependencyEdges({
     const targetId = targetBar.rowKey;
     if (sourceId === targetId) return;
 
+    const fromSide: ArrowExitSide = rel.anchorType === 'start' ? 'left' : 'right';
+    const toSide: ArrowEntrySide = rel.relatedAnchorType === 'end' ? 'right' : 'left';
     const kind: DependencyEdgeKind = 'project';
-    const key = `${kind}:${sourceId}->${targetId}`;
+    const key = `${kind}:${sourceId}:${fromSide}->${targetId}:${toSide}`;
     let edge = edges.get(key);
     if (!edge) {
-      edge = compact({
+      const nextEdge: DependencyEdge = compact({
         kind,
         sourceId,
         targetId,
-        members: [],
+        fromSide: fromSide === 'left' ? ('left' as const) : undefined,
+        toSide: toSide === 'right' ? ('right' as const) : undefined,
+        fromAnchor: rel.anchorType !== 'end' ? rel.anchorType : undefined,
+        toAnchor: rel.relatedAnchorType !== 'start' ? rel.relatedAnchorType : undefined,
+        members: [] as DependencyEdge['members'],
         crossProject: true,
         sourceLabel: resolveEndpointLabel(sourceId, srcHidden, rel.projectId),
         targetLabel: resolveEndpointLabel(targetId, dstHidden, rel.relatedProjectId),
         readOnly: true,
       });
+      edge = nextEdge;
       edges.set(key, edge);
     }
     const memberSrc = `proj:${rel.projectId}`;
     const memberDst = `proj:${rel.relatedProjectId}`;
-    if (!edge.members.some((m) => m.sourceId === memberSrc && m.targetId === memberDst)) {
-      edge.members.push({ sourceId: memberSrc, targetId: memberDst });
+    const isViolated = violatedRelationIds ? violatedRelationIds.has(rel.id) : undefined;
+    const existingMember = edge.members.find((m) => m.sourceId === memberSrc && m.targetId === memberDst);
+    if (!existingMember) {
+      edge.members.push(
+        compact({
+          sourceId: memberSrc,
+          targetId: memberDst,
+          violated: isViolated,
+        }),
+      );
+    } else if (isViolated) {
+      existingMember.violated = true;
     }
   };
 
   for (const rel of projectRelations) {
-    if (rel.anchorType !== 'end' || rel.relatedAnchorType !== 'start') continue;
+    if (rel.anchorType === 'milestone' || rel.relatedAnchorType === 'milestone') continue;
     if (!rel.projectId || !rel.relatedProjectId || rel.projectId === rel.relatedProjectId) continue;
 
     const srcHidden = projectHiddenInto?.get(`proj:${rel.projectId}`) ?? projectHiddenInto?.get(rel.projectId);

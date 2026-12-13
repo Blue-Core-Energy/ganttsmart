@@ -105,7 +105,7 @@ export function resolveConnectPreview({
   let rawPath: string;
   let tipX: number;
   let tipY: number;
-  let entrySide: 'left' | 'top' | 'bottom' = 'left';
+  let entrySide: 'left' | 'right' | 'top' | 'bottom' = 'left';
 
   if (targetBar) {
     const fromBar = direction === 'blocks' ? sourceBar : targetBar;

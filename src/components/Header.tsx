@@ -22,12 +22,12 @@ import AnchoredPopover from './AnchoredPopover';
 import ErrorBoundary from './ErrorBoundary';
 import FolderBreadcrumb from './FolderBreadcrumb';
 import InfoTooltip from './InfoTooltip';
-import Legend from './Legend';
 import Logo from './Logo';
 import ThemeToggle from './ThemeToggle';
 import { toastError, toastReload, toastSuccess } from './toastStore';
 
 const FeedbackDialog = lazy(() => import('./FeedbackDialog'));
+const Legend = lazy(() => import('./Legend'));
 const SortBuilderPopover = lazy(() => import('./SortBuilderPopover'));
 
 interface Props {
@@ -438,7 +438,16 @@ export default memo(function Header({
             aria-label="Chart legend"
             className="z-50 w-[230px] max-w-[calc(100vw-16px)] bg-bg-card border border-border-secondary rounded-lg shadow-xl p-3 print:hidden"
           >
-            <Legend />
+            <ErrorBoundary
+              fallback={null}
+              onError={() => {
+                setShowLegend(false);
+              }}
+            >
+              <Suspense fallback={null}>
+                <Legend />
+              </Suspense>
+            </ErrorBoundary>
           </AnchoredPopover>
         )}
 

@@ -7,6 +7,7 @@ import {
   compareRowByColumn,
   computeDepViolations,
   computeProjectDepViolations,
+  computeViolatedProjectRelationIds,
   filterTasks,
   hasActiveRowFilters,
   isTaskDone,
@@ -726,11 +727,52 @@ describe('computeProjectDepViolations (IT-228)', () => {
         rel('r-no-start', 'p-active', 'p-no-start'),
         rel('r-self', 'p-active', 'p-active'),
         rel('r-ss', 'p-active', 'p-overlap', 'start', 'start'),
+        rel('r-ms', 'p-active', 'p-overlap', 'milestone', 'start'),
         rel('r-missing', 'p-unknown', 'p-overlap'),
       ],
       projectsById,
     );
 
     expect(violations.size).toBe(0);
+  });
+
+  it('detects violations across start->start, end->end, and start->end date-anchor combinations (IT-227)', () => {
+    const projectsById = new Map([
+      ['p-src', makeProject({ id: 'p-src', name: 'Source', startDate: '2026-05-10', targetDate: '2026-06-20' })],
+      ['p-same', makeProject({ id: 'p-same', name: 'Same', startDate: '2026-05-10', targetDate: '2026-06-20' })],
+      [
+        'p-early-s',
+        makeProject({ id: 'p-early-s', name: 'Early Start', startDate: '2026-05-09', targetDate: '2026-07-01' }),
+      ],
+      [
+        'p-early-e',
+        makeProject({ id: 'p-early-e', name: 'Early End', startDate: '2026-05-12', targetDate: '2026-06-19' }),
+      ],
+      [
+        'p-sf-bad',
+        makeProject({ id: 'p-sf-bad', name: 'Ends Before Start', startDate: '2026-04-01', targetDate: '2026-05-09' }),
+      ],
+      [
+        'p-sf-ok',
+        makeProject({ id: 'p-sf-ok', name: 'Ends On Start', startDate: '2026-04-01', targetDate: '2026-05-10' }),
+      ],
+    ]);
+
+    const relations = [
+      rel('ss-ok', 'p-src', 'p-same', 'start', 'start'),
+      rel('ss-bad', 'p-src', 'p-early-s', 'start', 'start'),
+      rel('ee-ok', 'p-src', 'p-same', 'end', 'end'),
+      rel('ee-bad', 'p-src', 'p-early-e', 'end', 'end'),
+      rel('sf-ok', 'p-src', 'p-sf-ok', 'start', 'end'),
+      rel('sf-bad', 'p-src', 'p-sf-bad', 'start', 'end'),
+    ];
+
+    const violations = computeProjectDepViolations(relations, projectsById);
+    expect(violations.has('p-same')).toBe(false);
+    expect(violations.has('p-sf-ok')).toBe(false);
+    expect(violations.get('p-early-s')).toEqual(['p-src']);
+    expect(violations.get('p-early-e')).toEqual(['p-src']);
+    expect(violations.get('p-sf-bad')).toEqual(['p-src']);
+    expect(computeViolatedProjectRelationIds(relations, projectsById)).toEqual(new Set(['ss-bad', 'ee-bad', 'sf-bad']));
   });
 });
