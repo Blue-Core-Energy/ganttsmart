@@ -354,6 +354,15 @@ test.describe('GanttSmart GCP app', () => {
                 },
               ],
             },
+            workflowStates: {
+              nodes: [
+                {
+                  id: 'st-triage-it',
+                  type: 'triage',
+                  team: { id: '2e7232fc-d509-4471-9922-e5f8c89459d3' },
+                },
+              ],
+            },
           };
         },
         issueCreate: ({ variables }) => {
@@ -443,6 +452,7 @@ test.describe('GanttSmart GCP app', () => {
         '### What would help?\nAdd a CSV export option under Export',
       ].join('\n\n'),
       labelIds: ['6ef1fd41-af6d-48ec-ae08-2a529cfc0013'],
+      stateId: 'st-triage-it',
     });
 
     await dialog.getByRole('button', { name: 'Done' }).click();
@@ -472,6 +482,7 @@ test.describe('GanttSmart GCP app', () => {
       projectId: '0ac0d58d-1852-4d27-9fbc-944cabc5b492',
       title: 'Zoom slider jumps on drag',
       labelIds: ['79878471-e70d-405d-83b7-a50dd8a853fe'],
+      stateId: 'st-triage-it',
     });
     const secondDescription =
       typeof createdInputs[1]?.['description'] === 'string' ? createdInputs[1]['description'] : '';
