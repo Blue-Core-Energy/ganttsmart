@@ -18,6 +18,12 @@ interface FeedbackTeamNode {
   labels?: { nodes: FeedbackLabelNode[] } | null;
 }
 
+interface FeedbackWorkflowStateNode {
+  id: string;
+  type?: string;
+  team?: { id: string } | null;
+}
+
 interface FeedbackProjectNode {
   id: string;
   name: string;
@@ -34,6 +40,7 @@ export interface FeedbackTarget {
   projectName: string;
   projectUrl: string;
   labelIds: Record<FeedbackType, string | undefined>;
+  triageStateId?: string;
 }
 
 export interface CreatedLinearIssue {
@@ -96,6 +103,18 @@ export const FEEDBACK_TARGET_QUERY = `query FeedbackTarget {
       }
     }
   }
+  workflowStates(
+    first: 100
+    filter: { type: { eq: "triage" } }
+  ) {
+    nodes {
+      id
+      type
+      team {
+        id
+      }
+    }
+  }
 }`;
 
 const FEEDBACK_PROJECTS_PAGE_QUERY = `query FeedbackProjectsPage($after: String!) {
@@ -128,6 +147,7 @@ export async function resolveFeedbackTarget(env?: FeedbackEnv): Promise<Feedback
     projects?: FeedbackProjectConnection;
     teams?: { nodes?: FeedbackTeamNode[] };
     issueLabels?: { nodes?: FeedbackLabelNode[] };
+    workflowStates?: { nodes?: FeedbackWorkflowStateNode[] };
   }>(FEEDBACK_TARGET_QUERY);
 
   const projectsById = new Map<string, FeedbackProjectNode>();
@@ -201,6 +221,10 @@ export async function resolveFeedbackTarget(env?: FeedbackEnv): Promise<Feedback
   const findLabelId = (name: string): string | undefined =>
     teamLabels.find((l) => l.name.trim().toLowerCase() === name)?.id;
 
+  const triageStateId = (data.workflowStates?.nodes ?? []).find(
+    (s) => s.team?.id === team.id && (!s.type || s.type.trim().toLowerCase() === 'triage'),
+  )?.id;
+
   return {
     teamId: team.id,
     teamKey: team.key,
@@ -212,6 +236,7 @@ export async function resolveFeedbackTarget(env?: FeedbackEnv): Promise<Feedback
       feature: findLabelId('feature'),
       bug: findLabelId('bug'),
     },
+    ...(triageStateId ? { triageStateId } : {}),
   };
 }
 
@@ -240,6 +265,7 @@ export async function createFeedbackIssue({
     projectId: string;
     description?: string;
     labelIds?: string[];
+    stateId?: string;
   } = {
     teamId: target.teamId,
     title: trimmedTitle,
@@ -252,6 +278,9 @@ export async function createFeedbackIssue({
   }
   if (labelId) {
     input.labelIds = [labelId];
+  }
+  if (target.triageStateId) {
+    input.stateId = target.triageStateId;
   }
 
   const data = await gql<{

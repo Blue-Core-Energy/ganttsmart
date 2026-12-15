@@ -1129,6 +1129,7 @@ describe('FEEDBACK_TARGET_QUERY complexity', () => {
     expect(FEEDBACK_TARGET_QUERY).not.toMatch(/\blabels\s*\(/);
     expect(FEEDBACK_TARGET_QUERY).toContain('eqIgnoreCase: "feature"');
     expect(FEEDBACK_TARGET_QUERY).toContain('eqIgnoreCase: "bug"');
+    expect(FEEDBACK_TARGET_QUERY).toContain('type: { eq: "triage" }');
 
     const complexity = estimateLinearQueryComplexity(FEEDBACK_TARGET_QUERY);
     expect(complexity).toBeLessThan(4000);
@@ -1180,6 +1181,20 @@ describe('resolveFeedbackTarget', () => {
             },
           ],
         },
+        workflowStates: {
+          nodes: [
+            {
+              id: 'st-triage-other',
+              type: 'triage',
+              team: { id: 'other-team-id' },
+            },
+            {
+              id: '676b25df-f57b-42ca-b046-bd5987b7637f',
+              type: 'triage',
+              team: { id: '2e7232fc-d509-4471-9922-e5f8c89459d3' },
+            },
+          ],
+        },
       }),
     );
 
@@ -1195,6 +1210,7 @@ describe('resolveFeedbackTarget', () => {
         feature: '6ef1fd41-af6d-48ec-ae08-2a529cfc0013',
         bug: '79878471-e70d-405d-83b7-a50dd8a853fe',
       },
+      triageStateId: '676b25df-f57b-42ca-b046-bd5987b7637f',
     });
   });
 
@@ -1327,6 +1343,9 @@ describe('createFeedbackIssue', () => {
               { id: 'lbl-bug', name: 'Bug', isGroup: false, team: { id: 'team-it' } },
             ],
           },
+          workflowStates: {
+            nodes: [{ id: 'st-triage-it', type: 'triage', team: { id: 'team-it' } }],
+          },
         },
         issueCreate: {
           issueCreate: {
@@ -1364,6 +1383,7 @@ describe('createFeedbackIssue', () => {
         title: 'Add CSV export',
         description: '### What would help?\nExport milestones to CSV.',
         labelIds: ['lbl-feature'],
+        stateId: 'st-triage-it',
       },
     });
   });
