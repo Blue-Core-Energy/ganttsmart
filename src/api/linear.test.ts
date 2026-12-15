@@ -58,7 +58,10 @@ import {
   fetchProjects,
   fetchWorkflowStates,
   findActiveExternalLink,
+  isCommentMissingError,
+  isCommentPermissionError,
   isRetryableNetworkError,
+  parseScheduleComments,
   removeIssueRelation,
   resolveFeedbackTarget,
   fetchViewer,
@@ -3961,5 +3964,447 @@ describe('fetchProjectRelations (IT-225)', () => {
   it('handles empty or null projectRelations payloads cleanly', async () => {
     linearRequestMock.mockResolvedValueOnce(jsonResponse({ projectRelations: null }));
     await expect(fetchProjectRelations()).resolves.toEqual([]);
+  });
+});
+
+describe('multi-user schedule comment chain (IT-302)', () => {
+  interface MockChainComment {
+    id: string;
+    body: string;
+    createdAt: string;
+    updatedAt: string;
+    editedAt: string | null;
+    parentId: string | null;
+    user: { id: string } | null;
+    children?: { nodes: Array<{ id: string }> };
+  }
+
+  interface MockChainIssue {
+    description: string | null;
+    dueDate: string | null;
+    updatedAt: string;
+    comments: MockChainComment[];
+  }
+
+  beforeEach(() => {
+    linearRequestMock.mockReset();
+  });
+
+  it('parses, formats, and resolves schedule: cleared tombstones and editedAt precedence', () => {
+    const clearedBody = formatScheduleComment({ startDate: null, dueDate: null });
+    expect(clearedBody).toBe('**GanttSmart Schedule**\nschedule: cleared');
+    expect(parseScheduleComment(clearedBody)).toEqual({ startDate: null, endDate: null });
+    expect(parseScheduleComment('**GanttSmart Schedule**\n- *schedule: cleared*')).toEqual({
+      startDate: null,
+      endDate: null,
+    });
+    expect(parseScheduleComment('**GanttSmart Schedule**')).toBeNull();
+
+    // Tombstone overrides older dated comment, and updatedAt-only bump on root (e.g. thread resolve)
+    // does not resurrect the root over a newer reply when editedAt is selected.
+    const picked = pickScheduleComment([
+      {
+        id: 'root-1',
+        body: '**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-10',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+        editedAt: null,
+        parentId: null,
+        user: { id: 'usr-a' },
+      },
+      {
+        id: 'reply-1',
+        body: clearedBody,
+        createdAt: '2026-12-05T00:00:00Z',
+        updatedAt: '2026-12-05T00:00:00Z',
+        editedAt: null,
+        parentId: 'root-1',
+        user: { id: 'usr-b' },
+      },
+    ]);
+    expect(picked).toMatchObject({ id: 'reply-1', startDate: null, endDate: null, parentId: 'root-1' });
+    expect(
+      parseScheduleComments([
+        { id: 'x', body: 'hello' },
+        { id: 'y', body: clearedBody },
+      ]),
+    ).toHaveLength(1);
+
+    // Tombstone yields to any native dueDate (even when issueUpdatedAt is absent or older)
+    expect(
+      resolveIssueSchedule({
+        dueDate: '2026-12-25',
+        comment: picked,
+      }),
+    ).toEqual({ startDate: null, dueDate: '2026-12-25' });
+    expect(
+      resolveIssueSchedule({
+        dueDate: null,
+        comment: picked,
+      }),
+    ).toEqual({ startDate: null, dueDate: null });
+  });
+
+  it('classifies Linear comment permission and missing-comment errors accurately', () => {
+    expect(isCommentPermissionError(new LinearRequestFailed('Cannot modify Comment', 403, 'FORBIDDEN'))).toBe(true);
+    expect(isCommentPermissionError(new LinearRequestFailed('Cannot modify Comment'))).toBe(true);
+    expect(isCommentPermissionError(new LinearRequestFailed('Other failure', undefined, 'FORBIDDEN'))).toBe(true);
+    // Bare HTTP 403 without GraphQL FORBIDDEN or comment-modify message does not trigger comment fallback
+    expect(isCommentPermissionError(new LinearRequestFailed('Linear API error (403): bad origin', 403))).toBe(false);
+    expect(isCommentPermissionError(new LinearTransient('Gateway error', 502))).toBe(false);
+
+    expect(isCommentMissingError(new LinearRequestFailed('Entity not found: Comment'))).toBe(true);
+    expect(isCommentMissingError(new LinearRequestFailed('Cannot modify Comment'))).toBe(false);
+  });
+
+  it('replies in the same thread (parentId = rootId) when another user authored the latest comment, then updates own reply in place', async () => {
+    const calls: Array<{ kind: string; variables: Record<string, unknown> }> = [];
+    let currentViewer: { id: string } | null = { id: 'usr-nate' };
+    const issue: MockChainIssue = {
+      description: 'start: 11-12-26',
+      dueDate: '2026-12-22',
+      updatedAt: '2026-12-02T00:00:00Z',
+      comments: [
+        {
+          id: 'root-andrew',
+          body: '**GanttSmart Schedule**\nstart: 2026-12-11\nend: 2026-12-22',
+          createdAt: '2026-12-02T00:51:16Z',
+          updatedAt: '2026-12-02T00:51:43Z',
+          editedAt: '2026-12-02T00:51:43Z',
+          parentId: null,
+          user: { id: 'usr-andrew' },
+          children: { nodes: [] },
+        },
+      ],
+    };
+
+    let clockTick = 0;
+    const nextIso = () => `2026-12-15T10:00:${String(++clockTick).padStart(2, '0')}Z`;
+
+    routeByQuery({
+      IssueSchedule: () => {
+        calls.push({ kind: 'read', variables: {} });
+        return { viewer: currentViewer, issue: { ...issue, comments: { nodes: issue.comments } } };
+      },
+      issueUpdate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'issueUpdate', variables });
+        if (typeof variables['dueDate'] === 'string') issue.dueDate = variables['dueDate'];
+        else if (body.query.includes('dueDate: null')) issue.dueDate = null;
+        return { issueUpdate: { success: true } };
+      },
+      commentCreate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'commentCreate', variables });
+        const now = nextIso();
+        issue.comments.push({
+          id: `reply-${issue.comments.length + 1}`,
+          body: (variables['body'] as string | undefined) ?? '',
+          createdAt: now,
+          updatedAt: now,
+          editedAt: null,
+          parentId: (variables['parentId'] as string | undefined) ?? null,
+          user: currentViewer,
+          children: { nodes: [] },
+        });
+        return { commentCreate: { success: true } };
+      },
+      commentUpdate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'commentUpdate', variables });
+        const target = issue.comments.find((c) => c.id === variables['commentId']);
+        if (!target || target.user?.id !== currentViewer?.id) {
+          return new Response(
+            JSON.stringify({
+              errors: [{ message: 'Cannot modify Comment', extensions: { code: 'FORBIDDEN', statusCode: 403 } }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        target.body = (variables['body'] as string | undefined) ?? '';
+        target.editedAt = nextIso();
+        target.updatedAt = target.editedAt;
+        return { commentUpdate: { success: true } };
+      },
+    });
+
+    // 1. Nate moves Andrew's scheduled issue -> skips doomed commentUpdate, creates reply with parentId = root-andrew
+    await writeIssueScheduleImmediate('uuid-eng-32', { startDate: '2026-12-16', dueDate: '2027-02-17' });
+    expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentCreate']);
+    expect(calls[2]?.variables).toEqual({
+      issueId: 'uuid-eng-32',
+      parentId: 'root-andrew',
+      body: '**GanttSmart Schedule**\nstart: 2026-12-16\nend: 2027-02-17',
+    });
+
+    // 2. Nate nudges again -> Nate owns reply-2, so it updates in place
+    calls.length = 0;
+    await writeIssueScheduleImmediate('uuid-eng-32', { startDate: '2026-12-17', dueDate: '2027-02-18' });
+    expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentUpdate']);
+    expect(calls[2]?.variables).toEqual({
+      commentId: 'reply-2',
+      body: '**GanttSmart Schedule**\nstart: 2026-12-17\nend: 2027-02-18',
+    });
+
+    // 3. A third user (Alex) edits -> latest comment is reply-2 (parentId: 'root-andrew'), so reply uses root-andrew
+    calls.length = 0;
+    currentViewer = { id: 'usr-alex' };
+    await writeIssueScheduleImmediate('uuid-eng-32', { startDate: '2026-12-18', dueDate: '2027-02-19' });
+    expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentCreate']);
+    expect(calls[2]?.variables).toEqual({
+      issueId: 'uuid-eng-32',
+      parentId: 'root-andrew',
+      body: '**GanttSmart Schedule**\nstart: 2026-12-18\nend: 2027-02-19',
+    });
+
+    // 4. Redundant no-op cascade over another user's comment skips commentCreate
+    calls.length = 0;
+    currentViewer = { id: 'usr-nate' };
+    await writeIssueScheduleImmediate('uuid-eng-32', { startDate: '2026-12-18', dueDate: '2027-02-19' });
+    expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate']);
+  });
+
+  it('falls back to a thread reply on unknown ownership when commentUpdate rejects with Cannot modify Comment, and falls back to root when parentId is rejected', async () => {
+    const calls: Array<{ kind: string; variables: Record<string, unknown> }> = [];
+    let allowParentReply = true;
+
+    routeByQuery({
+      IssueSchedule: () => {
+        calls.push({ kind: 'read', variables: {} });
+        return {
+          // viewer omitted -> unknown ownership
+          issue: {
+            description: null,
+            dueDate: '2026-12-10',
+            updatedAt: '2026-12-01T00:00:00Z',
+            comments: {
+              nodes: [
+                {
+                  id: 'inline-root',
+                  body: '**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-10',
+                  createdAt: '2026-12-01T00:00:00Z',
+                  updatedAt: '2026-12-01T00:00:00Z',
+                },
+              ],
+            },
+          },
+        };
+      },
+      issueUpdate: (body) => {
+        calls.push({ kind: 'issueUpdate', variables: body.variables ?? {} });
+        return { issueUpdate: { success: true } };
+      },
+      commentUpdate: (body) => {
+        calls.push({ kind: 'commentUpdate', variables: body.variables ?? {} });
+        return new Response(
+          JSON.stringify({
+            errors: [{ message: 'Cannot modify Comment', extensions: { code: 'FORBIDDEN' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+      commentCreate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'commentCreate', variables });
+        if (!allowParentReply && 'parentId' in variables) {
+          return new Response(JSON.stringify({ errors: [{ message: 'Parent comment not found' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return { commentCreate: { success: true } };
+      },
+    });
+
+    await writeIssueScheduleImmediate('u-1', { startDate: '2026-12-02', dueDate: '2026-12-10' });
+    expect(calls.map((c) => c.kind)).toEqual(['read', 'issueUpdate', 'commentUpdate', 'commentCreate']);
+    expect(calls[3]?.variables).toEqual({
+      issueId: 'u-1',
+      parentId: 'inline-root',
+      body: '**GanttSmart Schedule**\nstart: 2026-12-02\nend: 2026-12-10',
+    });
+
+    // When parentId is deleted/inline-invalid, falls back once to root commentCreate without parentId
+    calls.length = 0;
+    allowParentReply = false;
+    await writeIssueScheduleImmediate('u-1', { startDate: '2026-12-03', dueDate: '2026-12-10' });
+    expect(calls.map((c) => c.kind)).toEqual([
+      'read',
+      'issueUpdate',
+      'commentUpdate',
+      'commentCreate',
+      'commentCreate',
+    ]);
+    expect(calls[4]?.variables).toEqual({
+      issueId: 'u-1',
+      body: '**GanttSmart Schedule**\nstart: 2026-12-03\nend: 2026-12-10',
+    });
+  });
+
+  it('writes schedule: cleared in shared or multi-reply threads and protects threads with non-schedule children', async () => {
+    const calls: Array<{ kind: string; variables: Record<string, unknown> }> = [];
+    const viewer = { id: 'usr-nate' };
+    let comments: MockChainComment[] = [
+      {
+        id: 'root-andrew',
+        body: '**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-10',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+        editedAt: null,
+        parentId: null,
+        user: { id: 'usr-andrew' },
+        children: { nodes: [] },
+      },
+    ];
+    let dueDate: string | null = '2026-12-10';
+
+    routeByQuery({
+      IssueSchedule: () => ({
+        viewer,
+        issue: { description: null, dueDate, updatedAt: '2026-12-01T00:00:00Z', comments: { nodes: comments } },
+      }),
+      issueUpdate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'issueUpdate', variables });
+        dueDate = typeof variables['dueDate'] === 'string' ? variables['dueDate'] : null;
+        return { issueUpdate: { success: true } };
+      },
+      commentCreate: (body) => {
+        const variables = body.variables ?? {};
+        calls.push({ kind: 'commentCreate', variables });
+        comments.push({
+          id: `reply-${comments.length + 1}`,
+          body: (variables['body'] as string | undefined) ?? '',
+          createdAt: '2026-12-15T10:00:00Z',
+          updatedAt: '2026-12-15T10:00:00Z',
+          editedAt: null,
+          parentId: (variables['parentId'] as string | undefined) ?? null,
+          user: viewer,
+          children: { nodes: [] },
+        });
+        return { commentCreate: { success: true } };
+      },
+      commentUpdate: (body) => {
+        calls.push({ kind: 'commentUpdate', variables: body.variables ?? {} });
+        return { commentUpdate: { success: true } };
+      },
+      commentDelete: (body) => {
+        calls.push({ kind: 'commentDelete', variables: body.variables ?? {} });
+        return { commentDelete: { success: true } };
+      },
+    });
+
+    // Clearing another user's schedule appends schedule: cleared reply instead of failing commentDelete
+    await writeIssueScheduleImmediate('u-1', { startDate: null, dueDate: null });
+    expect(calls.map((c) => c.kind)).toEqual(['issueUpdate', 'commentCreate']);
+    expect(calls[1]?.variables).toEqual({
+      issueId: 'u-1',
+      parentId: 'root-andrew',
+      body: '**GanttSmart Schedule**\nschedule: cleared',
+    });
+
+    // Clearing again when already cleared is a comment no-op
+    calls.length = 0;
+    await writeIssueScheduleImmediate('u-1', { startDate: null, dueDate: null });
+    expect(calls.map((c) => c.kind)).toEqual(['issueUpdate']);
+
+    // Single own root comment with non-schedule child discussion updates in place instead of deleting thread
+    calls.length = 0;
+    dueDate = '2026-12-10';
+    comments = [
+      {
+        id: 'own-root-with-chat',
+        body: '**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-10',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+        editedAt: null,
+        parentId: null,
+        user: viewer,
+        children: { nodes: [{ id: 'human-reply-1' }] },
+      },
+    ];
+    await writeIssueScheduleImmediate('u-1', { startDate: null, dueDate: null });
+    expect(calls.map((c) => c.kind)).toEqual(['issueUpdate', 'commentUpdate']);
+    expect(calls[1]?.variables).toEqual({
+      commentId: 'own-root-with-chat',
+      body: '**GanttSmart Schedule**\nschedule: cleared',
+    });
+  });
+
+  it('rolls back resolved dueDate and description on deterministic LinearRequestFailed, but skips rollback on transient errors', async () => {
+    const issueUpdates: Array<{ dueDate?: unknown; description?: unknown; clearedDue?: boolean }> = [];
+    let currentDue: string | null = null;
+    let currentDesc = 'Plan notes\nstart: 01-12-26';
+    let commentMode: 'reject' | 'transient' = 'reject';
+
+    routeByQuery({
+      IssueSchedule: () => ({
+        viewer: { id: 'usr-nate' },
+        issue: {
+          description: currentDesc,
+          dueDate: currentDue,
+          updatedAt: '2026-12-01T00:00:00Z',
+          comments: {
+            nodes: [
+              {
+                id: 'root-andrew',
+                // Comment is newer than issueUpdatedAt, so resolved current.dueDate is 2026-12-10 even though raw issue.dueDate is null
+                body: '**GanttSmart Schedule**\nstart: 2026-12-01\nend: 2026-12-10',
+                createdAt: '2026-12-05T00:00:00Z',
+                updatedAt: '2026-12-05T00:00:00Z',
+                editedAt: null,
+                parentId: null,
+                user: { id: 'usr-andrew' },
+              },
+            ],
+          },
+        },
+      }),
+      issueUpdate: (body) => {
+        const v = body.variables ?? {};
+        if ('dueDate' in v) {
+          currentDue = (v['dueDate'] as string | null) ?? null;
+          issueUpdates.push({ dueDate: currentDue });
+        } else if (body.query.includes('dueDate: null')) {
+          currentDue = null;
+          issueUpdates.push({ clearedDue: true });
+        }
+        if ('description' in v) {
+          currentDesc = typeof v['description'] === 'string' ? v['description'] : '';
+          issueUpdates.push({ description: currentDesc });
+        }
+        return { issueUpdate: { success: true } };
+      },
+      commentCreate: () => {
+        if (commentMode === 'reject') {
+          return new Response(JSON.stringify({ errors: [{ message: 'Permission denied on issue' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('Bad Gateway', { status: 502 });
+      },
+    });
+
+    // 1. Deterministic LinearRequestFailed rolls back both description and resolved dueDate (2026-12-10)
+    await expect(writeIssueScheduleImmediate('u-1', { startDate: null, dueDate: '2026-12-20' })).rejects.toThrow(
+      'Permission denied on issue',
+    );
+    expect(currentDue).toBe('2026-12-10');
+    expect(currentDesc).toBe('Plan notes\nstart: 01-12-26');
+    expect(issueUpdates).toEqual([
+      { dueDate: '2026-12-20' },
+      { description: 'Plan notes' },
+      { dueDate: '2026-12-10' },
+      { description: 'Plan notes\nstart: 01-12-26' },
+    ]);
+
+    // 2. Transient 502 does NOT roll back dueDate (commentCreate is non-retryable and may have succeeded)
+    issueUpdates.length = 0;
+    commentMode = 'transient';
+    await expect(
+      writeIssueScheduleImmediate('u-1', { startDate: '2026-12-02', dueDate: '2026-12-22' }),
+    ).rejects.toThrow(/502/);
+    expect(issueUpdates).toEqual([{ dueDate: '2026-12-22' }]);
   });
 });

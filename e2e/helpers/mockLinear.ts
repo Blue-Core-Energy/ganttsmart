@@ -334,7 +334,19 @@ export async function mockLinearIssues(
   const descriptionOf = (i: MockIssue) => `${startTagOffsetDays(i.startOffset)}\n${i.title}`;
   const currentStartById = new Map(issues.map((i) => [i.id, isoOffsetDays(i.startOffset)]));
   const currentDueById = new Map(issues.map((i) => [i.id, isoOffsetDays(i.dueOffset)]));
-  const commentsByIssue = new Map<string, Array<{ id: string; body: string; createdAt: string; updatedAt: string }>>();
+  const commentsByIssue = new Map<
+    string,
+    Array<{
+      id: string;
+      body: string;
+      createdAt: string;
+      updatedAt: string;
+      editedAt: string | null;
+      parentId: string | null;
+      user: { id: string } | null;
+      children: { nodes: Array<{ id: string }> };
+    }>
+  >();
 
   await bootApp(page);
 
@@ -393,6 +405,7 @@ export async function mockLinearIssues(
         const issueId = typeof variables['id'] === 'string' ? variables['id'] : '';
         const issue = issues.find((i) => i.id === issueId);
         return {
+          viewer,
           issue: {
             description: issue ? descriptionOf(issue) : '',
             dueDate: currentDueById.get(issueId) ?? null,
@@ -404,9 +417,19 @@ export async function mockLinearIssues(
       commentCreate: ({ variables }) => {
         const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
         const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+        const parentId = typeof variables['parentId'] === 'string' ? variables['parentId'] : null;
         const now = new Date().toISOString();
         const list = commentsByIssue.get(issueId) ?? [];
-        list.push({ id: `comment-${issueId}-${list.length + 1}`, body, createdAt: now, updatedAt: now });
+        list.push({
+          id: `comment-${issueId}-${list.length + 1}`,
+          body,
+          createdAt: now,
+          updatedAt: now,
+          editedAt: null,
+          parentId,
+          user: viewer ? { id: viewer.id } : null,
+          children: { nodes: [] },
+        });
         commentsByIssue.set(issueId, list);
         recordScheduleBody(issueId, body);
         return { commentCreate: { success: true } };
@@ -417,8 +440,10 @@ export async function mockLinearIssues(
         for (const [issueId, list] of commentsByIssue.entries()) {
           const hit = list.find((c) => c.id === commentId);
           if (hit) {
+            const now = new Date().toISOString();
             hit.body = body;
-            hit.updatedAt = new Date().toISOString();
+            hit.updatedAt = now;
+            hit.editedAt = now;
             recordScheduleBody(issueId, body);
             break;
           }

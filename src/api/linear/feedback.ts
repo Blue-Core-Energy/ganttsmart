@@ -44,7 +44,7 @@ export interface CreatedLinearIssue {
 }
 
 export class FeedbackTargetNotFoundError extends LinearRequestFailed {
-  readonly code = 'FEEDBACK_TARGET_NOT_FOUND';
+  override readonly code = 'FEEDBACK_TARGET_NOT_FOUND';
 }
 
 function normalizeUrl(url: string | null | undefined): string {

@@ -8,10 +8,20 @@ import {
   LinearTransient,
   classifyLinearGraphQLError,
   classifyLinearHttpError,
+  isCommentMissingError,
+  isCommentPermissionError,
   type GraphQLErrorItem,
 } from './errors';
 
-export { LinearAuthExpired, LinearError, LinearRateLimited, LinearRequestFailed, LinearTransient };
+export {
+  LinearAuthExpired,
+  LinearError,
+  LinearRateLimited,
+  LinearRequestFailed,
+  LinearTransient,
+  isCommentMissingError,
+  isCommentPermissionError,
+};
 
 // ---- Rate limiter: concurrency queue ----
 let pendingRequests = 0;

@@ -100,10 +100,10 @@ import {
 } from '@/utils/milestones';
 import AnchoredPopover from './AnchoredPopover';
 import { ColumnPickerTrigger } from './ColumnPicker';
-import ColumnFilterPopover from './ColumnFilterPopover';
 import DependencyArrows, { type ActiveBarDrag } from './DependencyArrows';
 
 const ColumnContextMenu = lazy(() => import('./ColumnContextMenu'));
+const ColumnFilterPopover = lazy(() => import('./ColumnFilterPopover'));
 const ColumnPickerPopover = lazy(() => import('./ColumnPickerPopover'));
 import GanttRow from './GanttRow';
 import InfoTooltip from './InfoTooltip';
@@ -3089,19 +3089,21 @@ export default function GanttChart({
       )}
 
       {openFilterKey && filters && onFiltersChange && (
-        <ColumnFilterPopover
-          key={openFilterKey}
-          columnKey={openFilterKey}
-          anchorRef={activeFilterAnchorRef}
-          anchorKey={openFilterKey}
-          returnFocusRef={activeFilterAnchorRef}
-          onClose={handleCloseFilterPopover}
-          filters={filters}
-          onFiltersChange={onFiltersChange}
-          assignees={assignees ?? []}
-          statuses={statuses ?? []}
-          statusTypeByStatus={statusTypeByStatus}
-        />
+        <Suspense fallback={null}>
+          <ColumnFilterPopover
+            key={openFilterKey}
+            columnKey={openFilterKey}
+            anchorRef={activeFilterAnchorRef}
+            anchorKey={openFilterKey}
+            returnFocusRef={activeFilterAnchorRef}
+            onClose={handleCloseFilterPopover}
+            filters={filters}
+            onFiltersChange={onFiltersChange}
+            assignees={assignees ?? []}
+            statuses={statuses ?? []}
+            statusTypeByStatus={statusTypeByStatus}
+          />
+        </Suspense>
       )}
 
       {contextMenuCol &&
