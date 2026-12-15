@@ -5,6 +5,8 @@ import {
   debouncedApiCall,
   enqueueScheduleWrite,
   gql,
+  isCommentMissingError,
+  isCommentPermissionError,
   requireNonEmpty,
   requirePriority,
   scalarUpdate,
@@ -13,6 +15,7 @@ import { ISSUE_SCHEDULE_QUERY } from './queries';
 import {
   formatScheduleComment,
   parseInitiativeStartDate,
+  parseScheduleComments,
   parseStartDate,
   pickScheduleComment,
   resolveIssueSchedule,
@@ -23,10 +26,88 @@ import {
 import type { DateResolution, InitiativeStatus } from '@/types';
 import { compact } from '@/utils/compact';
 
+function writeIssueDueDateMutation(issueId: string, dueDate: string | null): Promise<void> {
+  const isSet = dueDate !== null;
+  return confirmMutation(
+    'issueUpdate',
+    `mutation($id: String!${isSet ? ', $dueDate: TimelessDate!' : ''}) {
+      issueUpdate(id: $id, input: { dueDate: ${isSet ? '$dueDate' : 'null'} }) {
+        success
+      }
+    }`,
+    isSet ? { id: issueId, dueDate } : { id: issueId },
+    'Linear did not confirm issue due date update.',
+  );
+}
+
+async function createScheduleComment(issueId: string, body: string, parentId: string | null): Promise<void> {
+  const runCreate = (pid: string | null) =>
+    confirmMutation(
+      'commentCreate',
+      `mutation($issueId: String!, $body: String!${pid ? ', $parentId: String!' : ''}) {
+        commentCreate(input: { issueId: $issueId, body: $body${pid ? ', parentId: $parentId' : ''} }) {
+          success
+        }
+      }`,
+      pid ? { issueId, body, parentId: pid } : { issueId, body },
+      'Linear did not confirm schedule comment creation.',
+      { retryable: false },
+    );
+
+  if (parentId) {
+    try {
+      await runCreate(parentId);
+      return;
+    } catch (err) {
+      if (
+        !(err instanceof LinearRequestFailed) ||
+        !/parent|entity not found|comment.*not found|synced|inline/i.test(err.message)
+      ) {
+        throw err;
+      }
+    }
+  }
+  await runCreate(null);
+}
+
+async function upsertThreadComment(
+  issueId: string,
+  existing: { id: string; parentId?: string | null },
+  ownership: 'own' | 'other' | 'unknown',
+  body: string,
+): Promise<void> {
+  const rootId = existing.parentId ?? existing.id;
+  if (ownership === 'other') {
+    await createScheduleComment(issueId, body, rootId);
+    return;
+  }
+  try {
+    await confirmMutation(
+      'commentUpdate',
+      `mutation($commentId: String!, $body: String!) {
+        commentUpdate(id: $commentId, input: { body: $body }) {
+          success
+        }
+      }`,
+      { commentId: existing.id, body },
+      'Linear did not confirm schedule comment update.',
+    );
+  } catch (err) {
+    if (isCommentPermissionError(err)) {
+      await createScheduleComment(issueId, body, rootId);
+    } else if (isCommentMissingError(err)) {
+      await createScheduleComment(issueId, body, existing.parentId ?? null);
+    } else {
+      throw err;
+    }
+  }
+}
+
 /**
- * Write schedule dates to the issue's GanttSmart schedule comment (updated in place when one exists,
- * created otherwise). The date not being changed is preserved from the existing comment, native dueDate
- * or legacy description tag. A new due date is also written to Linear's native `dueDate`.
+ * Write schedule dates to the issue's GanttSmart schedule comment thread (updating the viewer's own
+ * latest comment in place, or replying in the same thread via `parentId` when another user authored it).
+ * The date not being changed is preserved from the existing comment, native dueDate or legacy description tag.
+ * A new due date is also written to Linear's native `dueDate`, with deterministic-failure rollback.
  */
 function writeIssueSchedule(
   issueId: string,
@@ -34,6 +115,7 @@ function writeIssueSchedule(
 ): Promise<void> {
   return enqueueScheduleWrite(issueId, async () => {
     const data = await gql<{
+      viewer?: { id?: string | null } | null;
       issue?: {
         description?: string | null;
         dueDate?: string | null;
@@ -44,7 +126,9 @@ function writeIssueSchedule(
     const issue = data.issue;
     if (!issue) throw new LinearRequestFailed('Linear issue not found.');
 
-    const existing = pickScheduleComment(issue.comments?.nodes ?? []);
+    const commentNodes = issue.comments?.nodes ?? [];
+    const validComments = parseScheduleComments(commentNodes);
+    const existing = pickScheduleComment(commentNodes);
     const current = resolveIssueSchedule(
       compact({
         description: issue.description,
@@ -61,83 +145,92 @@ function writeIssueSchedule(
       throw new Error('Start date cannot be after due date.');
     }
 
+    const rollbackDueDate = current.dueDate;
+    const rollbackDescription = issue.description ?? null;
+    let dueDateWritten = false;
+    let descriptionWritten = false;
+
     // Write the native dueDate before the comment so the comment is never older than the issue.
-    if (patch.dueDate) {
-      await confirmMutation(
-        'issueUpdate',
-        `mutation($id: String!, $dueDate: TimelessDate!) {
-          issueUpdate(id: $id, input: { dueDate: $dueDate }) {
-            success
-          }
-        }`,
-        { id: issueId, dueDate: patch.dueDate },
-        'Linear did not confirm issue due date update.',
-      );
-    } else if (patch.dueDate === null) {
-      await confirmMutation(
-        'issueUpdate',
-        `mutation($id: String!) {
-          issueUpdate(id: $id, input: { dueDate: null }) {
-            success
-          }
-        }`,
-        { id: issueId },
-        'Linear did not confirm issue due date update.',
-      );
+    if (patch.dueDate !== undefined) {
+      await writeIssueDueDateMutation(issueId, patch.dueDate);
+      dueDateWritten = true;
     }
 
-    // When clearing start date, strip any legacy start: ... tag from description so it cannot resurrect
-    if (patch.startDate === null && issue.description && parseStartDate(issue.description)) {
-      const description = stripStartDateFromDescription(issue.description);
-      await scalarUpdate('issueUpdate', issueId, 'description', 'String!', description, 'issue description update');
-    }
+    try {
+      // When clearing start date, strip any legacy start: ... tag from description so it cannot resurrect.
+      if (patch.startDate === null && issue.description && parseStartDate(issue.description)) {
+        const description = stripStartDateFromDescription(issue.description);
+        await scalarUpdate('issueUpdate', issueId, 'description', 'String!', description, 'issue description update');
+        descriptionWritten = true;
+      }
 
-    if (existing) {
+      const viewerId = data.viewer?.id ?? null;
+      const ownership: 'own' | 'other' | 'unknown' =
+        !existing || !viewerId || !('userId' in existing) ? 'unknown' : existing.userId === viewerId ? 'own' : 'other';
+
       if (nextStartDate || nextDueDate) {
-        const body = formatScheduleComment({
-          startDate: nextStartDate,
-          dueDate: nextDueDate,
-        });
-
-        await confirmMutation(
-          'commentUpdate',
-          `mutation($commentId: String!, $body: String!) {
-            commentUpdate(id: $commentId, input: { body: $body }) {
-              success
-            }
-          }`,
-          { commentId: existing.id, body },
-          'Linear did not confirm schedule comment update.',
-        );
-      } else {
-        await confirmMutation(
-          'commentDelete',
-          `mutation($id: String!) {
-            commentDelete(id: $id) {
-              success
-            }
-          }`,
-          { id: existing.id },
-          'Linear did not confirm schedule comment deletion.',
+        if (existing) {
+          if (existing.startDate === nextStartDate && existing.endDate === nextDueDate) {
+            return;
+          }
+          await upsertThreadComment(
+            issueId,
+            existing,
+            ownership,
+            formatScheduleComment({ startDate: nextStartDate, dueDate: nextDueDate }),
+          );
+        } else if (nextStartDate || patch.dueDate) {
+          await createScheduleComment(
+            issueId,
+            formatScheduleComment({ startDate: nextStartDate, dueDate: nextDueDate }),
+            null,
+          );
+        }
+      } else if (existing && (existing.startDate !== null || existing.endDate !== null)) {
+        const canDeleteSingle =
+          validComments.length === 1 && !existing.parentId && !existing.hasChildren && ownership !== 'other';
+        if (canDeleteSingle) {
+          try {
+            await confirmMutation(
+              'commentDelete',
+              `mutation($id: String!) {
+                commentDelete(id: $id) {
+                  success
+                }
+              }`,
+              { id: existing.id },
+              'Linear did not confirm schedule comment deletion.',
+            );
+            return;
+          } catch (err) {
+            if (isCommentMissingError(err)) return;
+            if (!isCommentPermissionError(err)) throw err;
+          }
+        }
+        await upsertThreadComment(
+          issueId,
+          existing,
+          canDeleteSingle ? 'other' : ownership,
+          formatScheduleComment({ startDate: null, dueDate: null }),
         );
       }
-    } else if (nextStartDate || patch.dueDate) {
-      const body = formatScheduleComment({
-        startDate: nextStartDate,
-        dueDate: nextDueDate,
-      });
-
-      await confirmMutation(
-        'commentCreate',
-        `mutation($issueId: String!, $body: String!) {
-          commentCreate(input: { issueId: $issueId, body: $body }) {
-            success
-          }
-        }`,
-        { issueId, body },
-        'Linear did not confirm schedule comment creation.',
-        { retryable: false },
-      );
+    } catch (err) {
+      if (err instanceof LinearRequestFailed) {
+        if (dueDateWritten) {
+          await writeIssueDueDateMutation(issueId, rollbackDueDate).catch(() => {});
+        }
+        if (descriptionWritten) {
+          await scalarUpdate(
+            'issueUpdate',
+            issueId,
+            'description',
+            'String!',
+            rollbackDescription ?? '',
+            'issue description rollback',
+          ).catch(() => {});
+        }
+      }
+      throw err;
     }
   });
 }

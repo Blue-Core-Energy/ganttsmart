@@ -61,6 +61,9 @@ A **Row** with no **Due Date** of its own and none to inherit. Unscheduled Rows 
 **Ongoing**:
 A **Project** or **Initiative** that has started but has no **Due Date**. An Ongoing Row is drawn but is never **Overdue**.
 
+**Schedule Comment**:
+The `**GanttSmart Schedule**` comment (and any follow-up replies in its thread) used to store an **Issue**'s start date and **Due Date** in Linear, or `schedule: cleared` when an Issue's explicit dates are removed in a shared thread.
+
 **Schedule State**:
 How a **Row** is tracking against its **Schedule**, and the only thing a bar's colour means. Exactly one of: **Done**, **Overdue**, **In Progress**, **Late to Start**, **Not Started**. Earlier states win, so a Row that finished late is Done rather than Overdue, and a Row past its **Due Date** is Overdue whether or not anyone is working on it. A Row without a start date is never Late to Start.
 _Avoid_: Status (that is Linear's own workflow state), health, RAG.

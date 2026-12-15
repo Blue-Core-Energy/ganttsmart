@@ -5,11 +5,15 @@ interface MockScheduleComment {
   body: string;
   createdAt: string;
   updatedAt: string;
+  editedAt: string | null;
+  parentId: string | null;
+  user: { id: string } | null;
+  children: { nodes: Array<{ id: string }> };
 }
 
 /**
  * Mocks the GanttSmart schedule-comment GraphQL operations: the batched `ScheduleComments` read,
- * the per-issue `IssueSchedule` read, `commentCreate` and `commentUpdate`.
+ * the per-issue `IssueSchedule` read, `commentCreate`, `commentUpdate`, and `commentDelete`.
  */
 export function createScheduleMock(
   initial: {
@@ -37,15 +41,6 @@ export function createScheduleMock(
     const query = payload?.query ?? '';
     const variables = payload?.variables ?? {};
 
-    if (query.includes('viewer')) {
-      if (state.viewer) {
-        await respond(route, { viewer: state.viewer });
-      } else {
-        await respond(route, { viewer: null });
-      }
-      return true;
-    }
-
     if (query.includes('InitiativesDirectory')) {
       await respond(route, { initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } });
       return true;
@@ -68,6 +63,7 @@ export function createScheduleMock(
     }
     if (query.includes('IssueSchedule')) {
       await respond(route, {
+        viewer: state.viewer,
         issue: {
           description: state.description,
           dueDate: state.dueDate,
@@ -77,14 +73,28 @@ export function createScheduleMock(
       });
       return true;
     }
+    if (query.includes('viewer')) {
+      if (state.viewer) {
+        await respond(route, { viewer: state.viewer });
+      } else {
+        await respond(route, { viewer: null });
+      }
+      return true;
+    }
     if (query.includes('commentCreate')) {
       const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+      const parentId = typeof variables['parentId'] === 'string' ? variables['parentId'] : null;
+      const now = new Date().toISOString();
       state.creates.push(body);
       state.comments.push({
         id: `comment-${state.comments.length + 1}`,
         body,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
+        editedAt: null,
+        parentId,
+        user: state.viewer ? { id: state.viewer.id } : null,
+        children: { nodes: [] },
       });
       await respond(route, { commentCreate: { success: true } });
       return true;
@@ -94,8 +104,10 @@ export function createScheduleMock(
       state.updates.push(body);
       const target = state.comments.find((c) => c.id === variables['commentId']);
       if (target) {
+        const now = new Date().toISOString();
         target.body = body;
-        target.updatedAt = new Date().toISOString();
+        target.updatedAt = now;
+        target.editedAt = now;
       }
       await respond(route, { commentUpdate: { success: true } });
       return true;

@@ -1458,4 +1458,265 @@ test.describe('GanttSmart GCP app', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('moves upstream bar and cascades across a downstream issue whose schedule comment belongs to another user (IT-302)', async ({
+    page,
+  }) => {
+    const errors = trackErrors(page);
+    await bootApp(page);
+
+    const today = new Date();
+    const daysUntilMonday = (1 - today.getDay() + 7) % 7;
+    const s1Orig = isoOffsetDays(daysUntilMonday); // Monday
+    const d1Orig = isoOffsetDays(daysUntilMonday + 2); // Wednesday (3 workdays)
+    const s2Orig = isoOffsetDays(daysUntilMonday + 3); // Thursday
+    const d2Orig = isoOffsetDays(daysUntilMonday + 4); // Friday (2 workdays)
+
+    const viewer = { id: 'usr-nate', name: 'Nate Jones' };
+    const issueState: Record<
+      string,
+      {
+        dueDate: string;
+        comments: Array<{
+          id: string;
+          body: string;
+          createdAt: string;
+          updatedAt: string;
+          editedAt: string | null;
+          parentId: string | null;
+          user: { id: string } | null;
+          children: { nodes: Array<{ id: string }> };
+        }>;
+      }
+    > = {
+      'uuid-1': {
+        dueDate: d1Orig,
+        comments: [
+          {
+            id: 'c-root-1',
+            body: `**GanttSmart Schedule**\nstart: ${s1Orig}\nend: ${d1Orig}`,
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+            editedAt: null,
+            parentId: null,
+            user: { id: 'usr-nate' },
+            children: { nodes: [] },
+          },
+        ],
+      },
+      'uuid-2': {
+        dueDate: d2Orig,
+        comments: [
+          {
+            id: 'c-root-2-andrew',
+            body: `**GanttSmart Schedule**\nstart: ${s2Orig}\nend: ${d2Orig}`,
+            createdAt: '2026-12-02T00:00:00Z',
+            updatedAt: '2026-12-02T00:00:00Z',
+            editedAt: null,
+            parentId: null,
+            user: { id: 'usr-andrew' },
+            children: { nodes: [] },
+          },
+        ],
+      },
+    };
+
+    const commentCreates: Array<{ issueId: string; parentId: string | null; body: string }> = [];
+    const commentUpdates: Array<{ commentId: string; body: string }> = [];
+
+    await mockLinearGraphql(page, {
+      handlers: {
+        initiativesDirectory: () => ({
+          initiatives: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        }),
+        projectStatuses: () => ({
+          projectStatuses: {
+            nodes: [{ id: 'ps-started', name: 'In Progress', type: 'started', position: 0 }],
+          },
+        }),
+        projects: () => ({ projects: { nodes: [{ id: 'proj-1', name: 'ZPPT - Electrical' }] } }),
+        externalLinks: () => ({ project: { url: null, externalLinks: { nodes: [] } } }),
+        project: () =>
+          gqlProject({
+            name: 'ZPPT - Electrical',
+            startDate: isoOffsetDays(-5),
+            targetDate: isoOffsetDays(30),
+            issues: [
+              gqlIssue({
+                id: 'uuid-1',
+                identifier: 'ENG-30',
+                title: 'Create power budget',
+                dueDate: d1Orig,
+                assignee: { name: 'Nate Jones' },
+              }),
+              gqlIssue({
+                id: 'uuid-2',
+                identifier: 'ENG-32',
+                title: 'Create system schematic',
+                dueDate: d2Orig,
+                assignee: { name: 'Nate Jones' },
+              }),
+            ],
+          }),
+        relations: () => ({
+          issues: {
+            nodes: [
+              {
+                id: 'uuid-1',
+                identifier: 'ENG-30',
+                relations: {
+                  nodes: [
+                    {
+                      type: 'blocks',
+                      relatedIssue: {
+                        id: 'uuid-2',
+                        identifier: 'ENG-32',
+                        title: 'Create system schematic',
+                        project: { id: 'proj-1', name: 'ZPPT - Electrical' },
+                      },
+                    },
+                  ],
+                },
+                children: { nodes: [] },
+              },
+              {
+                id: 'uuid-2',
+                identifier: 'ENG-32',
+                relations: {
+                  nodes: [
+                    {
+                      type: 'blocked_by',
+                      relatedIssue: {
+                        id: 'uuid-1',
+                        identifier: 'ENG-30',
+                        title: 'Create power budget',
+                        project: { id: 'proj-1', name: 'ZPPT - Electrical' },
+                      },
+                    },
+                  ],
+                },
+                children: { nodes: [] },
+              },
+            ],
+          },
+        }),
+        scheduleComments: () => ({
+          issues: {
+            nodes: Object.entries(issueState).map(([id, s]) => ({
+              id,
+              updatedAt: '2026-12-02T00:00:00Z',
+              comments: { nodes: s.comments },
+            })),
+          },
+        }),
+        issueSchedule: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const s = issueState[id];
+          return {
+            viewer,
+            issue: {
+              description: '',
+              dueDate: s?.dueDate ?? null,
+              updatedAt: '2026-12-02T00:00:00Z',
+              comments: { nodes: s?.comments ?? [] },
+            },
+          };
+        },
+        issueUpdate: ({ variables }) => {
+          const id = typeof variables['id'] === 'string' ? variables['id'] : '';
+          const dueDate = typeof variables['dueDate'] === 'string' ? variables['dueDate'] : null;
+          const s = issueState[id];
+          if (s && dueDate !== null) s.dueDate = dueDate;
+          return { issueUpdate: { success: true } };
+        },
+        commentCreate: ({ variables }) => {
+          const issueId = typeof variables['issueId'] === 'string' ? variables['issueId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          const parentId = typeof variables['parentId'] === 'string' ? variables['parentId'] : null;
+          commentCreates.push({ issueId, parentId, body });
+          const s = issueState[issueId];
+          if (s) {
+            const now = new Date().toISOString();
+            s.comments.push({
+              id: `c-reply-${issueId}-${s.comments.length + 1}`,
+              body,
+              createdAt: now,
+              updatedAt: now,
+              editedAt: null,
+              parentId,
+              user: { id: viewer.id },
+              children: { nodes: [] },
+            });
+          }
+          return { commentCreate: { success: true } };
+        },
+        commentUpdate: ({ variables, route }) => {
+          const commentId = typeof variables['commentId'] === 'string' ? variables['commentId'] : '';
+          const body = typeof variables['body'] === 'string' ? variables['body'] : '';
+          for (const s of Object.values(issueState)) {
+            const hit = s.comments.find((c) => c.id === commentId);
+            if (hit) {
+              if (hit.user?.id !== viewer.id) {
+                return route.fulfill({
+                  status: 200,
+                  contentType: 'application/json',
+                  body: JSON.stringify({
+                    errors: [{ message: 'Cannot modify Comment', extensions: { code: 'FORBIDDEN', statusCode: 403 } }],
+                  }),
+                });
+              }
+              const now = new Date().toISOString();
+              hit.body = body;
+              hit.updatedAt = now;
+              hit.editedAt = now;
+              commentUpdates.push({ commentId, body });
+              return { commentUpdate: { success: true } };
+            }
+          }
+          return { commentUpdate: { success: true } };
+        },
+        workflowStates: () => ({
+          workflowStates: { nodes: [{ id: 'st-1', name: 'In Progress', type: 'started', position: 0 }] },
+        }),
+        viewer: () => ({ viewer }),
+      },
+    });
+
+    await page.goto('/app');
+    const row1 = page.locator('tr[data-task-id="ENG-30"]');
+    const bar1 = page.locator('[data-task-bar="ENG-30"]');
+    const bar2 = page.locator('[data-task-bar="ENG-32"]');
+    await expect(bar1).toBeVisible();
+    await expect(bar2).toBeVisible();
+
+    // 1. Drag ENG-30 forward by 2 days (+56px at 28px/day), cascading ENG-32 (whose schedule comment belongs to Andrew)
+    const box1 = await bar1.boundingBox();
+    if (!box1) throw new Error('Missing ENG-30 bar box');
+    const startX = box1.x + box1.width / 2;
+    const startY = box1.y + box1.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 56, startY, { steps: 4 });
+    await page.mouse.up();
+
+    await expect(page.getByText('Updated ENG-30 (+1 cascaded)')).toBeVisible();
+    await expect.poll(() => commentCreates.length).toBe(1);
+    expect(commentCreates[0]).toMatchObject({
+      issueId: 'uuid-2',
+      parentId: 'c-root-2-andrew',
+    });
+    expect(commentUpdates.some((u) => u.commentId === 'c-root-1')).toBe(true);
+    expect(commentUpdates.some((u) => u.commentId === 'c-root-2-andrew')).toBe(false);
+
+    // 2. Nudging ENG-30 again via Shift+ArrowRight updates Nate's newly created reply on ENG-32 in place (no second reply)
+    commentUpdates.length = 0;
+    await row1.focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => commentUpdates.length).toBe(2);
+    expect(commentCreates).toHaveLength(1);
+    expect(commentUpdates.map((u) => u.commentId)).toEqual(expect.arrayContaining(['c-root-1', 'c-reply-uuid-2-2']));
+    await expect(page.getByText(/Cannot modify Comment/i)).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });

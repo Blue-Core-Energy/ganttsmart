@@ -4,7 +4,7 @@ export { LinearAuthExpired, LinearError };
 
 export interface GraphQLErrorItem {
   message?: string;
-  extensions?: { code?: string };
+  extensions?: { code?: string; type?: string; statusCode?: number };
 }
 
 function isRateLimitGraphQLError(errors: GraphQLErrorItem[], firstMsg: string): boolean {
@@ -28,10 +28,23 @@ export class LinearTransient extends LinearError {
 
 export class LinearRequestFailed extends LinearError {
   readonly status?: number;
-  constructor(message: string, status?: number) {
+  readonly code?: string;
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     if (status !== undefined) this.status = status;
+    if (code !== undefined) this.code = code;
   }
+}
+
+export function isCommentPermissionError(error: unknown): boolean {
+  if (!(error instanceof LinearRequestFailed)) return false;
+  if (error.code?.toUpperCase() === 'FORBIDDEN') return true;
+  return /cannot\s+(?:modify|edit|update|delete)\s+comment/i.test(error.message);
+}
+
+export function isCommentMissingError(error: unknown): boolean {
+  if (!(error instanceof LinearRequestFailed)) return false;
+  return /entity not found|comment.*not found/i.test(error.message);
 }
 
 export function classifyLinearHttpError(status: number, detail: string): LinearError {
@@ -43,8 +56,11 @@ export function classifyLinearHttpError(status: number, detail: string): LinearE
 }
 
 export function classifyLinearGraphQLError(errors: GraphQLErrorItem[]): LinearError {
-  const msg = errors[0]?.message || 'Unknown GraphQL error';
+  const first = errors[0];
+  const msg = first?.message || 'Unknown GraphQL error';
   if (isRateLimitGraphQLError(errors, msg)) return new LinearRateLimited(msg);
   if (msg.includes('timeout') || msg.includes('unavailable')) return new LinearTransient(msg);
-  return new LinearRequestFailed(msg);
+  const code = first?.extensions?.code ?? first?.extensions?.type;
+  const status = typeof first?.extensions?.statusCode === 'number' ? first.extensions.statusCode : undefined;
+  return new LinearRequestFailed(msg, status, code);
 }

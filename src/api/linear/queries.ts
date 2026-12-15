@@ -9,6 +9,7 @@ import {
 } from './client';
 import {
   SCHEDULE_COMMENTS_FIELDS,
+  SCHEDULE_COMMENTS_WITH_AUTHOR_FIELDS,
   SCHEDULE_COMMENT_BATCH_SIZE,
   parseInitiativeStartDate,
   pickScheduleComment,
@@ -316,7 +317,7 @@ export async function fetchProjectRelations(): Promise<ProjectRelationNode[]> {
 
 export const SCHEDULE_COMMENTS_QUERY = `query ScheduleComments($ids: [ID!]!) { issues(first: ${SCHEDULE_COMMENT_BATCH_SIZE}, filter: { id: { in: $ids } }) { nodes { id updatedAt ${SCHEDULE_COMMENTS_FIELDS} } } }`;
 
-export const ISSUE_SCHEDULE_QUERY = `query IssueSchedule($id: String!) { issue(id: $id) { description dueDate updatedAt ${SCHEDULE_COMMENTS_FIELDS} } }`;
+export const ISSUE_SCHEDULE_QUERY = `query IssueSchedule($id: String!) { viewer { id } issue(id: $id) { description dueDate updatedAt ${SCHEDULE_COMMENTS_WITH_AUTHOR_FIELDS} } }`;
 
 interface IssueScheduleSource {
   comment: ParsedScheduleComment | null;

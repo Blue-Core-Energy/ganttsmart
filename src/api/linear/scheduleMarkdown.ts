@@ -1,22 +1,33 @@
 // ---- Schedule dates & Markdown block parsing ----
 //
 // Linear issues have a native `dueDate` but no native start date and no custom fields, so GanttSmart
-// stores schedule dates in a dedicated comment on the issue:
+// stores schedule dates in a dedicated comment thread on the issue:
 //
 //   **GanttSmart Schedule**
 //   start: YYYY-MM-DD
 //   end: YYYY-MM-DD
 //
+// Or, when explicit dates are cleared in a shared thread:
+//
+//   **GanttSmart Schedule**
+//   schedule: cleared
+//
+// Multi-user writes use a hybrid comment chain:
+//   - If the authenticated viewer authored the latest schedule comment, it is updated in place.
+//   - If another user authored it (or updating/deleting fails with a permission error), a reply
+//     is created in the same thread (`parentId: rootCommentId`).
+//
 // Precedence when reading:
-//   start: schedule comment `start:` -> legacy `start: DD-MM-YY` / `start: YYYY-MM-DD` in the description.
-//   end:   schedule comment `end:` (or `due:`) -> issue.dueDate -> project.targetDate (implicit, caller-side).
+//   start: latest schedule comment `start:` -> legacy `start: DD-MM-YY` / `start: YYYY-MM-DD` in the description.
+//   end:   latest schedule comment `end:` (or `due:`) -> issue.dueDate -> project.targetDate (implicit, caller-side).
 //          GanttSmart always writes the comment `end:` and the native `dueDate` together so they normally match.
 //          If they differ, someone changed one of them outside GanttSmart; the most recently updated of the
-//          schedule comment (`comment.updatedAt`) and the issue (`issue.updatedAt`) wins. This keeps edits made
-//          to the due date in Linear's own UI visible without ignoring a deliberately edited schedule comment.
+//          schedule comment (`comment.editedAt ?? comment.createdAt`, falling back to `updatedAt || createdAt`)
+//          and the issue (`issue.updatedAt`) wins. This keeps edits made to the due date in Linear's own UI
+//          visible without ignoring a deliberately edited schedule comment.
 //          This includes clearing the due date in Linear: a null `issue.dueDate` on an issue updated after the comment
 //          means the date was removed, so the stale comment `end:` is ignored (the task becomes unscheduled/implicit).
-//          Writes update the issue first and the comment second so `comment.updatedAt >= issue.updatedAt` afterwards.
+//          Writes update the issue first and the comment second so the comment timestamp >= issue.updatedAt afterwards.
 // The legacy description tag is never rewritten; the schedule comment simply takes precedence over it.
 
 /** Max issues per comments query. Keep batch * SCHEDULE_COMMENTS_PER_ISSUE far below Linear's 10,000 limit. */
@@ -25,10 +36,17 @@ export const SCHEDULE_COMMENTS_PER_ISSUE = 20;
 
 const SCHEDULE_COMMENT_FILTER = 'GanttSmart schedule';
 const SCHEDULE_HEADING_RE = /^\s*(?:\*\*\s*GanttSmart schedule\s*:?\s*\*\*|GanttSmart schedule\s*:)/i;
+const SCHEDULE_CLEARED_RE = /^[ \t>*-]*schedule[ \t]*:[ \t]*cleared[ \t*]*$/im;
 const DATE_TOKEN = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{2}-\\d{2}-\\d{2})(?!\\d)';
 
-export const SCHEDULE_COMMENTS_FIELDS = `comments(first: ${SCHEDULE_COMMENTS_PER_ISSUE}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "${SCHEDULE_COMMENT_FILTER}" } }) {
-        nodes { id body createdAt updatedAt }
+const SCHEDULE_COMMENTS_PREFIX = `comments(first: ${SCHEDULE_COMMENTS_PER_ISSUE}, orderBy: updatedAt, filter: { body: { containsIgnoreCase: "${SCHEDULE_COMMENT_FILTER}" } })`;
+
+export const SCHEDULE_COMMENTS_FIELDS = `${SCHEDULE_COMMENTS_PREFIX} {
+        nodes { id body createdAt updatedAt editedAt }
+      }`;
+
+export const SCHEDULE_COMMENTS_WITH_AUTHOR_FIELDS = `${SCHEDULE_COMMENTS_PREFIX} {
+        nodes { id body createdAt updatedAt editedAt parentId user { id } children(first: 1) { nodes { id } } }
       }`;
 
 export interface ScheduleCommentNode {
@@ -36,6 +54,10 @@ export interface ScheduleCommentNode {
   body: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+  editedAt?: string | null;
+  parentId?: string | null;
+  user?: { id?: string | null } | null;
+  children?: { nodes?: Array<{ id?: string | null }> } | null;
 }
 
 export interface ParsedScheduleComment {
@@ -44,6 +66,11 @@ export interface ParsedScheduleComment {
   endDate: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+  editedAt?: string | null;
+  parentId?: string | null;
+  /** Omitted when the query/mock did not select `user`; `null` when Linear returned `user: null` (deleted user or bot). */
+  userId?: string | null;
+  hasChildren?: boolean;
 }
 
 export interface ResolvedSchedule {
@@ -261,7 +288,11 @@ export function stripStartDateFromDescription(description: string): string {
     .trim();
 }
 
-/** Parse a GanttSmart schedule comment body. Returns null if it is not a schedule comment or has no valid date. */
+/**
+ * Parse a GanttSmart schedule comment body.
+ * Returns `{ startDate, endDate }` for dated comments or `schedule: cleared` tombstones,
+ * or `null` if it is not a valid schedule comment.
+ */
 export function parseScheduleComment(body: string): { startDate: string | null; endDate: string | null } | null {
   const text = body.replace(/\\(?=[-_*])/g, '');
   if (!SCHEDULE_HEADING_RE.test(text)) return null;
@@ -271,14 +302,16 @@ export function parseScheduleComment(body: string): { startDate: string | null; 
   };
   const startDate = read('start');
   const endDate = read('end') ?? read('due');
-  if (!startDate && !endDate) return null;
-  return { startDate, endDate };
+  if (startDate || endDate) return { startDate, endDate };
+  if (SCHEDULE_CLEARED_RE.test(text)) return { startDate: null, endDate: null };
+  return null;
 }
 
 export function formatScheduleComment(schedule: { startDate?: string | null; dueDate?: string | null }): string {
   const lines = ['**GanttSmart Schedule**'];
   if (schedule.startDate) lines.push(`start: ${schedule.startDate}`);
   if (schedule.dueDate) lines.push(`end: ${schedule.dueDate}`);
+  if (!schedule.startDate && !schedule.dueDate) lines.push('schedule: cleared');
   return lines.join('\n');
 }
 
@@ -287,27 +320,50 @@ function timeOf(iso: string | null | undefined): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
-/** Latest valid schedule comment (by updatedAt, then createdAt, then position) among an issue's comments. */
-export function pickScheduleComment(comments: ScheduleCommentNode[]): ParsedScheduleComment | null {
-  let best: ParsedScheduleComment | null = null;
+function effectiveCommentStamp(comment: {
+  editedAt?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}): string | null {
+  if (comment.editedAt !== undefined) {
+    return comment.editedAt || comment.createdAt || null;
+  }
+  return comment.updatedAt || comment.createdAt || null;
+}
+
+/** Parse all valid GanttSmart schedule comments among an issue's comments. */
+export function parseScheduleComments(comments: ScheduleCommentNode[]): ParsedScheduleComment[] {
+  const result: ParsedScheduleComment[] = [];
   for (const c of comments) {
     if (typeof c.body !== 'string') continue;
     const parsed = parseScheduleComment(c.body);
     if (!parsed) continue;
-    const candidate: ParsedScheduleComment = {
+    result.push({
       id: c.id,
       startDate: parsed.startDate,
       endDate: parsed.endDate,
       createdAt: c.createdAt ?? null,
       updatedAt: c.updatedAt ?? null,
-    };
+      ...(c.editedAt !== undefined ? { editedAt: c.editedAt } : {}),
+      ...(c.parentId !== undefined ? { parentId: c.parentId } : {}),
+      ...(c.user !== undefined ? { userId: c.user?.id ?? null } : {}),
+      ...(c.children !== undefined ? { hasChildren: (c.children?.nodes?.length ?? 0) > 0 } : {}),
+    });
+  }
+  return result;
+}
+
+/** Latest valid schedule comment (by editedAt ?? createdAt when available, else updatedAt || createdAt) among an issue's comments. */
+export function pickScheduleComment(comments: ScheduleCommentNode[]): ParsedScheduleComment | null {
+  let best: ParsedScheduleComment | null = null;
+  for (const candidate of parseScheduleComments(comments)) {
     if (!best) {
       best = candidate;
       continue;
     }
-    const bestTime = timeOf(best.updatedAt || best.createdAt);
+    const bestTime = timeOf(effectiveCommentStamp(best));
     const bestCreated = timeOf(best.createdAt);
-    const candTime = timeOf(candidate.updatedAt || candidate.createdAt);
+    const candTime = timeOf(effectiveCommentStamp(candidate));
     const candCreated = timeOf(candidate.createdAt);
     if (candTime > bestTime || (candTime === bestTime && candCreated >= bestCreated)) best = candidate;
   }
@@ -327,7 +383,7 @@ export function resolveIssueSchedule(input: {
 
   let dueDate = nativeDue;
   if (comment?.endDate) {
-    const commentStamp = comment.updatedAt || comment.createdAt;
+    const commentStamp = effectiveCommentStamp(comment);
     const issueIsNewer =
       Boolean(commentStamp) && Boolean(input.issueUpdatedAt) && timeOf(input.issueUpdatedAt) > timeOf(commentStamp);
     if (issueIsNewer && nativeDue === null) {
